@@ -1,0 +1,176 @@
+"""Discounted cash flow: what are the company's future cash flows worth today?
+
+Free cash flow to the firm, 10 years, then a terminal value:
+
+    FCF = operating profit x (1 - tax) - reinvestment
+    Value per share = (sum of discounted FCF + terminal value + cash - debt) / shares
+
+Banks and insurers get a different model (excess returns), because debt is their raw material
+and "free cash flow" doesn't mean much for them.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import brentq
+
+
+@dataclass(frozen=True)
+class DCFInputs:
+    revenue: float            # latest fiscal year
+    growth: float             # yearly growth, years 1-5; then fades to terminal by year 10
+    margin_now: float
+    margin_target: float      # reached by year 5
+    wacc: float
+    terminal_growth: float
+    tax: float
+    sales_to_capital: float   # $ of new sales per $1 reinvested
+    terminal_roic: float      # return on new investment after year 10
+    debt: float
+    cash: float
+    minority: float
+    shares: float
+    fx: float = 1.0           # reporting currency -> trading currency
+
+
+def project(i: DCFInputs) -> pd.DataFrame:
+    rows, rev = [], i.revenue
+    for t in range(1, 11):
+        g = i.growth if t <= 5 else i.growth + (i.terminal_growth - i.growth) * (t - 5) / 5
+        m = i.margin_now + (i.margin_target - i.margin_now) * min(t, 5) / 5
+        new = rev * (1 + g)
+        nopat = new * m * (1 - i.tax)
+        reinvest = (new - rev) / i.sales_to_capital
+        df = (1 + i.wacc) ** -(t - 0.5)   # cash arrives through the year, so mid-year
+        fcf = nopat - reinvest
+        rows.append({"Year": t, "Growth": g, "Revenue": new, "Operating margin": m,
+                     "After-tax profit": nopat, "Reinvestment": reinvest, "Free cash flow": fcf,
+                     "Discount factor": df, "Present value": fcf * df})
+        rev = new
+    return pd.DataFrame(rows).set_index("Year")
+
+
+def value(i: DCFInputs) -> dict:
+    if i.wacc <= i.terminal_growth + 0.005:
+        raise ValueError("The discount rate must be clearly above long-term growth, "
+                         "or the value becomes infinite.")
+    p = project(i)
+    last = p.iloc[-1]
+    nopat = last["Revenue"] * (1 + i.terminal_growth) * i.margin_target * (1 - i.tax)
+    # Growing forever takes investment forever: growth / return on that investment
+    fcf = nopat * (1 - i.terminal_growth / i.terminal_roic)
+    tv = fcf / (i.wacc - i.terminal_growth)
+    pv_tv = tv * (1 + i.wacc) ** -9.5
+    pv = float(p["Present value"].sum())
+    ev = pv + pv_tv
+    equity = ev - i.debt - i.minority + i.cash
+    return {"table": p, "pv_fcf": pv, "pv_terminal": pv_tv, "terminal_share": pv_tv / ev if ev else np.nan,
+            "enterprise": ev, "equity": equity, "per_share": max(equity, 0) / i.shares * i.fx,
+            # Sense check: what multiple of year-10 operating profit does the terminal value imply?
+            "exit_ev_ebit": tv / (last["Revenue"] * i.margin_target) if i.margin_target > 0 else np.nan}
+
+
+def grid(i: DCFInputs, x: str, xs, y: str, ys) -> pd.DataFrame:
+    """Sensitivity table: value per share for every pair of assumptions."""
+    def one(a, b):
+        kw = {x: a, y: b}
+        try:
+            return value(replace(i, **kw))["per_share"]
+        except ValueError:
+            return np.nan
+    return pd.DataFrame([[one(a, b) for a in xs] for b in ys], index=list(ys), columns=list(xs))
+
+
+def scenarios(i: DCFInputs) -> dict[str, dict]:
+    """Bear, base and bull. A single number pretends to know more than anyone does."""
+    out = {}
+    for name, dg, dm, dw in (("Bear", -0.04, 0.85, 0.01), ("Base", 0, 1, 0), ("Bull", 0.04, 1.10, -0.005)):
+        j = replace(i, growth=i.growth + dg, margin_target=i.margin_target * dm, wacc=i.wacc + dw)
+        try:
+            out[name] = {"inputs": j, "per_share": value(j)["per_share"]}
+        except ValueError:
+            pass
+    return out
+
+
+def implied_growth(i: DCFInputs, price: float) -> float | None:
+    """Reverse DCF: what growth would you have to believe to pay today's price?"""
+    def gap(g):
+        return value(replace(i, growth=g))["per_share"] - price
+    try:
+        return float(brentq(gap, -0.30, 0.80))
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------------ sensible starting points
+
+def wacc(cost_equity, rate, equity_value, debt, interest, tax) -> dict:
+    kd = interest / debt if debt > 0 and math.isfinite(interest) else rate + 0.015
+    kd = float(np.clip(kd, rate + 0.005, rate + 0.05))
+    we = equity_value / (equity_value + debt)
+    return {"wacc": we * cost_equity + (1 - we) * kd * (1 - tax), "cost_equity": cost_equity,
+            "cost_debt": kd, "equity_weight": we, "tax": tax}
+
+
+def _f(x, default=0.0):
+    return float(x) if x is not None and math.isfinite(x) else default
+
+
+def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: float,
+                   analyst_growth: float, fx: float) -> tuple[DCFInputs, dict, dict]:
+    """Starting assumptions from the company's own numbers. Returns (inputs, wacc parts, notes)."""
+    y = s.iloc[:, -1]
+    rev = float(y["revenue"])
+    margins = (s.loc["op_income"] / s.loc["revenue"]).dropna()
+    margin = float(margins.iloc[-1])
+    target = float(margins.iloc[-3:].mean())
+    revs = s.loc["revenue"].dropna()
+    cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
+    if math.isfinite(analyst_growth):
+        g, why = analyst_growth, "analysts' average revenue forecast for next fiscal year"
+    else:
+        g, why = cagr, f"the company's own growth over the last {len(revs) - 1} years"
+    # Very fast growth rarely lasts five years, so the starting point is capped.
+    growth = float(np.clip(g, -0.05, 0.20))
+    tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
+    debt, cash = _f(y["debt"]), _f(y["cash_inv"])
+    invested = _f(y["equity"]) + debt - cash
+    s2c = float(np.clip(rev / invested, 0.5, 4.0)) if invested > 0 else 2.5
+    mcap = _f(company["market_cap"]) / fx           # into the reporting currency
+    w = wacc(cost_equity, rate, mcap, debt, abs(_f(y["interest"], float("nan"))), tax)
+    tg = min(0.025, rate)                            # nothing outgrows the economy forever
+    i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, max(w["wacc"] + 0.03, 0.10),
+                  debt, cash, _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx)
+    notes = {"growth": why + (" (capped at 20%)" if g > 0.20 else ""),
+             "margin": "average operating margin of the last 3 years", "cagr": cagr}
+    return i, w, notes
+
+
+# ------------------------------------------------------------------ banks and insurers
+
+def is_financial(company: dict) -> bool:
+    """Lenders and insurers. Visa and Mastercard are 'Financial Services' but earn fees."""
+    ind = company.get("industry", "").lower()
+    return any(w in ind for w in ("bank", "insurance", "capital markets"))
+
+
+def excess_return_value(bvps: float, roe: float, payout: float, cost_equity: float,
+                        years: int = 10) -> dict:
+    """Book value + the present value of earning more than shareholders require.
+
+    ROE fades in a straight line to the cost of equity, since competition erodes it.
+    """
+    bv, total, rows = bvps, bvps, []
+    for t in range(1, years + 1):
+        r = roe + (cost_equity - roe) * (t - 1) / (years - 1)
+        extra = (r - cost_equity) * bv
+        pv = extra / (1 + cost_equity) ** t
+        total += pv
+        rows.append({"Year": t, "Book value/share": bv, "ROE": r, "Excess profit/share": extra,
+                     "Present value": pv})
+        bv *= 1 + r * (1 - payout)
+    return {"per_share": max(total, 0.0), "table": pd.DataFrame(rows).set_index("Year")}

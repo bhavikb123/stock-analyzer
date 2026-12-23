@@ -1,0 +1,132 @@
+"""The live-data path, using a stand-in that returns data in the same shape Yahoo does.
+Run without internet. It can't prove Yahoo is up today: check_data.py does that."""
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from stockapp import data
+from stockapp.synthetic import fake_market, fake_statements, fake_stock
+
+MARKET = fake_market(seed=5)
+INFO = {
+    "AAPL": dict(sector="Technology", industry="Consumer Electronics", currency="USD", financialCurrency="USD"),
+    "JPM": dict(sector="Financial Services", industry="Banks - Diversified", currency="USD", financialCurrency="USD"),
+    "SHOP.TO": dict(sector="Technology", industry="Software - Application", currency="CAD", financialCurrency="USD"),
+}
+UGLY = {v: k for k, v in {"Total Revenue": "revenue", "Gross Profit": "gross_profit", "Operating Income": "op_income", "EBIT": "ebit",
+        "EBITDA": "ebitda", "Interest Expense": "interest", "Pretax Income": "pretax", "Tax Provision": "tax", "Net Income": "net_income",
+        "Diluted Average Shares": "diluted_shares", "Total Assets": "assets", "Total Liabilities Net Minority Interest": "liabilities",
+        "Total Equity Gross Minority Interest": "total_equity", "Stockholders Equity": "equity", "Total Debt": "debt",
+        "Cash And Cash Equivalents": "cash_bs", "Cash Cash Equivalents And Short Term Investments": "cash_inv",
+        "Net Income From Continuing Operations": "cf_net_income", "Operating Cash Flow": "cfo", "Capital Expenditure": "capex",
+        "Stock Based Compensation": "sbc", "Changes In Cash": "cash_change", "Beginning Cash Position": "cash_begin",
+        "End Cash Position": "cash_end"}.items()}
+
+
+class FakeTicker:
+    def __init__(self, tk):
+        self.tk, self.k = tk, sum(map(ord, tk))
+
+    def _px(self):
+        if self.tk == "BAD":
+            return pd.Series(dtype=float)
+        return MARKET if self.tk in ("SPY", "XIC.TO") else fake_stock(MARKET, self.k, 1.1)[0]
+
+    def history(self, period="10y", auto_adjust=True):
+        if self.tk == "^TNX":
+            s = pd.Series(4.1, index=MARKET.index)
+        elif self.tk.endswith("=X"):
+            s = pd.Series(1.38, index=MARKET.index[-5:])
+        else:
+            s = self._px()
+        df = pd.DataFrame({"Close": s})
+        if len(df):
+            df.index = df.index.tz_localize("America/New_York")
+        return df
+
+    def _st(self):
+        s = fake_statements(self.k).iloc[:, ::-1]                 # Yahoo lists newest first
+        if self.tk == "JPM":                                      # banks lack these rows
+            s = s.drop(["gross_profit", "op_income", "ebit", "ebitda"])
+        return s.rename(index=UGLY)
+
+    def _part(self, a):
+        s = self._st()
+        return s.loc[[i for i in s.index if {v: k for k, v in UGLY.items()}.get(i) in a]]
+
+    income_stmt = property(lambda self: self._part(data._IS))
+    balance_sheet = property(lambda self: self._part(data._BS))
+
+    @property
+    def cashflow(self):
+        s = self._part([k for k in data.ROWS if k not in data._IS + data._BS])
+        s[pd.Timestamp("2021-12-31")] = np.nan                    # Yahoo often adds an empty old year
+        return s
+
+    @property
+    def info(self):
+        p = float(self._px().iloc[-1])
+        d = dict(longName=f"{self.tk} Inc.", currentPrice=p, marketCap=p * 1.5e9, impliedSharesOutstanding=1.5e9, trailingEps=p / 20,
+                 forwardEps=p / 18, trailingPE=20.0, forwardPE="Infinity", profitMargins=0.2, revenueGrowth=0.08, dividendRate=None,
+                 operatingMargins=0.25, grossMargins=0.5, exchange="NMS")
+        return d | INFO.get(self.tk, INFO["AAPL"])
+
+    def get_earnings_dates(self, limit=50):
+        e = fake_stock(MARKET, self.k)[1]
+        df = pd.DataFrame({"EPS Estimate": e["eps_estimate"], "Reported EPS": e["eps_reported"], "Surprise(%)": e["surprise_pct"]})
+        df.index = (df.index + pd.Timedelta(hours=16, minutes=5)).tz_localize("America/New_York")
+        return df.iloc[::-1]
+
+    recommendations_summary = property(lambda self: pd.DataFrame({"period": ["0m"], "strongBuy": [5], "buy": [9], "hold": [4], "sell": [1], "strongSell": [0]}))
+    analyst_price_targets = property(lambda self: {"current": 1.0, "low": 80.0, "mean": 110.0, "median": 112.0, "high": 150.0})
+    revenue_estimate = property(lambda self: pd.DataFrame({"growth": [.05, .06, .07, .09], "numberOfAnalysts": [20] * 4}, index=["0q", "+1q", "0y", "+1y"]))
+
+
+@pytest.fixture
+def yahoo(monkeypatch):
+    monkeypatch.setattr(data.yf, "Ticker", FakeTicker)
+
+    def download(tks, **kw):
+        return pd.concat({t: FakeTicker(t).history() for t in tks if t != "GE"}, axis=1)   # one ticker fails in bulk
+    monkeypatch.setattr(data.yf, "download", download)
+    boc = {"observations": [{"d": f"{d:%Y-%m-%d}", "BD.CDN.10YR.DQ.YLD": {"v": "3.40"}} for d in MARKET.index] + [{"d": "2026-12-25"}]}
+    monkeypatch.setattr(data.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(boc).encode()))
+
+
+def test_after_close_earnings_count_from_the_next_day():
+    df = pd.DataFrame({"EPS Estimate": [1, 1, 1], "Reported EPS": [1, 1, 1], "Surprise(%)": [0, 0, 0]},
+                      index=pd.DatetimeIndex(["2026-07-30 16:05", "2026-07-28 07:00", "2026-07-31 16:30"]).tz_localize("America/New_York"))
+    assert list(data.tidy_earnings(df).index) == [pd.Timestamp("2026-07-28"), pd.Timestamp("2026-07-31"), pd.Timestamp("2026-08-03")]
+
+
+def test_parsing(yahoo):
+    c = data.get_company("AAPL")
+    assert np.isnan(c["pe_fwd"]) and np.isnan(c["div_yield"]) and c["shares"] == 1.5e9
+    s = data.get_statements("AAPL")
+    assert s.shape[1] == 4 and s.columns.is_monotonic_increasing
+    assert data.get_rates(True).iloc[-1] == pytest.approx(0.034) and data.get_rates(False).iloc[-1] == pytest.approx(0.041)
+    many = data.get_many_prices(["AAPL", "GE", "BAD"])
+    assert set(many) == {"AAPL", "GE"} and many["GE"].index.tz is None
+
+
+@pytest.mark.parametrize("ticker", ["AAPL", "JPM", "SHOP.TO"])
+def test_every_section_runs_on_live_shaped_data(yahoo, ticker):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.run()
+    if ticker == "SHOP.TO":
+        at.selectbox[0].set_value("Other...").run()
+        at.text_input[0].set_value(ticker).run()
+    else:
+        at.selectbox[0].set_value(ticker).run()
+    for sec in ("Overview", "Financials", "Peers", "DCF", "Forecast & risk", "Backtest", "Assumptions", "Learn"):
+        at.session_state["section"] = sec
+        at.run()
+        assert not at.exception, (sec, at.exception[0].message, at.exception[0].stack_trace[-6:])
+        assert not at.error, (sec, at.error[0].value)
+        if sec == "DCF" and ticker == "SHOP.TO":
+            assert any("1.3800 CAD per USD" in m.value for m in at.markdown)

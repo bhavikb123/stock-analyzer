@@ -1,0 +1,277 @@
+"""Free data: Yahoo Finance (via yfinance) and the Bank of Canada. No API keys.
+
+yfinance is unofficial, so fields go missing. Everything here returns None (or NaN) for a
+missing field instead of crashing, and the app shows "n/a".
+"""
+from __future__ import annotations
+
+import json
+import math
+import urllib.request
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+
+HISTORY = "10y"
+
+
+def _naive(idx) -> pd.DatetimeIndex:
+    idx = pd.DatetimeIndex(idx)
+    return idx.tz_localize(None) if idx.tz is not None else idx
+
+
+def _clean(close: pd.Series, name: str) -> pd.Series:
+    s = close.dropna().astype(float)
+    s.index = _naive(s.index).normalize()
+    s = s[~s.index.duplicated(keep="last")].sort_index()
+    s.name = name
+    return s
+
+
+# ------------------------------------------------------------------ prices and rates
+
+def get_prices(ticker: str) -> pd.Series:
+    """Daily closes adjusted for splits AND dividends, so changes are total returns."""
+    df = yf.Ticker(ticker).history(period=HISTORY, auto_adjust=True)
+    if df is None or df.empty:
+        raise ValueError(f"no price data for {ticker}")
+    return _clean(df["Close"], ticker)
+
+
+def get_many_prices(tickers: list[str]) -> dict[str, pd.Series]:
+    """All tickers in one bulk request, which is much kinder to Yahoo's rate limit."""
+    out: dict[str, pd.Series] = {}
+    try:
+        df = yf.download(list(tickers), period=HISTORY, auto_adjust=True, group_by="ticker",
+                         progress=False, threads=True)
+        for tk in tickers:
+            if tk in df.columns.get_level_values(0):
+                s = _clean(df[tk]["Close"], tk)
+                if len(s):
+                    out[tk] = s
+    except Exception:  # noqa: BLE001
+        pass
+    for tk in tickers:
+        if tk not in out:
+            try:
+                out[tk] = get_prices(tk)
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
+def get_rates(canadian: bool) -> pd.Series | None:
+    """History of the 10-year government bond yield, as fractions (0.04 = 4%)."""
+    try:
+        if canadian:
+            url = ("https://www.bankofcanada.ca/valet/observations/BD.CDN.10YR.DQ.YLD/json"
+                   "?start_date=2015-01-01")
+            with urllib.request.urlopen(url, timeout=15) as r:
+                return parse_boc(json.load(r))
+        df = yf.Ticker("^TNX").history(period=HISTORY)
+        return _clean(df["Close"], "US 10-year") / 100
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def parse_boc(js: dict) -> pd.Series:
+    key = "BD.CDN.10YR.DQ.YLD"
+    d = {o["d"]: float(o[key]["v"]) / 100 for o in js["observations"] if o.get(key, {}).get("v")}
+    s = pd.Series(d, name="Canada 10-year")
+    s.index = pd.DatetimeIndex(s.index)
+    return s.sort_index()
+
+
+def get_fx(src: str | None, dst: str | None) -> float:
+    """How many `dst` one `src` buys. NaN if unknown, so a wrong currency never slips through."""
+    if not src or not dst or src == dst:
+        return 1.0
+    try:
+        return float(yf.Ticker(f"{src}{dst}=X").history(period="5d")["Close"].dropna().iloc[-1])
+    except Exception:  # noqa: BLE001
+        return float("nan")
+
+
+# ------------------------------------------------------------------ company facts
+
+def _num(info: dict, *keys) -> float:
+    for k in keys:
+        v = info.get(k)
+        if isinstance(v, (int, float)) and math.isfinite(v):
+            return float(v)
+    return float("nan")
+
+
+def parse_info(ticker: str, info: dict) -> dict:
+    price = _num(info, "currentPrice", "regularMarketPrice", "previousClose")
+    cap = _num(info, "marketCap")
+    # sharesOutstanding can cover only one share class (GOOGL, BRK-B), so avoid it.
+    shares = _num(info, "impliedSharesOutstanding")
+    if not math.isfinite(shares):
+        shares = cap / price if price else float("nan")
+    return {
+        "ticker": ticker, "name": info.get("longName") or info.get("shortName") or ticker,
+        "sector": info.get("sector") or "", "industry": info.get("industry") or "",
+        "exchange": info.get("fullExchangeName") or info.get("exchange") or "",
+        "currency": info.get("currency"), "report_currency": info.get("financialCurrency") or info.get("currency"),
+        "summary": info.get("longBusinessSummary") or "",
+        "price": price, "market_cap": cap, "shares": shares,
+        "eps": _num(info, "trailingEps"), "eps_fwd": _num(info, "forwardEps"),
+        "pe": _num(info, "trailingPE"), "pe_fwd": _num(info, "forwardPE"),
+        "ps": _num(info, "priceToSalesTrailing12Months"), "pb": _num(info, "priceToBook"),
+        "ev_ebitda": _num(info, "enterpriseToEbitda"),
+        "gross_margin": _num(info, "grossMargins"), "op_margin": _num(info, "operatingMargins"),
+        "net_margin": _num(info, "profitMargins"), "rev_growth": _num(info, "revenueGrowth"),
+        "roe": _num(info, "returnOnEquity"),
+        # Computed here because Yahoo has switched dividendYield between 0.02 and 2.0 for "2%".
+        "div_yield": _num(info, "dividendRate") / price if price else float("nan"),
+        "payout": _num(info, "payoutRatio"),
+        "high52": _num(info, "fiftyTwoWeekHigh"), "low52": _num(info, "fiftyTwoWeekLow"),
+    }
+
+
+def get_company(ticker: str) -> dict | None:
+    try:
+        info = yf.Ticker(ticker).info
+        return parse_info(ticker, info) if info and len(info) > 5 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# Our short name -> the row names Yahoo has used for it, best first.
+ROWS = {
+    "revenue": ["Total Revenue"], "gross_profit": ["Gross Profit"],
+    "op_income": ["Operating Income", "EBIT"], "ebit": ["EBIT", "Operating Income"],
+    "ebitda": ["EBITDA", "Normalized EBITDA"], "interest": ["Interest Expense"],
+    "pretax": ["Pretax Income"], "tax": ["Tax Provision"],
+    "net_income": ["Net Income", "Net Income Common Stockholders"],
+    "diluted_shares": ["Diluted Average Shares"],
+    "assets": ["Total Assets"], "liabilities": ["Total Liabilities Net Minority Interest"],
+    "total_equity": ["Total Equity Gross Minority Interest", "Stockholders Equity"],
+    "equity": ["Stockholders Equity", "Common Stock Equity"], "minority": ["Minority Interest"],
+    "preferred": ["Preferred Stock"],
+    "debt": ["Total Debt"], "cash_bs": ["Cash And Cash Equivalents"],
+    "cash_inv": ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"],
+    "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
+    "cfo": ["Operating Cash Flow"], "capex": ["Capital Expenditure"],
+    "sbc": ["Stock Based Compensation"], "cash_change": ["Changes In Cash"],
+    "fx_effect": ["Effect Of Exchange Rate Changes"],
+    "cash_begin": ["Beginning Cash Position"], "cash_end": ["End Cash Position"],
+}
+_IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
+       "net_income", "diluted_shares")
+_BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt",
+       "cash_bs", "cash_inv")
+
+
+def _norm(s) -> str:
+    return str(s).replace(" ", "").lower()
+
+
+def tidy_statements(inc, bal, cfs) -> pd.DataFrame | None:
+    """Merge the three annual statements: rows = short names, columns = fiscal years, old to new."""
+    if any(x is None or x.empty for x in (inc, bal, cfs)):
+        return None
+    out = {}
+    for key, names in ROWS.items():
+        src = inc if key in _IS else bal if key in _BS else cfs
+        lookup = {_norm(i): i for i in src.index}
+        hit = next((lookup[_norm(n)] for n in names if _norm(n) in lookup), None)
+        out[key] = src.loc[hit] if hit is not None else pd.Series(np.nan, index=src.columns)
+    df = pd.DataFrame(out).T.astype(float)
+    df.columns = pd.DatetimeIndex(df.columns)
+    df = df.sort_index(axis=1)
+    df = df.loc[:, df.loc["revenue"].notna() & df.loc["assets"].notna()]
+    return df if df.shape[1] else None
+
+
+def get_statements(ticker: str) -> pd.DataFrame | None:
+    try:
+        t = yf.Ticker(ticker)
+        return tidy_statements(t.income_stmt, t.balance_sheet, t.cashflow)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ------------------------------------------------------------------ earnings and analysts
+
+def tidy_earnings(df: pd.DataFrame) -> pd.DataFrame:
+    """Index = the first trading day that could REACT to the report.
+
+    Results released after the 4pm close can't be known at that day's close, so they count from
+    the next business day. If Yahoo gives no time (midnight), assume after close: the safe side.
+    """
+    df = df.rename(columns={"EPS Estimate": "eps_estimate", "Reported EPS": "eps_reported",
+                            "Surprise(%)": "surprise_pct"})
+    idx = _naive(df.index)
+    after = (idx.hour >= 16) | (idx.hour == 0)
+    day = idx.normalize()
+    eff = [d + pd.offsets.BDay(1) if a else d for d, a in zip(day, after)]
+    keep = [c for c in ("eps_estimate", "eps_reported", "surprise_pct") if c in df.columns]
+    out = df[keep].apply(pd.to_numeric, errors="coerce")
+    out["report_date"] = day
+    out.index = pd.DatetimeIndex(eff)
+    return out[~out.index.duplicated()].sort_index()
+
+
+def get_earnings(ticker: str, limit: int = 50) -> pd.DataFrame | None:
+    try:
+        df = yf.Ticker(ticker).get_earnings_dates(limit=limit)
+        return tidy_earnings(df) if df is not None and not df.empty else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def get_analyst(ticker: str) -> dict:
+    """Today's analyst views. No free history exists, so the backtest never uses them."""
+    t = yf.Ticker(ticker)
+    out: dict = {"ratings": None, "targets": None, "growth": float("nan"), "n_analysts": float("nan")}
+    try:
+        r = t.recommendations_summary
+        if r is not None and not r.empty:
+            out["ratings"] = {k: int(r.iloc[0].get(k, 0) or 0)
+                              for k in ("strongBuy", "buy", "hold", "sell", "strongSell")}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        pt = t.analyst_price_targets
+        if pt and pt.get("mean"):
+            out["targets"] = {k: float(pt[k]) for k in ("low", "mean", "median", "high") if pt.get(k)}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        g = t.revenue_estimate
+        out["growth"] = float(g.loc["+1y", "growth"])
+        out["n_analysts"] = float(g.loc["+1y", "numberOfAnalysts"])
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+# ------------------------------------------------------------------ data hygiene
+
+def quality_checks(prices: pd.Series, market: pd.Series, company: dict | None, today=None) -> list[tuple]:
+    """(ok, what was checked, detail). Shown in the Assumptions section."""
+    today = pd.Timestamp(today or pd.Timestamp.now()).normalize()
+    out = []
+    age = int(np.busday_count(prices.index[-1].date(), today.date()))
+    out.append((age <= 3, "Prices are fresh", f"last close is {prices.index[-1]:%b %d, %Y}"))
+    m = market.loc[prices.index[0]:prices.index[-1]]
+    gap = 1 - len(prices.index.intersection(m.index)) / max(len(m), 1)
+    out.append((gap < 0.01, "No missing days", f"{gap:.1%} of the index's trading days are missing"))
+    r = prices.pct_change().dropna()
+    big = r[r.abs() > 0.35]
+    out.append((big.empty, "No split-sized jumps", "largest one-day move is "
+                f"{r.loc[r.abs().idxmax()]:+.0%} on {r.abs().idxmax():%b %d, %Y}"
+                + ("" if big.empty else ". Check it's real news and not an unadjusted split")))
+    if company:
+        a, b = company.get("currency"), company.get("report_currency")
+        out.append((a == b, "One currency", f"trades and reports in {a}" if a == b else
+                    f"trades in {a} but reports in {b}, so the DCF converts per-share value. "
+                    "Treat Yahoo's P/E with care"))
+        p = company["price"]
+        if math.isfinite(p):
+            off = abs(p / prices.iloc[-1] - 1)
+            out.append((off < 0.1, "Two price sources agree", f"quote and history differ by {off:.1%}"))
+    return out

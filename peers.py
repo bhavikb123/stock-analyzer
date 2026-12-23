@@ -1,0 +1,64 @@
+"""Comparable companies: how does the price tag look next to competitors'?"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+COLUMNS = {  # label -> (company field, format, is a multiple?)
+    "P/E": ("pe", "x", True), "Forward P/E": ("pe_fwd", "x", True),
+    "EV/EBITDA": ("ev_ebitda", "x", True), "Revenue growth": ("rev_growth", "%", False),
+    "Gross margin": ("gross_margin", "%", False), "Operating margin": ("op_margin", "%", False),
+    "Net margin": ("net_margin", "%", False),
+}
+
+
+def peer_table(company: dict, peers: list[dict]) -> pd.DataFrame:
+    rows = {}
+    for c in [company] + peers:
+        rows[c["ticker"]] = {"Name": c["name"], "Market cap": c.get("cap_common", c["market_cap"]),
+                             **{lab: c[f] for lab, (f, _, _) in COLUMNS.items()}}
+    df = pd.DataFrame(rows).T
+    for lab, (_, _, mult) in COLUMNS.items():
+        df[lab] = pd.to_numeric(df[lab], errors="coerce")
+        if mult:
+            df[lab] = df[lab].where(df[lab] > 0)    # negative multiples mean nothing
+    return df
+
+
+def peer_medians(df: pd.DataFrame) -> pd.Series:
+    """Median, not average: one peer on 200x earnings would wreck an average."""
+    return df.iloc[1:][list(COLUMNS)].median()
+
+
+def implied_prices(company: dict, med: pd.Series) -> dict[str, float]:
+    """The share price if this company traded at its peers' median P/E."""
+    out = {}
+    for lab, eps in (("P/E", company["eps"]), ("Forward P/E", company["eps_fwd"])):
+        if math.isfinite(eps) and eps > 0 and math.isfinite(med[lab]):
+            out[lab] = float(eps * med[lab])
+    return out
+
+
+def reading(df: pd.DataFrame) -> list[str]:
+    """Plain-English comparison. Describes, never recommends."""
+    me, med, out = df.iloc[0], peer_medians(df), []
+    lab = "Forward P/E" if np.isfinite(me["Forward P/E"]) else "P/E"
+    if np.isfinite(me[lab]) and np.isfinite(med[lab]):
+        d = me[lab] / med[lab] - 1
+        out.append(f"Investors pay **{me[lab]:.1f}x** {'expected' if 'F' in lab else 'past'} earnings, "
+                   + (f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than the peer median of {med[lab]:.1f}x."
+                      if abs(d) > 0.05 else f"about the same as peers ({med[lab]:.1f}x)."))
+    gap = {c: (me[c] - med[c]) * 100 for c in ("Revenue growth", "Operating margin")
+           if np.isfinite(me[c]) and np.isfinite(med[c])}
+    for c, g in gap.items():
+        out.append(f"{c} is **{abs(g):.1f} points {'above' if g > 0 else 'below'}** the peer median.")
+    if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
+        better, dear = sum(g > 0 for g in gap.values()), me[lab] > med[lab]
+        out.append({(True, 2): "A higher price for faster growth and better margins. The question is whether the gap is justified.",
+                    (True, 0): "A higher price with slower growth and thinner margins. Ask what else investors see.",
+                    (False, 2): "A lower price despite better growth and margins. Ask what investors are worried about.",
+                    (False, 0): "A lower price alongside weaker growth and margins, which is what you'd expect."}
+                   .get((bool(dear), better), "Better on one measure and worse on the other, so look at which matters more here."))
+    return out
