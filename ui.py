@@ -1,0 +1,116 @@
+"""Shared look: formatting, the info circles and chart styling."""
+from __future__ import annotations
+
+import math
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from stockapp.glossary import TERMS
+
+# Colour-blind-safe set, always used in this order
+BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+INK, MUTED, GRID = "#191919", "#666666", "#e8eaed"
+
+CSS = """<style>
+.block-container {padding-top: 2.6rem; max-width: 1200px;}
+/* the info circle: small, round, no arrow */
+[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #2370cd; border: 0;}
+[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: 1.05rem;}
+[class*="st-key-info"] button > div > div:last-child:not(:first-child) {display: none;}
+[class*="st-key-info"] {flex-shrink: 0 !important;}
+h3 {font-size: 1.35rem !important; padding: .3rem 0 !important;}
+.val {font-size: 1.5rem; font-weight: 600; line-height: 1.25; color: #191919; font-variant-numeric: tabular-nums;}
+.note {font-size: .82rem; color: #666; line-height: 1.35; margin-bottom: .7rem;}
+</style>"""
+
+
+def ok(x) -> bool:
+    return x is not None and isinstance(x, (int, float)) and math.isfinite(x)
+
+
+def esc(s: str) -> str:
+    """Streamlit reads $...$ as maths, so dollar signs need escaping."""
+    return s.replace("$", "\\$")
+
+
+def pct(x, d=1, sign=False):
+    return f"{x:{'+' if sign else ''}.{d}%}" if ok(x) else "n/a"
+
+
+def times(x):
+    return f"{x:.1f}x" if ok(x) else "n/a"
+
+
+SYMBOL = {"USD": "$", "CAD": "C$", "EUR": "€", "GBP": "£", "JPY": "¥"}
+
+
+def money(x, cur="USD"):
+    if not ok(x):
+        return "n/a"
+    s, sign = SYMBOL.get(cur, f"{cur} "), "-" if x < 0 else ""
+    x = abs(x)
+    for unit, div in (("T", 1e12), ("B", 1e9), ("M", 1e6)):
+        if x >= div:
+            return f"{sign}{s}{x / div:,.2f}{unit}"
+    return f"{sign}{s}{x:,.2f}"
+
+
+_n = {"i": 0}
+
+
+def reset_ids():
+    _n["i"] = 0
+
+
+def info(term: str, live: str | None = None):
+    """The ⓘ circle. `live` adds a sentence about the stock on screen."""
+    t = TERMS[term]
+    _n["i"] += 1
+    with st.container(key=f"info{_n['i']}", width="content"):
+        with st.popover("", icon=":material/info:", type="tertiary"):
+            st.markdown(esc(f"**{t['term']}**\n\n**What it is:** {t['what']}\n\n"
+                            f"**Why it matters:** {t['why']}\n\n**Watch out:** {t['watch']}"))
+            if live:
+                st.info(esc(live))
+
+
+def label(text: str, term: str | None = None, live: str | None = None, heading: bool = False):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False):
+        if heading:
+            st.subheader(text, anchor=False, width="content")
+        else:
+            st.markdown(esc(text), width="content")
+        if term:
+            info(term, live)
+
+
+def stat(col, text: str, term: str | None, value: str, note: str = "", live: str | None = None):
+    """A number with its name, its info circle and an optional small note."""
+    with col:
+        with st.container(gap="xxsmall"):
+            label(text, term, live)
+            st.html(f"<div class='val'>{value}</div><div class='note'>{note}</div>")
+
+
+def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None = None,
+          xfmt: str | None = None, legend: bool = True, ygrid: bool = True) -> go.Figure:
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=15, color=INK), x=0, xanchor="left"), height=height,
+        margin=dict(l=8, r=16, t=64 if legend and title else 44 if title else 24, b=8),
+        plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12),
+        hovermode="x unified", showlegend=legend,
+        legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None))
+    fig.update_xaxes(gridcolor=GRID, showgrid=False, zeroline=False, tickformat=xfmt, automargin=True)
+    fig.update_yaxes(gridcolor=GRID, showgrid=ygrid, zeroline=False, tickformat=yfmt, automargin=True)
+    return fig
+
+
+def show(fig: go.Figure):
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+
+
+def read_this(text: str):
+    """One-line reading guide under a chart. Hidden when 'Explain as I go' is off."""
+    if st.session_state.get("teach", True):
+        st.caption(esc(f"**How to read this:** {text}"))
