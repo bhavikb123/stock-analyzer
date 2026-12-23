@@ -1,4 +1,4 @@
-"""Made-up companies for demo mode and tests. No real company's numbers appear here."""
+"""Made-up companies for the sample mode and tests. No real company's numbers appear here."""
 from __future__ import annotations
 
 import numpy as np

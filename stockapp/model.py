@@ -1,8 +1,8 @@
 """The forecast: where the range of future prices comes from.
 
 Three pieces, each a standard one:
-  1. DIRECTION  CAPM. Expected return = bond yield + beta x equity risk premium. The stock's own
-                past return is NOT used: a stock that doubled is not expected to double again.
+  1. DIRECTION  CAPM by default. Expected return = bond yield + beta x equity risk premium. The
+                user can mix in the stock's own past return or analysts' targets (ModelConfig).
   2. BUMPINESS  GARCH volatility (volatility.py), which starts from today's conditions.
   3. SHOCKS     "Filtered historical simulation": redraw the stock's own past surprises, so big
                 moves happen as often as they really did. Earnings days get bigger shocks, sized
@@ -31,7 +31,13 @@ class ModelConfig:
     lookback: int = 756          # ~3 years of daily returns
     n_sims: int = 5000
     range_scale: float = 1.0     # learned width correction (learn.py); 1 = untouched
-    expected_return: float | None = None  # user override of the CAPM number
+    # What the expected return is made of. Weights are relative, so (1, 0, 0) is pure CAPM.
+    w_capm: float = 1.0
+    w_past: float = 0.0          # the stock's own average return over the lookback
+    w_target: float = 0.0        # the average analyst price target
+    target_return: float | None = None    # analysts' implied 1-year return, if known
+    recent_weight: float = 1.0   # 1 = start from today's volatility, 0 = from the long-run average
+    earnings_jumps: bool = True  # bigger shocks on report days
 
 
 # ------------------------------------------------------------------ inputs
@@ -54,6 +60,15 @@ def adjusted_beta(raw: float) -> float:
 
 def capm(rate: float, beta: float, erp: float) -> float:
     return rate + beta * erp
+
+
+def blend_return(cfg: ModelConfig, capm_ret: float, past_ret: float) -> float:
+    """Weighted average of the return estimates the user chose to trust."""
+    parts = [(cfg.w_capm, capm_ret), (cfg.w_past, past_ret)]
+    if cfg.target_return is not None:
+        parts.append((cfg.w_target, cfg.target_return))
+    total = sum(w for w, _ in parts)
+    return sum(w * r for w, r in parts) / total if total > 0 else capm_ret
 
 
 def earnings_shock(g: Garch, dates: pd.DatetimeIndex, earnings: pd.DataFrame | None,
@@ -147,8 +162,13 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
     rate, erp = rate_asof(rates, asof), erp_asof(asof)
     b_raw = raw_beta(p, m)
     beta = adjusted_beta(b_raw)
-    exp_ret = cfg.expected_return if cfg.expected_return is not None else capm(rate, beta, erp)
+    capm_ret = capm(rate, beta, erp)
+    past_ret = float(np.expm1((r.mean() + 0.5 * r.var()) * TRADING_DAYS))
+    exp_ret = blend_return(cfg, capm_ret, past_ret)
+    g.next_var = cfg.recent_weight * g.next_var + (1 - cfg.recent_weight) * g.long_var
 
+    if not cfg.earnings_jumps:
+        earnings = None
     e_steps = earnings_steps(p.index[-1], horizon, earnings, known_next)
     e_mult = earnings_shock(g, r.index, earnings, asof)
     sims = widen(simulate(g, exp_ret, horizon, cfg.n_sims, e_steps, e_mult, seed, keep_paths),
@@ -162,6 +182,7 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
         "tb10": tb[0], "tb50": tb[1], "tb90": tb[2],
         "prob_up": float((end > 0).mean()),
         "rate": rate, "erp": erp, "beta_raw": b_raw, "beta": beta, "expected_return": exp_ret,
+        "capm_return": capm_ret, "past_return": past_ret,
         "vol_now": float(np.sqrt(g.next_var * TRADING_DAYS)),
         "vol_long": float(np.sqrt(g.long_var * TRADING_DAYS)),
         "garch_alpha": g.alpha, "garch_beta": g.beta,

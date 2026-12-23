@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+primaryColor = "#1a56b0"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f7f9"
+textColor = "#16202c"
+borderColor = "#dfe4ea"
+baseRadius = "6px"
+baseFontSize = 15
+headingFontSizes = ["1.7rem", "1.35rem", "1.1rem", "1rem", "0.95rem", "0.9rem"]
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+dataframeHeaderBackgroundColor = "#f5f7f9"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

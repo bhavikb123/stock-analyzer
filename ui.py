@@ -10,18 +10,23 @@ from stockapp.glossary import TERMS
 
 # Colour-blind-safe set, always used in this order
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-INK, MUTED, GRID = "#191919", "#666666", "#e8eaed"
+INK, MUTED, GRID, GREY = "#16202c", "#5b6774", "#e8ecf0", "#b7c0ca"
 
 CSS = """<style>
-.block-container {padding-top: 2.6rem; max-width: 1200px;}
+.block-container {padding-top: 4.2rem; padding-bottom: 3rem; max-width: 1180px;}
 /* the info circle: small, round, no arrow */
-[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #2370cd; border: 0;}
-[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: 1.05rem;}
+[class*="st-key-info"] {flex-shrink: 0 !important; padding-right: 4px;}
+[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #1a56b0; border: 0;}
+[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: 1rem;}
 [class*="st-key-info"] button > div > div:last-child:not(:first-child) {display: none;}
-[class*="st-key-info"] {flex-shrink: 0 !important;}
-h3 {font-size: 1.35rem !important; padding: .3rem 0 !important;}
-.val {font-size: 1.5rem; font-weight: 600; line-height: 1.25; color: #191919; font-variant-numeric: tabular-nums;}
-.note {font-size: .82rem; color: #666; line-height: 1.35; margin-bottom: .7rem;}
+[class*="st-key-head"] {margin-top: .6rem;}
+.val {font-size: 1.3rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums;}
+.big {font-size: 1.7rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums;}
+.note {font-size: .82rem; color: #5b6774; line-height: 1.4; margin-bottom: .5rem;}
+.co {font-size: 1.65rem; font-weight: 650; line-height: 1.2;}
+.px {font-size: 1.65rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: right;}
+.sub {font-size: .85rem; color: #5b6774;}
+.r {text-align: right;}
 </style>"""
 
 
@@ -76,7 +81,8 @@ def info(term: str, live: str | None = None):
 
 
 def label(text: str, term: str | None = None, live: str | None = None, heading: bool = False):
-    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False):
+    _n["i"] += 1
+    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False, key=f"head{_n['i']}" if heading else None):
         if heading:
             st.subheader(text, anchor=False, width="content")
         else:
@@ -85,12 +91,32 @@ def label(text: str, term: str | None = None, live: str | None = None, heading: 
             info(term, live)
 
 
-def stat(col, text: str, term: str | None, value: str, note: str = "", live: str | None = None):
+def stat(col, text: str, term: str | None, value: str, note: str = "", live: str | None = None, big: bool = False):
     """A number with its name, its info circle and an optional small note."""
     with col:
         with st.container(gap="xxsmall"):
             label(text, term, live)
-            st.html(f"<div class='val'>{value}</div><div class='note'>{note}</div>")
+            st.html(f"<div class='{'big' if big else 'val'}'>{value}</div><div class='note'>{note}</div>")
+
+
+def terms(*pairs):
+    """A row of terms with info circles, for explaining a table's columns."""
+    with st.container(horizontal=True, gap="medium"):
+        for text, term in pairs:
+            with st.container(width="content"):
+                label(text, term)
+
+
+def keep(key: str, default):
+    """Key for a control whose value survives changing pages. app.py renews every keep_ key."""
+    key = f"keep_{key}"
+    if key not in st.session_state:
+        st.session_state[key] = default
+    return key
+
+
+def kept(key: str, default):
+    return st.session_state.get(f"keep_{key}", default)
 
 
 def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None = None,
@@ -98,7 +124,7 @@ def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None =
     fig.update_layout(
         title=dict(text=title, font=dict(size=15, color=INK), x=0, xanchor="left"), height=height,
         margin=dict(l=8, r=16, t=64 if legend and title else 44 if title else 24, b=8),
-        plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12),
+        plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12, family="Inter, sans-serif"),
         hovermode="x unified", showlegend=legend,
         legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None))
     fig.update_xaxes(gridcolor=GRID, showgrid=False, zeroline=False, tickformat=xfmt, automargin=True)
@@ -111,6 +137,6 @@ def show(fig: go.Figure):
 
 
 def read_this(text: str):
-    """One-line reading guide under a chart. Hidden when 'Explain as I go' is off."""
-    if st.session_state.get("teach", True):
+    """One-line reading guide under a chart. Hidden when reading guides are off."""
+    if kept("guides", True):
         st.caption(esc(f"**How to read this:** {text}"))

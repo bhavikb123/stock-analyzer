@@ -62,3 +62,13 @@ def reading(df: pd.DataFrame) -> list[str]:
                     (False, 0): "A lower price alongside weaker growth and margins, which is what you'd expect."}
                    .get((bool(dear), better), "Better on one measure and worse on the other, so look at which matters more here."))
     return out
+
+
+def blend(values: dict[str, float], weights: dict[str, float]) -> tuple[float, dict[str, float]]:
+    """Weighted fair value. Methods with no answer drop out and the rest share their weight."""
+    use = {k: weights.get(k, 0) for k, v in values.items() if v is not None and math.isfinite(v) and weights.get(k, 0) > 0}
+    total = sum(use.values())
+    if not total:
+        return float("nan"), {}
+    share = {k: w / total for k, w in use.items()}
+    return sum(values[k] * w for k, w in share.items()), share

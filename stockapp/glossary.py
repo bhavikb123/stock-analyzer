@@ -154,6 +154,34 @@ TERMS = {
         'why': 'It compares companies fairly even when one borrows more than another.',
         'watch': 'It ignores the cost of replacing equipment, so it flatters companies that need a lot of it.',
     },
+    'scorecard': {
+        'term': 'Scorecard',
+        'group': 'Valuation',
+        'what': 'A 0 to 100 score built from the qualities you say matter, weighted the way you choose.',
+        'why': 'It makes your priorities explicit, so you judge every company by the same rules.',
+        'watch': "It describes how a company looks today. It doesn't predict the share price, and the same company can score well for one investor and badly for another.",
+    },
+    'fair_value': {
+        'term': 'Blended fair value',
+        'group': 'Valuation',
+        'what': 'A weighted average of several ways to value a share, using weights you set.',
+        'why': 'Each method has blind spots, so leaning on one alone is risky.',
+        'watch': "Averaging doesn't fix bad inputs. If the methods disagree a lot, find out why before trusting the average.",
+    },
+    'fcf_yield': {
+        'term': 'Free cash flow yield',
+        'group': 'Valuation',
+        'what': 'A year of free cash flow as a percentage of market cap.',
+        'why': "It shows how much cash the business makes for each dollar you'd pay. Higher is cheaper.",
+        'watch': 'A high yield can mean the market expects the cash to shrink.',
+    },
+    'momentum': {
+        'term': 'Momentum',
+        'group': 'Risk and Monte Carlo',
+        'what': 'How the stock has done against the index over the past year, leaving out the latest month.',
+        'why': "Past winners have tended to keep winning for a while, and it's one of the most studied patterns in finance.",
+        'watch': 'It can reverse suddenly, and it says nothing about what the company is worth.',
+    },
     # DCF
     'fcf': {
         'term': 'Free cash flow',

@@ -114,19 +114,42 @@ def test_parsing(yahoo):
 
 
 @pytest.mark.parametrize("ticker", ["AAPL", "JPM", "SHOP.TO"])
-def test_every_section_runs_on_live_shaped_data(yahoo, ticker):
+def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = ticker           # the same way a shared link works
     at.run()
-    if ticker == "SHOP.TO":
-        at.selectbox[0].set_value("Other...").run()
-        at.text_input[0].set_value(ticker).run()
-    else:
-        at.selectbox[0].set_value(ticker).run()
-    for sec in ("Overview", "Financials", "Peers", "DCF", "Forecast & risk", "Backtest", "Assumptions", "Learn"):
-        at.session_state["section"] = sec
-        at.run()
-        assert not at.exception, (sec, at.exception[0].message, at.exception[0].stack_trace[-6:])
-        assert not at.error, (sec, at.error[0].value)
-        if sec == "DCF" and ticker == "SHOP.TO":
+    for page in ("summary", "scorecard", "financials", "valuation", "forecast", "track_record", "method", "learn"):
+        at.switch_page(f"views/{page}.py").run()
+        assert not at.exception, (page, at.exception[0].message, at.exception[0].stack_trace[-6:])
+        assert not at.error, (page, at.error[0].value)
+        if page != "learn":
+            assert at.session_state["_stock"].ticker == ticker
+        if page == "valuation" and ticker == "SHOP.TO":
             assert any("1.3800 CAD per USD" in m.value for m in at.markdown)
+        if page == "scorecard" and ticker == "AAPL":
+            next(b for b in at.button if b.label == "Rank them").click().run()
+            assert not at.exception and any("ranks" in m.value for m in at.markdown)
+
+
+def test_a_failed_download_is_explained_not_dumped(yahoo):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = "BAD"
+    at.run()
+    assert not at.exception and "Couldn't load BAD" in at.error[0].value
+
+
+def test_user_settings_survive_changing_pages(yahoo):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = "AAPL"
+    at.run()
+    at.switch_page("views/scorecard.py").run()
+    next(x for x in at.slider if x.label == "Growth").set_value(9).run()
+    at.switch_page("views/forecast.py").run()
+    next(x for x in at.slider if x.label == "Its own past return").set_value(4).run()
+    at.switch_page("views/scorecard.py").run()
+    assert next(x for x in at.slider if x.label == "Growth").value == 9
+    at.switch_page("views/forecast.py").run()
+    assert next(x for x in at.slider if x.label == "Its own past return").value == 4

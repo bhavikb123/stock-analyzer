@@ -252,7 +252,7 @@ def get_analyst(ticker: str) -> dict:
 # ------------------------------------------------------------------ data hygiene
 
 def quality_checks(prices: pd.Series, market: pd.Series, company: dict | None, today=None) -> list[tuple]:
-    """(ok, what was checked, detail). Shown in the Assumptions section."""
+    """(ok, what was checked, detail). Shown on the Method page."""
     today = pd.Timestamp(today or pd.Timestamp.now()).normalize()
     out = []
     age = int(np.busday_count(prices.index[-1].date(), today.date()))

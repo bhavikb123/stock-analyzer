@@ -11,6 +11,19 @@ TOP_50 = [
     "GE", "QCOM", "TXN", "INTU", "CAT", "DIS", "VZ", "AMGN", "NOW", "GS",
 ]
 
+NAMES = dict(zip(TOP_50, [
+    "Apple", "Microsoft", "NVIDIA", "Alphabet (Google)", "Amazon",
+    "Meta Platforms", "Berkshire Hathaway", "Broadcom", "Tesla", "Eli Lilly",
+    "JPMorgan Chase", "Visa", "Walmart", "Exxon Mobil", "UnitedHealth",
+    "Mastercard", "Oracle", "Costco", "Home Depot", "Procter & Gamble",
+    "Johnson & Johnson", "Netflix", "AbbVie", "Bank of America", "Coca-Cola",
+    "Salesforce", "Chevron", "Merck", "AMD", "PepsiCo",
+    "Thermo Fisher", "Adobe", "Cisco", "Linde", "Accenture",
+    "McDonald's", "Wells Fargo", "Abbott", "IBM", "Philip Morris",
+    "GE Aerospace", "Qualcomm", "Texas Instruments", "Intuit", "Caterpillar",
+    "Disney", "Verizon", "Amgen", "ServiceNow", "Goldman Sachs",
+]))
+
 PEERS = {
     "AAPL": ["MSFT", "GOOGL", "DELL", "HPQ"], "MSFT": ["GOOGL", "AMZN", "ORCL", "CRM"],
     "NVDA": ["AMD", "AVGO", "QCOM", "INTC"], "GOOGL": ["META", "MSFT", "AMZN", "PINS"],
@@ -37,7 +50,7 @@ PEERS = {
     "CAT": ["DE", "CMI", "PCAR", "AGCO"], "DIS": ["NFLX", "WBD", "CMCSA", "SONY"],
     "VZ": ["T", "TMUS", "CMCSA", "CHTR"], "AMGN": ["GILD", "BIIB", "REGN", "ABBV"],
     "NOW": ["CRM", "ADBE", "WDAY", "ORCL"], "GS": ["MS", "JPM", "SCHW", "C"],
-    # A few Canadian names, reachable through "Other..."
+    # A few Canadian names, which you can type into the search box
     "RY.TO": ["TD.TO", "BNS.TO", "BMO.TO", "CM.TO"], "TD.TO": ["RY.TO", "BNS.TO", "BMO.TO", "CM.TO"],
     "SHOP.TO": ["WIX", "GDDY", "XYZ", "AMZN"], "CNR.TO": ["CP.TO", "UNP", "CSX", "NSC"],
     "ENB.TO": ["TRP.TO", "PPL.TO", "KMI", "WMB"],

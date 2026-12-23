@@ -5,6 +5,8 @@ windows never overlap (a new forecast starts only when the last one has finished
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 
@@ -42,9 +44,13 @@ def _features(p: pd.Series, m: pd.Series, earnings, f: dict) -> dict:
 
 def backtest(price_map: dict, market: pd.Series, horizon: int = 21, test_days: int = 1260,
              earnings_map: dict | None = None, rates: pd.Series | None = None,
-             n_sims: int = 1000, progress=None) -> pd.DataFrame:
-    """One row per stock per test date: the range predicted, and what really happened."""
-    cfg = ModelConfig(n_sims=n_sims)
+             n_sims: int = 1000, progress=None, cfg: ModelConfig | None = None) -> pd.DataFrame:
+    """One row per stock per test date: the range predicted, and what really happened.
+
+    `cfg` is the user's formula. Analyst targets are dropped from it: nobody gives away what
+    targets used to be, and using today's would leak the future.
+    """
+    cfg = replace(cfg or ModelConfig(), n_sims=n_sims, range_scale=1.0, target_return=None)
     grid = test_dates(market, horizon, test_days)
     rows = []
     for k, (tk, px) in enumerate(price_map.items()):
@@ -135,8 +141,9 @@ def versus_index(prices: pd.Series, market: pd.Series, rates=None,
 
 def time_machine(prices, market, rates=None, earnings=None,
                  windows=((126, "6 months ago"), (252, "1 year ago"), (504, "2 years ago")),
-                 n_sims: int = 3000) -> pd.DataFrame:
+                 n_sims: int = 3000, cfg: ModelConfig | None = None) -> pd.DataFrame:
     """The range the model would have given N months ago for today's price."""
+    cfg = replace(cfg or ModelConfig(), n_sims=n_sims, range_scale=1.0, target_return=None)
     df = pd.concat([prices, market], axis=1, join="inner").dropna()
     p, m = df.iloc[:, 0], df.iloc[:, 1]
     rows = []
@@ -144,7 +151,7 @@ def time_machine(prices, market, rates=None, earnings=None,
         i = len(p) - 1 - h
         if i < MIN_HISTORY:
             continue
-        f = forecast(p.iloc[:i + 1], m.iloc[:i + 1], p.index[i], h, ModelConfig(n_sims=n_sims),
+        f = forecast(p.iloc[:i + 1], m.iloc[:i + 1], p.index[i], h, cfg,
                      rates, earnings, seed=h)
         s0, now = float(p.iloc[i]), float(p.iloc[-1])
         lo, hi = s0 * np.exp(f["q10"]), s0 * np.exp(f["q90"])

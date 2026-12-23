@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 
 from stockapp import backtest as bt
-from stockapp import dcf, fundamentals, learn, risk
-from stockapp.model import ModelConfig, capm, earnings_steps, forecast, simulate, widen
+from stockapp import dcf, fundamentals, learn, peers, risk, scorecard
+from stockapp.model import ModelConfig, blend_return, capm, earnings_steps, forecast, simulate, widen
 from stockapp.synthetic import fake_universe
 from stockapp.volatility import fit_garch
 
@@ -158,3 +158,59 @@ def test_statement_checks(u):
     bad = s.copy()
     bad.loc["assets"] *= 1.2
     assert fundamentals.statement_checks(bad)[0]["status"] == "watch"
+
+
+# ---- the parts users can change
+
+def test_return_blend():
+    assert blend_return(ModelConfig(), 0.08, 0.30) == pytest.approx(0.08)
+    assert blend_return(ModelConfig(w_capm=1, w_past=1), 0.08, 0.30) == pytest.approx(0.19)
+    # A missing analyst target, or all weights at zero, never breaks the forecast
+    assert blend_return(ModelConfig(w_capm=1, w_target=5), 0.08, 0.30) == pytest.approx(0.08)
+    assert blend_return(ModelConfig(w_capm=0), 0.08, 0.30) == pytest.approx(0.08)
+
+
+def test_settings_change_the_forecast(u):
+    p, m, e, r = u["prices"]["DEMO01"], u["market"], u["earnings"]["DEMO01"], u["rates"]
+    def run(**kw):
+        return forecast(p, m, p.index[-1], 21, ModelConfig(n_sims=800, **kw), r, e)
+    base = run()
+    assert run(w_past=1)["expected_return"] != base["expected_return"]
+    assert run(recent_weight=0)["vol_now"] == pytest.approx(base["vol_long"])
+    assert run(earnings_jumps=False)["earnings_steps"] == []
+    assert run(lookback=1260)["window_start"] < base["window_start"]
+
+
+def test_backtest_never_uses_todays_analyst_target(u):
+    tk = "DEMO03"
+    def run(cfg):
+        return bt.backtest({tk: u["prices"][tk]}, u["market"], 21, 300, {tk: u["earnings"][tk]}, u["rates"], 200, cfg=cfg)
+    pd.testing.assert_frame_equal(run(ModelConfig()), run(ModelConfig(w_target=9, target_return=2.0)))
+
+
+def test_scorecard(u):
+    def rate(tk):
+        return scorecard.rate(u["company"][tk], u["statements"][tk], u["prices"][tk], u["market"], 1.0)
+    m = rate("DEMO01")
+    f = scorecard.factor_scores(m)
+    assert m["score"].dropna().between(0, 100).all() and f.notna().all()
+    # All the weight on one quality gives exactly that quality's score
+    assert scorecard.total(f, {"Value": 7})[0] == pytest.approx(f["Value"])
+    assert np.isnan(scorecard.total(f, {k: 0 for k in f.index})[0])
+    # Banks skip debt ratios, and that weight is shared among the rest
+    b = scorecard.factor_scores(rate("DEMO04"))
+    score, share = scorecard.total(b, scorecard.STYLES["Balanced"])
+    assert np.isnan(b["Financial strength"]) and share.sum() == pytest.approx(1) and 0 <= score <= 100
+
+
+def test_scorecard_treats_losses_as_weak_not_missing(u):
+    c = dict(u["company"]["DEMO01"], pe_fwd=float("nan"), eps_fwd=-2.0, ev_ebitda=-5.0)
+    m = scorecard.rate(c, u["statements"]["DEMO01"], u["prices"]["DEMO01"], u["market"], 1.0).set_index("key")
+    assert m.loc["pe_fwd", "score"] == 0 and m.loc["ev_ebitda", "score"] == 0
+
+
+def test_fair_value_blend():
+    v = {"a": 100.0, "b": 50.0, "c": float("nan")}
+    fair, share = peers.blend(v, {"a": 3, "b": 1, "c": 6})
+    assert fair == pytest.approx(87.5) and share == {"a": 0.75, "b": 0.25}
+    assert np.isnan(peers.blend(v, {"c": 5})[0])
