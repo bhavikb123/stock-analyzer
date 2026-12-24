@@ -5,7 +5,7 @@ import pytest
 from stockapp import backtest as bt
 from stockapp import dcf, fundamentals, learn, peers, risk, scorecard
 from stockapp.data import consensus
-from stockapp.model import TYPICAL_VOL, WIDTH, ModelConfig, blend_return, capm, earnings_steps, expected_vol, forecast, simulate, widen
+from stockapp.model import TYPICAL_VOL, WIDTH, ModelConfig, blend_return, capm, earnings_steps, expected_vol, forecast, raw_beta, simulate, widen
 from stockapp.synthetic import fake_universe
 
 
@@ -88,6 +88,14 @@ def test_range_keeps_its_promise():
     s = bt.score_range(df)
     assert 0.75 < s["coverage"] < 0.85
     assert s["score"] < bt.score_range(df, "tb")["score"]    # and beats the old formula
+
+
+def test_beta_does_not_depend_on_the_weekday(u):
+    m = u["market"]
+    for t in list(u["prices"])[:6]:
+        b = [raw_beta(u["prices"][t].iloc[:len(u["prices"][t]) - k], m) for k in range(6)]
+        assert max(b) - min(b) < 0.08
+    assert raw_beta(m, m) == pytest.approx(1)
 
 
 def test_capm_and_widen():

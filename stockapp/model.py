@@ -48,11 +48,14 @@ class ModelConfig:
 # ------------------------------------------------------------------ inputs
 
 def raw_beta(prices: pd.Series, market: pd.Series, weeks: int = 104) -> float:
-    """Slope of weekly stock returns on weekly index returns, 2 years."""
-    df = pd.concat([prices, market], axis=1, join="inner").dropna()
-    df = df.iloc[::-5].iloc[::-1].iloc[-(weeks + 1):]
-    r = np.log(df).diff().dropna().to_numpy()
-    if len(r) < 40:
+    """Slope of weekly stock returns on weekly index returns, 2 years.
+
+    Uses the week ending on every day, not just one weekday. With one weekday a stock's beta jumped by
+    0.13 from one day to the next on average, only because the weekday changed. This way it's 0.01.
+    """
+    df = np.log(pd.concat([prices, market], axis=1, join="inner").dropna()).iloc[-(weeks * 5 + 1):]
+    r = (df - df.shift(5)).dropna().to_numpy()
+    if len(r) < 200:
         return 1.0
     c = np.cov(r[:, 0], r[:, 1])
     return float(c[0, 1] / c[1, 1])

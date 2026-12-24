@@ -24,10 +24,10 @@ Only the winner was then tested on 2013 onward. Forecasts are for companies that
 |---|---|---|
 | **The app's mix (50 / 20 / 30)** | 78.7% | **22.6%** |
 | Equal parts | 79.2% | 22.5% |
-| No typical stock (71 / 29 / 0) | 77.4% | 20.3% |
+| No typical stock (71 / 29 / 0) | 77.4% | 20.2% |
 | Last 3 months only | 76.8% | 20.0% |
-| Typical stock only | 79.1% | 18.8% |
-| Last year only | 78.1% | 18.6% |
+| Typical stock only | 79.2% | 18.8% |
+| Last year only | 78.2% | 18.6% |
 
 "Better" uses the Winkler interval score, which rewards ranges that are both narrow and right. The textbook formula takes the
 average and volatility of the last 3 years and assumes a bell curve.
@@ -39,8 +39,8 @@ better on the older years and tied it on the newer ones (0.3% worse). It replace
 
 | Range | Forecasts | Held the real price (goal 80%) | 95% interval | Textbook | Better by |
 |---|---|---|---|---|---|
-| 1 month | 3,648 | 78.9% | 76.6 to 81.2% | 81.8% | 3.3% |
-| 3 months | 3,604 | 82.2% | 80.3 to 84.1% | 82.8% | 6.3% |
+| 1 month | 3,648 | 78.9% | 76.5 to 81.2% | 81.8% | 3.3% |
+| 3 months | 3,604 | 82.3% | 80.3 to 84.1% | 82.8% | 6.3% |
 | 6 months | 3,538 | 82.8% | 80.9 to 84.8% | 80.4% | 10.1% |
 | **1 year** | 3,407 | **82.4%** | 80.7 to 84.0% | 74.8% | 18.9% |
 
