@@ -4,9 +4,9 @@ import pytest
 
 from stockapp import backtest as bt
 from stockapp import dcf, fundamentals, learn, peers, risk, scorecard
-from stockapp.model import ModelConfig, blend_return, capm, earnings_steps, forecast, simulate, widen
+from stockapp.data import consensus
+from stockapp.model import TYPICAL_VOL, WIDTH, ModelConfig, blend_return, capm, earnings_steps, expected_vol, forecast, simulate, widen
 from stockapp.synthetic import fake_universe
-from stockapp.volatility import fit_garch
 
 
 @pytest.fixture(scope="module")
@@ -58,17 +58,27 @@ def test_windows_do_not_overlap_and_split_is_clean(tests):
 # ---- the formula
 
 def test_average_price_grows_at_expected_return():
-    r = np.random.default_rng(0).standard_normal(756) * 0.015
-    end = simulate(fit_garch(r), 0.10, 252, 60000, seed=2, keep_paths=False)
+    z = np.random.default_rng(0).standard_normal(756)
+    end = simulate(z, 0.10, 0.24, 252, 60000, seed=2, keep_paths=False)
     assert np.exp(end).mean() == pytest.approx(1.10, abs=0.012)
 
 
-def test_garch_notices_a_rough_patch():
+def test_expected_swings_mix_recent_year_and_typical():
     rng = np.random.default_rng(1)
     calm, wild = rng.standard_normal(700) * 0.01, rng.standard_normal(40) * 0.04
-    g = fit_garch(np.r_[calm, wild])
-    assert g.next_var > 1.5 * g.long_var
-    assert fit_garch(np.r_[wild, calm]).next_var < g.next_var
+    now, before = (expected_vol(pd.Series(x), ModelConfig()) for x in (np.r_[calm, wild], np.r_[wild, calm]))
+    assert now["vol"] > 1.5 * before["vol"]                       # a rough patch counts more when it's recent
+    only = expected_vol(pd.Series(np.r_[calm, wild]), ModelConfig(v_recent=0, v_year=0, v_typical=1))
+    assert only["vol"] == pytest.approx(WIDTH * TYPICAL_VOL)      # weight 100% on "typical" gives exactly that
+    # The default pulls an unusually calm stock up, toward a typical one
+    assert before["recent"] < before["vol"] / WIDTH < TYPICAL_VOL
+
+
+def test_consensus_reads_the_ratings():
+    r = dict.fromkeys(("strongBuy", "buy", "hold", "sell", "strongSell"), 0)
+    assert "buy" in consensus({**r, "strongBuy": 2, "buy": 9}).lower()
+    assert "hold" in consensus({**r, "hold": 9}).lower()
+    assert "sell" in consensus({**r, "sell": 9}).lower()
 
 
 def test_range_keeps_its_promise():
@@ -136,6 +146,29 @@ def test_dcf_matches_a_hand_calculation():
     assert v["per_share"] == pytest.approx((1500 * 1.1**0.5 - 100) / 100, rel=1e-9)
 
 
+def test_dcf_starting_guesses(u):
+    s = pd.DataFrame({y: {"revenue": 100e9 * 1.10 ** k, "op_income": m * 100e9 * 1.10 ** k, "pretax": 20e9, "tax": 4e9, "debt": 10e9, "cash_inv": 5e9,
+                          "equity": 60e9, "goodwill": 30e9, "minority": 0.0, "preferred": 0.0, "interest": 5e8}
+                      for k, (y, m) in enumerate(((2023, .10), (2024, .20), (2025, .30)))})
+    co = {"market_cap": 500e9, "shares": 1e9}
+    i, _, notes = dcf.default_inputs(s, co, 0.10, 0.045, 0.22, 1.0)
+    assert notes["from_analysts"] and i.growth == pytest.approx(0.22 / 3 + 0.04 * 2 / 3)
+    assert i.margin_target == pytest.approx(0.20)                                   # 3-year average, not the latest
+    assert i.sales_to_capital == pytest.approx(121 / 35)                             # goodwill left out
+    assert dcf.default_inputs(s, co, 0.10, 0.045, float("nan"), 1.0)[0].growth == pytest.approx(0.10 / 3 + 0.04 * 2 / 3)
+    # A very safe company can't get a long-run growth rate that makes the value explode
+    safe = dcf.default_inputs(s, co, 0.055, 0.045, 0.05, 1.0)[0]
+    assert safe.wacc - safe.terminal_growth >= dcf.MIN_GAP - 1e-9
+
+
+def test_what_matters_ranks_the_biggest_guess_first():
+    rows = dcf.what_matters(BASE)
+    now = dcf.value(BASE)["per_share"]
+    assert all(worse < now < better for _, worse, better in rows)
+    spans = [better - worse for _, worse, better in rows]
+    assert spans == sorted(spans, reverse=True)
+
+
 def test_dcf_directions_and_reverse():
     v = dcf.value(BASE)["per_share"]
     assert dcf.value(dcf.replace(BASE, wacc=0.09))["per_share"] > v
@@ -176,7 +209,7 @@ def test_settings_change_the_forecast(u):
         return forecast(p, m, p.index[-1], 21, ModelConfig(n_sims=800, **kw), r, e)
     base = run()
     assert run(w_past=1)["expected_return"] != base["expected_return"]
-    assert run(recent_weight=0)["vol_now"] == pytest.approx(base["vol_long"])
+    assert run(v_typical=0)["vol"] != base["vol"]
     assert run(earnings_jumps=False)["earnings_steps"] == []
     assert run(lookback=1260)["window_start"] < base["window_start"]
 

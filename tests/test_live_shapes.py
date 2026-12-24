@@ -81,8 +81,11 @@ class FakeTicker:
         df.index = (df.index + pd.Timedelta(hours=16, minutes=5)).tz_localize("America/New_York")
         return df.iloc[::-1]
 
-    recommendations_summary = property(lambda self: pd.DataFrame({"period": ["0m"], "strongBuy": [5], "buy": [9], "hold": [4], "sell": [1], "strongSell": [0]}))
+    recommendations_summary = property(lambda self: pd.DataFrame({"period": ["0m", "-1m"], "strongBuy": [5, 4], "buy": [9, 9], "hold": [4, 5], "sell": [1, 1], "strongSell": [0, 0]}))
     analyst_price_targets = property(lambda self: {"current": 1.0, "low": 80.0, "mean": 110.0, "median": 112.0, "high": 150.0})
+    earnings_estimate = property(lambda self: pd.DataFrame({"avg": [1.5, 1.6, 7.0, 7.7], "low": [1.4, 1.5, 6.5, 7.0], "high": [1.6, 1.7, 7.4, 8.4], "growth": [.05, .06, .07, .10]}, index=["0q", "+1q", "0y", "+1y"]))
+    upgrades_downgrades = property(lambda self: pd.DataFrame({"Firm": ["Some Bank"], "ToGrade": ["Buy"], "FromGrade": ["Hold"], "Action": ["up"],
+                                                              "currentPriceTarget": [260.0], "priorPriceTarget": [230.0]}, index=pd.DatetimeIndex(["2026-12-01"], name="GradeDate")))
     revenue_estimate = property(lambda self: pd.DataFrame({"growth": [.05, .06, .07, .09], "numberOfAnalysts": [20] * 4}, index=["0q", "+1q", "0y", "+1y"]))
 
 
@@ -126,7 +129,7 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
         if page != "learn":
             assert at.session_state["_stock"].ticker == ticker
         if page == "valuation" and ticker == "SHOP.TO":
-            assert any("1.3800 CAD per USD" in m.value for m in at.markdown)
+            assert any("1.3800 CAD per USD" in m.value for m in at.caption)
         if page == "scorecard" and ticker == "AAPL":
             next(b for b in at.button if b.label == "Rank them").click().run()
             assert not at.exception and any("ranks" in m.value for m in at.markdown)
@@ -177,11 +180,11 @@ def test_user_settings_survive_changing_pages(yahoo):
     at.switch_page("views/scorecard.py").run()
     next(x for x in at.slider if x.label == "Growth").set_value(9).run()
     at.switch_page("views/forecast.py").run()
-    next(x for x in at.slider if x.label == "Its own past return").set_value(4).run()
+    next(x for x in at.slider if x.label == "The past repeats").set_value(4).run()
     at.switch_page("views/scorecard.py").run()
     assert next(x for x in at.slider if x.label == "Growth").value == 9
     at.switch_page("views/forecast.py").run()
-    assert next(x for x in at.slider if x.label == "Its own past return").value == 4
+    assert next(x for x in at.slider if x.label == "The past repeats").value == 4
 
 
 def test_two_visitors_at_once_do_not_crash_each_other():

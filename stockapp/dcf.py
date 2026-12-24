@@ -96,6 +96,20 @@ def scenarios(i: DCFInputs) -> dict[str, dict]:
     return out
 
 
+def what_matters(i: DCFInputs) -> list[tuple[str, float, float]]:
+    """(plain name, value if it's worse, value if it's better), changing one thing at a time."""
+    tests = (("Sales growth<br>2 points off", {"growth": i.growth - .02}, {"growth": i.growth + .02}),
+             ("Profit margin<br>2 points off", {"margin_target": i.margin_target - .02}, {"margin_target": i.margin_target + .02}),
+             ("Discount rate<br>1 point off", {"wacc": i.wacc + .01}, {"wacc": i.wacc - .01}))
+    out = []
+    for name, worse, better in tests:
+        try:
+            out.append((name, value(replace(i, **worse))["per_share"], value(replace(i, **better))["per_share"]))
+        except ValueError:
+            pass
+    return sorted(out, key=lambda x: abs(x[2] - x[1]), reverse=True)
+
+
 def biggest_driver(i: DCFInputs) -> str | None:
     """Which bear-to-bull change moves the value most when it's the only thing that changes?"""
     tests = {"sales growth": [{"growth": i.growth + d} for d in (-0.04, 0.04)],
@@ -123,6 +137,12 @@ def implied_growth(i: DCFInputs, price: float) -> float | None:
 
 # ------------------------------------------------------------------ sensible starting points
 
+TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
+ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
+MIN_GAP = 0.045
+TYPICAL_RATIO = 0.54      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 23, 2026
+NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
+
 def wacc(cost_equity, rate, equity_value, debt, interest, tax) -> dict:
     kd = interest / debt if debt > 0 and math.isfinite(interest) else rate + 0.015
     kd = float(np.clip(kd, rate + 0.005, rate + 0.05))
@@ -145,23 +165,26 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     target = float(margins.iloc[-3:].mean())
     revs = s.loc["revenue"].dropna()
     cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
-    if math.isfinite(analyst_growth):
-        g, why = analyst_growth, "analysts' average revenue forecast for next fiscal year"
-    else:
-        g, why = cagr, f"the company's own growth over the last {len(revs) - 1} years"
-    # Very fast growth rarely lasts five years, so the starting point is capped.
-    growth = float(np.clip(g, -0.05, 0.20))
+    # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth and
+    # two thirds of a typical large company's missed the next five years by half as much as assuming
+    # next year's growth lasts (research/README.md).
+    from_analysts = math.isfinite(analyst_growth)
+    near = float(np.clip(analyst_growth if from_analysts else cagr, -0.20, 0.60))
+    growth = NEAR_WEIGHT * near + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
     tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
     debt, cash = _f(y["debt"]), _f(y["cash_inv"])
-    invested = _f(y["equity"]) + debt - cash
-    s2c = float(np.clip(rev / invested, 0.5, 4.0)) if invested > 0 else 2.5
+    # Money tied up in running the business. Goodwill is left out: it's what was overpaid for past
+    # purchases, and growing the business doesn't need it again.
+    invested = _f(y["equity"]) + debt - cash - _f(y.get("goodwill"))
+    s2c = float(np.clip(rev / invested, 1.0, 4.0)) if invested > 0 else 4.0
     mcap = _f(company["market_cap"]) / fx           # into the reporting currency
     w = wacc(cost_equity, rate, mcap, debt, abs(_f(y["interest"], float("nan"))), tax)
-    tg = min(0.025, rate)                            # nothing outgrows the economy forever
+    # The economy grows about 4% a year before inflation is taken out, and nothing outgrows it forever.
+    # The gap to the discount rate is at least the market's own (its premium), or low-risk companies explode.
+    tg = float(np.clip(min(ECONOMY_GROWTH, rate, w["wacc"] - MIN_GAP), 0.0, ECONOMY_GROWTH))
     i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, max(w["wacc"] + 0.03, 0.10),
                   debt, cash, _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx)
-    notes = {"growth": why + (" (capped at 20%)" if g > 0.20 else ""),
-             "margin": "average operating margin of the last 3 years", "cagr": cagr}
+    notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1}
     return i, w, notes
 
 

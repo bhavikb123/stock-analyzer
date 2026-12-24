@@ -74,7 +74,7 @@ def fake_statements(seed: int, financial=False) -> pd.DataFrame:
             "revenue": rev, "gross_profit": rev * gm, "op_income": op, "ebit": op, "ebitda": op + da,
             "interest": intr, "pretax": pre, "tax": tax, "net_income": ni, "diluted_shares": shares,
             "assets": assets, "liabilities": assets - equity, "total_equity": equity, "equity": equity,
-            "minority": 0.0, "preferred": 0.0, "debt": debt, "cash_bs": cash, "cash_inv": cash * 1.3,
+            "minority": 0.0, "preferred": 0.0, "debt": debt, "goodwill": 0.0, "cash_bs": cash, "cash_inv": cash * 1.3,
             "cf_net_income": ni, "cfo": cfo, "capex": capex, "sbc": sbc, "cash_change": change,
             "fx_effect": 0.0, "cash_begin": begin, "cash_end": cash}
         shares *= 0.99
@@ -117,7 +117,16 @@ def fake_universe(n: int = 50, seed: int = 0) -> dict:
         c["high52"], c["low52"] = float(px.iloc[-252:].max()), float(px.iloc[-252:].min())
         company[tk] = c
         p = c["price"]
-        analyst[tk] = {"ratings": {"strongBuy": 6, "buy": 12, "hold": 9, "sell": 1, "strongSell": 1},
+        now = {"strongBuy": 6, "buy": 12, "hold": 9, "sell": 1, "strongSell": 1}
+        rev, eps = float(statements[tk].loc["revenue"].iloc[-1]), c["eps"]
+        g = c["rev_growth"] * 0.9
+        analyst[tk] = {"ratings": now,
+                       "ratings_history": [{"months_ago": m, **now, "buy": 12 - m, "hold": 9 + m} for m in range(4)],
+                       "estimates": {n: {"0y": {"avg": x * (1 + g), "low": x * (1 + g * .7), "high": x * (1 + g * 1.4), "growth": g, "numberOfAnalysts": 24.0},
+                                         "+1y": {"avg": x * (1 + g) ** 2, "low": x * (1 + g * .6) ** 2, "high": x * (1 + g * 1.5) ** 2, "growth": g, "numberOfAnalysts": 24.0}}
+                                     for n, x in (("revenue", rev), ("eps", eps))},
+                       "changes": [{"date": px.index[-6 - 9 * j], "firm": f"Example Bank {j + 1}", "rating": x, "target": p * a, "was": p * b}
+                                   for j, (x, a, b) in enumerate((("Buy", 1.15, 1.1), ("Hold", 1.02, 1.05), ("Buy", 1.2, 1.12)))],
                        "targets": {"low": p * 0.8, "mean": p * 1.09, "median": p * 1.1, "high": p * 1.4},
                        "growth": c["rev_growth"] * 0.9, "n_analysts": 24.0}
     rates = pd.Series(0.042, index=market.index)

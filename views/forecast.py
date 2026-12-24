@@ -1,4 +1,4 @@
-"""Forecast: the simulated range, with every ingredient adjustable."""
+"""Forecast: where the price could be, why, how much to trust it, and what analysts expect."""
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -7,113 +7,216 @@ import streamlit as st
 import loaders
 from stockapp import backtest as bt
 from stockapp import risk
-from ui import BLUE, GREY, INK, MUTED, esc, info, keep, kept, label, money, ok, pct, read_this, show, stat, style
+from stockapp.data import RATINGS, consensus
+from stockapp.model import WIDTH
+from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, hundred, keep, kept, label, money, ok, pct, read_this, show,
+                stat, style, terms)
 
 s = loaders.current()
-price, cur = s.price, s.cur
+price, cur, T = s.price, s.cur, s.ticker
 HORIZONS = {"1 month": 21, "3 months": 63, "6 months": 126, "1 year": 252}
 
 with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
     with st.container(width="content"):
         label("Where could the price go?", "monte_carlo", heading=True)
-    h_name = st.segmented_control("Look ahead", list(HORIZONS), key=keep("horizon", "3 months"), required=True, label_visibility="collapsed")
+    h_name = st.segmented_control("Look ahead", list(HORIZONS), key=keep("horizon", "1 year"), required=True, label_visibility="collapsed")
 horizon = HORIZONS[h_name]
-main, side = st.columns([5, 2], gap="large")
-
-# ---- the user's formula
-with side:
-    label("Your formula", "exp_return", heading=True)
-    st.markdown("**What should drive the direction?**")
-    st.slider("Market risk (CAPM)", 0, 10, key=keep("f_capm", 10), help="Bond yield plus beta times the equity risk premium. The standard starting point.")
-    st.slider("Its own past return", 0, 10, key=keep("f_past", 0), help="Assumes the recent past repeats. Usually a poor guide, and you can test that below.")
-    has_t = ok((s.analyst.get("targets") or {}).get("mean"))
-    st.slider("Analyst targets", 0, 10, key=keep("f_target", 0), disabled=not has_t, help="The average analyst price target as a one-year return.")
-    st.markdown("**How should risk be measured?**")
-    st.slider("Weight on recent volatility", 0, 100, step=10, format="%d%%", key=keep("f_recent", 100),
-              help="100% starts from how bumpy the stock is now. 0% starts from its long-run average.")
-    st.segmented_control("Years of history", [2, 3, 5], key=keep("f_years", 3), required=True)
-    st.toggle("Bigger moves on earnings days", key=keep("f_jumps", True))
-
-    def reset():
-        for k, v in loaders.FORMULA.items():
-            st.session_state[f"keep_f_{k}"] = v
-    st.button("Reset to standard", on_click=reset, icon=":material/restart_alt:", disabled=not loaders.is_custom(), width="stretch")
-
 f = loaders.get_forecast(s, horizon)
 custom = loaders.is_custom()
 lo, mid, hi = (price * np.exp(f[q]) for q in ("q10", "q50", "q90"))
-with main:
+in_h = "a year" if horizon == 252 else h_name
+answer(f"In {in_h}, one share of {s.name} will most likely be worth <b>{money(lo, cur)} to {money(hi, cur)}</b>. It's {money(price, cur)} today.")
+st.caption(f"8 in 10 of our simulated futures ended in this range. 1 in 10 ended lower and 1 in 10 ended higher.{' This uses your own formula.' if custom else ''}")
+
+t_main, t_analysts, t_yours, t_risk = st.tabs(["Forecast", "What analysts expect", "Make it yours", "If things go wrong"])
+
+
+def past_line(fig, days):
+    hist = s.prices.iloc[-days:]
+    fig.add_trace(go.Scatter(x=hist.index, y=hist, name="Past price", line=dict(color=INK, width=2), hovertemplate="%{y:,.2f}"))
+
+
+# ================================================================== the forecast
+with t_main:
     r = st.columns(3)
-    stat(r[0], f"80% range in {h_name}", "pct_range", f"{money(lo, cur)} – {money(hi, cur)}", f"{pct(lo / price - 1, 0, True)} to {pct(hi / price - 1, 0, True)}")
-    stat(r[1], "Expected return", "exp_return", pct(f["expected_return"]), "a year" + (", your formula" if custom else ", from CAPM"),
-         f"CAPM says {pct(f['capm_return'])}. The stock's own past says {pct(f['past_return'])}.")
-    stat(r[2], "Chance of ending higher", "monte_carlo", pct(f["prob_up"], 0), "of simulated futures. Track record tests this")
+    stat(r[0], "If it goes badly", "pct_range", money(lo, cur), f"{pct(lo / price - 1, 0, True)}. 1 in 10 chance of worse", big=True)
+    stat(r[1], "Middle of the range", "median", money(mid, cur), f"{pct(mid / price - 1, 0, True)}. Equal chance of higher or lower", big=True)
+    stat(r[2], "If it goes well", "pct_range", money(hi, cur), f"{pct(hi / price - 1, 0, True)}. 1 in 10 chance of better", big=True)
     P, future = f["paths"], pd.bdate_range(s.asof, periods=horizon + 1)
-    q = {k: np.percentile(P, k, axis=0) for k in (10, 25, 50, 75, 90)}
-    hist = s.prices.iloc[-max(126, horizon):]
+    q = {k: np.percentile(P, k, axis=0) for k in (10, 50, 90)}
     fig = go.Figure()
-    for a, b, op, n in ((10, 90, .16, "80% range"), (25, 75, .30, "Middle half")):
-        fig.add_trace(go.Scatter(x=future, y=q[b], line_width=0, showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=future, y=q[a], fill="tonexty", line_width=0, fillcolor=f"rgba(37,125,224,{op})", name=n, hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=hist.index, y=hist, name="Past price", line=dict(color=INK, width=2), hovertemplate="$%{y:,.2f}"))
-    fig.add_trace(go.Scatter(x=future, y=q[50], name="Median", line=dict(color=BLUE, width=2, dash="dash"), hovertemplate="$%{y:,.2f}"))
+    fig.add_trace(go.Scatter(x=future, y=q[90], line_width=0, showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=future, y=q[10], fill="tonexty", line_width=0, fillcolor="rgba(37,125,224,.18)", name="Likely range (8 in 10)", hoverinfo="skip"))
+    past_line(fig, max(126, horizon))
+    fig.add_trace(go.Scatter(x=future, y=q[50], name="Middle", line=dict(color=BLUE, width=2, dash="dash"), hovertemplate="%{y:,.2f}"))
     if custom:
         std = loaders.get_forecast(s, horizon, standard=True)["paths"]
         for k, k2 in ((10, "Standard formula"), (90, None)):
             fig.add_trace(go.Scatter(x=future, y=np.percentile(std, k, axis=0), name=k2, showlegend=bool(k2), hoverinfo="skip",
                                      line=dict(color=MUTED, width=1.5, dash="dot")))
-    for n, e in enumerate(f["earnings_steps"]):
-        fig.add_vline(x=future[min(e, horizon)], line=dict(color=GREY, dash="dot", width=1))
-        if n == 0:
-            fig.add_annotation(x=future[min(e, horizon)], y=1, yref="paper", text="earnings", showarrow=False, xanchor="left", xshift=4,
-                               font=dict(color=MUTED, size=11))
-    show(style(fig, "5,000 simulated futures, summarised", 400, "$,.0f"))
-    read_this("80% of simulated prices ended in the shaded area, so one in five lands outside it."
-              + (" The dotted lines show the standard formula's range." if custom else ""))
-    if loaders.learned_scale(s) != 1:
-        st.caption(f"Includes a {loaders.learned_scale(s):.2f}x range correction learned in Track record and confirmed on newer data.")
+    show(style(fig, "", 360, ",.0f"), f"{T} could be worth {money(lo, cur)} to {money(hi, cur)} in {in_h}.")
+    read_this("the blue area gets wider because the further ahead you look, the less anyone knows.")
 
-# ---- does the user's formula work better?
-if custom:
-    with st.container(border=True):
-        label("Is your formula better than the standard one?", "range_score", heading=True)
+    # ---- can it be trusted?
+    ev = loaders.evidence()[str(horizon)]
+    label("How accurate has this been?", "accuracy", heading=True)
+    a, b = st.columns([1, 1], gap="large", vertical_alignment="center")
+    with a:
+        hundred(ev["caught"], f"{ev['caught']:.0%} of past forecasts were right")
+    with b:
+        st.markdown(f"**The range was right {ev['caught'] * 100:.0f} times out of 100.** The goal is 80.")
+        st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
+                   "and hid what happened next. The formula was chosen on earlier years, so it had never seen these. Some companies that later disappeared are missing, because free price history leaves them out.")
+    st.markdown(f"**Trust the range more than the middle.** The middle was typically {ev['middle_miss']:.0%} away from the real price, "
+                "because nobody can predict exact prices." + (" These results are for the standard formula, not yours." if custom else ""))
+
+    # ---- how it works, with this stock's numbers
+    label("How the forecast is made", None, heading=True)
+    label("**1. Which way?** Riskier stocks should pay more", "exp_return")
+    use_capm = not (kept("f_past", 0) or kept("f_target", 0))
+    equation(("Safe bond", pct(f["rate"])), "+", ("Beta", f"{f['beta']:.2f}"), "×", ("Extra for owning stocks", pct(f["erp"])), "=",
+             ("Return expected, a year", pct(f["capm_return"])))
+    if not use_capm:
+        st.markdown(f"You added other views, which makes it **{pct(f['expected_return'])} a year**.")
+    st.caption(esc(f"You could earn {pct(f['rate'])} from a government bond with almost no risk, so a stock should offer more. "
+                   f"{T} tends to move {'more' if f['beta'] > 1.05 else 'less' if f['beta'] < .95 else 'about as much'} "
+                   f"{'as' if .95 <= f['beta'] <= 1.05 else 'than'} the market (beta {f['beta']:.2f})."))
+    label("**2. How bumpy?** Bumpier stocks get a wider range", "vol_mix")
+    w = np.array([kept(f"f_{k}", v) for k, v in loaders.FORMULA.items() if k in ("recent", "year", "typical")], float)
+    w = w / w.sum() if w.sum() else np.array([.5, .2, .3])
+    equation((f"Last 3 months, counts {w[0]:.0%}", pct(f["vol_now"], 0)), (f"Last year, counts {w[1]:.0%}", pct(f["vol_long"], 0)),
+             (f"A typical large stock, counts {w[2]:.0%}", pct(f["vol_typical"], 0)), "average =", ("Bumpiness expected, a year", pct(f["vol"], 0)))
+    st.caption(f"These are volatility: how much a price usually swings in a year. The result is trimmed by {1 - WIDTH:.0%}, because in older tests the range came out slightly too wide.")
+    label("**3. Play it out** 5,000 times", "monte_carlo")
+    st.caption(f"Each simulated future moves day by day, using surprises {T} has really had before."
+               + (f" Earnings days get bigger moves, about {f['earnings_mult']:.1f} times a normal day." if f["earnings_mult"] > 1.05 else "")
+               + " Then we line up the endings and drop the lowest 1 in 10 and the highest 1 in 10.")
+    terms(("Beta", "beta"), ("Safe bond rate", "rf"), ("Extra for owning stocks", "erp"), ("Volatility", "volatility"))
+
+# ================================================================== analysts
+with t_analysts:
+    A = s.analyst
+    tg, ratings, hist = A.get("targets") or {}, A.get("ratings"), A.get("ratings_history") or []
+    if not tg and not ratings:
+        st.info("Yahoo Finance didn't return analyst data just now. Try again in a few minutes.")
+    if tg:
+        label("Analysts' price targets for the next year", "target", heading=True)
+        m = tg["mean"]
+        st.markdown(esc(f"On average, analysts think {T} will be worth **{money(m, cur)}** in a year, "
+                        f"**{abs(m / price - 1):.0%} {'above' if m >= price else 'below'}** today's price."))
+        fig, end = go.Figure(), s.asof + pd.Timedelta(days=365)
+        past_line(fig, 252)
+        for key, name, color in (("high", "Highest", BLUE), ("mean", "Average", INK), ("low", "Lowest", ORANGE)):
+            if key in tg:
+                fig.add_trace(go.Scatter(x=[s.asof, end], y=[price, tg[key]], mode="lines", line=dict(color=color, width=2, dash="dash"), name=name, hoverinfo="skip", showlegend=False))
+                fig.add_annotation(x=end, y=tg[key], text=f"{name}<br>{money(tg[key], cur)}<br>{pct(tg[key] / price - 1 + 0.0, 0, True).replace('-0%', '0%')}", showarrow=False, xanchor="left", xshift=6,
+                                   align="left", font=dict(color=color, size=12))
+        fig = style(fig, "", 330, ",.0f", legend=False)
+        fig.update_xaxes(range=[s.prices.index[-252], end + pd.Timedelta(days=190)])
+        show(fig, f"Analyst targets run from {money(tg.get('low'), cur)} to {money(tg.get('high'), cur)}.")
+        inside = lo <= m <= hi
+        if horizon == 252:
+            st.markdown(esc(f"**Next to our forecast:** their average is {'inside' if inside else 'above' if m > hi else 'below'} our range of {money(lo, cur)} to {money(hi, cur)}."
+                            + (" That's more hopeful than our formula." if m > mid * 1.03 else " That's more careful than our formula." if m < mid * .97 else "")))
+        st.caption("Analysts are paid to know these companies well, but as a group they tend to aim too high.")
+    if ratings:
+        n, word = sum(ratings.values()), consensus(ratings)
+        label("Would analysts buy it?", "ratings", heading=True)
+        st.markdown(f"The average rating from {n} analysts is **{word.lower()}**.")
+        colors = dict(zip(RATINGS, ("#1a56b0", "#7fb2ee", "#c9d1d9", "#f8b48f", "#e0601f")))
+        rows = sorted(hist or [{"months_ago": 0, **ratings}], key=lambda x: -x["months_ago"])
+        names = [f"{s.asof - pd.DateOffset(months=x['months_ago']):%b %Y}" for x in rows]
+        fig = go.Figure()
+        for key, name in RATINGS.items():
+            v = [x[key] for x in rows]
+            fig.add_trace(go.Bar(y=names, x=v, name=name, orientation="h", marker_color=colors[key], width=.6, text=[a or "" for a in v], textposition="inside",
+                                 insidetextanchor="middle", textangle=0, textfont_color="white" if key in ("strongBuy", "strongSell") else INK, hovertemplate="%{x}<extra>" + name + "</extra>"))
+        fig = style(fig, "", 90 + 44 * len(rows), ygrid=False)
+        fig.update_layout(barmode="stack", hovermode="closest", legend_traceorder="normal", margin=dict(t=44))
+        fig.update_xaxes(visible=False)
+        fig.update_yaxes(autorange="reversed")
+        show(fig, f"The average of {n} ratings is {word}.")
+    est = A.get("estimates") or {}
+    if est:
+        label("What they expect the company to earn", "estimate", heading=True)
+        rc = (s.company or {}).get("report_currency") or cur
+        rows = {}
+        for key, name in (("revenue", "Sales"), ("eps", "Profit per share")):
+            for per, when in (("0y", "This year"), ("+1y", "Next year")):
+                e = est.get(key, {}).get(per)
+                if e and ok(e.get("avg")):
+                    rows[f"{name}, {when.lower()}"] = {"Average guess": esc(money(e["avg"], rc)), "Change": pct(e.get("growth"), 0, True),
+                                                      "Lowest to highest": esc(f"{money(e.get('low'), rc)} to {money(e.get('high'), rc)}")}
+        if rows:
+            st.table(pd.DataFrame(rows).T)
+            st.caption("Years are the company's own financial years. A wide gap between lowest and highest means analysts disagree.")
+    if A.get("changes"):
+        with st.expander("Latest rating changes"):
+            st.table(pd.DataFrame([{"Date": f"{x['date']:%b %d, %Y}", "Firm": x["firm"], "Rating": x["rating"],
+                                    "Price target": esc((f"{money(x['was'], cur)} → " if x["was"] and x["was"] != x["target"] else "") + (money(x["target"], cur) if x["target"] else "n/a"))}
+                                   for x in A["changes"]]), hide_index=True)
+
+# ================================================================== the user's formula
+with t_yours:
+    label("Build your own formula", "exp_return", heading=True)
+    st.markdown("A higher number means that view counts more. The starting numbers are the ones that did best in our tests.")
+    c1, c2 = st.columns(2, gap="large")
+    has_t = ok((s.analyst.get("targets") or {}).get("mean"))
+    with c1:
+        st.markdown("**Which way will it go?**")
+        st.slider("Risk and reward (CAPM)", 0, 10, key=keep("f_capm", 10), help="Riskier stocks should pay more. This was the most accurate of the ideas we tested.")
+        st.slider("The past repeats", 0, 10, key=keep("f_past", 0), help="Assumes the last 3 years continue. This was the least accurate in our tests, so it starts at 0.")
+        st.slider("Analysts are right", 0, 10, key=keep("f_target", 0), disabled=not has_t,
+                  help="Uses the average price target. It starts at 0 because old targets aren't free, so we can't test how good they are.")
+    with c2:
+        st.markdown("**How bumpy will it be?**")
+        st.slider("Like the last 3 months", 0, 10, key=keep("f_recent", 5), help="Calm and wild periods tend to last a while, so recent months are the best single clue.")
+        st.slider("Like the last year", 0, 10, key=keep("f_year", 2), help="A longer look, so one strange month doesn't decide everything.")
+        st.slider("Like a typical large stock", 0, 10, key=keep("f_typical", 3), help="Unusually calm or wild stocks tend to drift back toward normal.")
+
+    def reset():
+        for k, v in loaders.FORMULA.items():
+            st.session_state[f"keep_f_{k}"] = v
+    if not custom:
+        st.caption("Move a slider and we'll check your formula against the standard one.")
+    else:
+        st.button("Back to the standard formula", on_click=reset, icon=":material/restart_alt:")
+        label("Is your formula better?", "overfit", heading=True)
         test_h = 63 if horizon >= 63 else 21
-        with st.spinner("Testing both on the last 5 years"):
-            mine, std = bt.score_range(loaders.one_stock_test(s, test_h)), bt.score_range(loaders.one_stock_test(s, test_h, standard=True))
-        cmp = bt.compare_scores(loaders.one_stock_test(s, test_h), loaders.one_stock_test(s, test_h, standard=True))
-        gain, (g_lo, g_hi) = cmp["gain"], cmp["ci"]
+        with st.spinner("Replaying the last 5 years"):
+            m_df, s_df = loaders.one_stock_test(s, test_h), loaders.one_stock_test(s, test_h, standard=True)
+        mine, std = bt.score_range(m_df), bt.score_range(s_df)
+        cmp = bt.compare_scores(m_df, s_df)
+        st.markdown(f"We went back over the last 5 years and let both formulas forecast {T}, {mine['n']} times each, without seeing what came next.")
+        verdict = ("**Yes, on this stock.** Your ranges were clearly better." if cmp["clear"] and cmp["gain"] > 0 else
+                   "**No.** The standard formula was clearly better on this stock." if cmp["clear"] else
+                   "**Too close to call.** The difference is small enough to be luck.")
         r = st.columns(3)
-        stat(r[0], "Your formula", "accuracy", pct(mine["coverage"], 0), "landed in the 80% range")
-        stat(r[1], "Standard formula", "accuracy", pct(std["coverage"], 0), "landed in the 80% range")
-        stat(r[2], "Range score", "range_score", "About the same" if abs(gain) < .01 else f"{abs(gain):.0%} {'better' if gain > 0 else 'worse'}",
-             f"{mine['n']} tests, {'3 months' if test_h == 63 else '1 month'} ahead")
-        st.markdown(f"**{'A clear difference' if cmp['clear'] else 'Too close to call'}.** Allowing for luck, your formula is somewhere between "
-                    f"{abs(g_lo):.0%} {'better' if g_lo > 0 else 'worse'} and {abs(g_hi):.0%} {'better' if g_hi > 0 else 'worse'}.")
-        with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
-            st.caption("Changing settings until this looks good is overfitting. Decide what makes sense first, then check it on other stocks.", width="content")
-            info("overfit")
-        if kept("f_target", 0) and has_t:
-            st.caption("Analyst targets are left out of this test, because free data doesn't include what past targets were.")
+        stat(r[0], "Your ranges were right", "accuracy", f"{mine['coverage'] * 100:.0f} in 100", "the goal is 80")
+        stat(r[1], "Standard ranges were right", "accuracy", f"{std['coverage'] * 100:.0f} in 100", "the goal is 80")
+        stat(r[2], "Your range is", "range_score", f"{abs(mine['width'] / std['width'] - 1):.0%} {'wider' if mine['width'] > std['width'] else 'narrower'}", "narrow and right is best")
+        st.markdown(verdict)
+        st.caption("Careful: if you keep changing sliders until this looks good, you're fitting the past, and it probably won't work next year."
+                   + (" Analyst targets are left out of this test, because old ones aren't free." if kept("f_target", 0) and has_t else ""))
 
-st.divider()
-label("What could go wrong", "var", heading=True)
-end = np.expm1(f["endings"])
-five = s.prices.iloc[-1260:]
-var, cvar, dd = max(risk.value_at_risk(end), 0), max(risk.conditional_var(end), 0), risk.max_drawdown(five)
-r = st.columns(5)
-stat(r[0], "Value at risk", "var", f"-{pct(var, 0)}", f"or worse, 1 in 20 chance over {h_name}", f"On $10,000, that's a loss of ${var * 10_000:,.0f} or more.")
-stat(r[1], "Expected shortfall", "cvar", f"-{pct(cvar, 0)}", "average of the worst 5%")
-stat(r[2], "Volatility", "garch", pct(f["vol_now"], 0), f"a year. Long run: {pct(f['vol_long'], 0)}")
-stat(r[3], "Beta", "beta", f"{s.beta:.2f}", f"unadjusted: {s.beta_raw:.2f}", f"If the index falls 10%, {s.ticker} tends to fall about {s.beta * 10:.0f}%.")
-stat(r[4], "Worst drop", "drawdown", f"-{pct(dd, 0)}", "last 5 years", f"Recovering from that takes a {pct(1 / (1 - dd) - 1, 0)} gain.")
-a, b = st.columns([3, 2], gap="large")
-with a:
-    d = risk.drawdown_series(five)
-    fig = go.Figure(go.Scatter(x=d.index, y=d, fill="tozeroy", line=dict(color=BLUE, width=1.5), fillcolor="rgba(37,125,224,.15)",
-                               hovertemplate="%{y:.1%}<extra></extra>"))
-    show(style(fig, "How far below its last high", 280, ".0%", legend=False))
-with b:
-    label("If a past crash happened again", "stress")
-    st.dataframe(pd.DataFrame({"S&P 500": [pct(v, 0) for v in risk.STRESS.values()],
-                               s.ticker: [pct(max(v * s.beta, -1), 0) for v in risk.STRESS.values()]}, index=list(risk.STRESS)))
-    st.caption("A rough estimate: beta times the index's fall, price only.")
+# ================================================================== risk
+with t_risk:
+    end = np.expm1(f["endings"])
+    five = s.prices.iloc[-1260:]
+    var, dd = max(risk.value_at_risk(end), 0), max(risk.max_drawdown(five), 0)
+    label(f"If you put $1,000 into {T}", "var", heading=True)
+    r = st.columns(3)
+    stat(r[0], f"A bad {'year' if horizon == 252 else h_name}", "var", f"-${var * 1000:,.0f} or worse", "about a 1 in 20 chance")
+    stat(r[1], "Biggest fall in 5 years", "drawdown", f"-{pct(dd, 0)}", f"$1,000 at the top became ${1000 * (1 - dd):,.0f}")
+    stat(r[2], "If the market falls 10%", "beta", f"-{s.beta * 10:.0f}%", f"is what {T} usually does (beta {s.beta:.2f})")
+    label("What past crashes might do to it", "stress", heading=True)
+    names = list(risk.STRESS)
+    fig = go.Figure()
+    for nm, vals, c in (("The market fell", list(risk.STRESS.values()), GREY), (f"{T} might fall", [max(v * s.beta, -1) for v in risk.STRESS.values()], BLUE)):
+        fig.add_trace(go.Bar(y=names, x=[-v for v in vals], name=nm, orientation="h", marker_color=c, text=[pct(v, 0) for v in vals], textposition="outside", cliponaxis=False, hoverinfo="skip"))
+    fig = style(fig, "", 260, ygrid=False)
+    fig.update_layout(barmode="group", margin=dict(t=44), legend_traceorder="normal")
+    fig.update_xaxes(visible=False, range=[0, 1.05 * max(max(-v * max(s.beta, 1) for v in risk.STRESS.values()), .1) * 1.12])
+    fig.update_yaxes(autorange="reversed")
+    show(fig, f"In past crashes {T} might have fallen {pct(min(max(v * s.beta, -1) for v in risk.STRESS.values()), 0)}.")
+    st.caption(f"A rough guess: the market's fall times {T}'s beta. Real crashes hit some companies much harder.")

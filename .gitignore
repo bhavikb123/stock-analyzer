@@ -6,3 +6,4 @@ results/
 .pytest_cache/
 .DS_Store
 .hypothesis/
+research/data/

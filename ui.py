@@ -27,6 +27,18 @@ CSS = """<style>
 .px {font-size: 1.65rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: right;}
 .sub {font-size: .85rem; color: #5b6774;}
 .r {text-align: right;}
+.answer {font-size: 1.35rem; line-height: 1.4; margin: .2rem 0 .1rem;}
+.answer b {font-weight: 650;}
+/* a formula as boxes: name on top, number below */
+.eq {display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: .3rem 0 .5rem;}
+.eq > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
+.eq > div.out {background: #e8f0fa; border-color: #bcd3f2;}
+.eq span {display: block; font-size: .8rem; color: #5b6774; line-height: 1.35;}
+.eq b {font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;}
+.eq i {font-style: normal; font-size: 1.2rem; color: #5b6774; align-self: center;}
+.hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
+.hundred i {aspect-ratio: 1; border-radius: 2px; background: #257de0;}
+.hundred i.miss {background: #f47230;}
 </style>"""
 
 
@@ -98,6 +110,24 @@ def stat(col, text: str, term: str | None, value: str, note: str = "", live: str
         with st.container(gap="xxsmall"):
             label(text, term, live)
             st.html(f"<div class='{'big' if big else 'val'}'>{value}</div><div class='note'>{note}</div>")
+
+
+def answer(html: str):
+    """The page's one-sentence answer."""
+    st.html(f"<div class='answer'>{html}</div>")
+
+
+def equation(*parts):
+    """A formula drawn as boxes. Each part is an operator ("+") or (name, number). The last box is the result."""
+    boxes = [f"<i>{p}</i>" if isinstance(p, str) else
+             f"<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b></div>" for k, p in enumerate(parts)]
+    st.html(f"<div class='eq'>{''.join(boxes)}</div>")
+
+
+def hundred(share: float, alt: str):
+    """100 squares: how many times out of 100."""
+    n = round(share * 100)
+    st.html(f"<div class='hundred' role='img' aria-label='{alt}'>{'<i></i>' * n}{'<i class=miss></i>' * (100 - n)}</div>")
 
 
 def terms(*pairs):

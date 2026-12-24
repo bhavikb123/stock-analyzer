@@ -1,8 +1,10 @@
 """Everything the pages share: cached downloads, the stock on screen and the user's settings."""
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -153,6 +155,12 @@ def load(ticker: str, sample: bool) -> Stock:
                  b_raw, beta, capm(rate, beta, erp), later[0] if len(later) else None, fx)
 
 
+@st.cache_data(show_spinner=False)
+def evidence() -> dict:
+    """How the forecast formula did on past years it had never seen. Made by research/forecast_study.py."""
+    return json.loads((Path(__file__).parent / "research" / "results.json").read_text())
+
+
 def current() -> Stock:
     return st.session_state["_stock"]
 
@@ -163,16 +171,16 @@ NO_FACTS = ("Yahoo Finance didn't return company data just now. It often limits 
 
 # ------------------------------------------------------------------ the user's formula
 
-FORMULA = {"capm": 10, "past": 0, "target": 0, "recent": 100, "years": 3, "jumps": True}
+FORMULA = {"capm": 10, "past": 0, "target": 0, "recent": 5, "year": 2, "typical": 3}
 
 
 def formula(s: Stock) -> ModelConfig:
     """Forecast settings from the Forecast page, or the standard ones."""
     f = {k: kept(f"f_{k}", v) for k, v in FORMULA.items()}
     mean = (s.analyst.get("targets") or {}).get("mean")
-    return ModelConfig(lookback=252 * f["years"], w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
+    return ModelConfig(w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
                        target_return=float(mean / s.price - 1) if ok(mean) else None,
-                       recent_weight=f["recent"] / 100, earnings_jumps=f["jumps"])
+                       v_recent=f["recent"], v_year=f["year"], v_typical=f["typical"])
 
 
 def is_custom() -> bool:
@@ -182,7 +190,8 @@ def is_custom() -> bool:
 def formula_id(cfg: ModelConfig) -> tuple:
     """What makes two formulas different in a backtest (targets can't be backtested)."""
     t = cfg.w_capm + cfg.w_past
-    return (round(cfg.w_past / t, 4) if t else 0.0, cfg.lookback, cfg.recent_weight, cfg.earnings_jumps)
+    v = cfg.v_recent + cfg.v_year + cfg.v_typical
+    return (round(cfg.w_past / t, 4) if t else 0.0, *(round(x / v, 4) if v else 0.0 for x in (cfg.v_recent, cfg.v_year)))
 
 
 def learned_scale(s: Stock) -> float:
@@ -307,7 +316,7 @@ def scenario_values(s: Stock) -> dict[str, float]:
     return {n: a["per_share"] for n, a in dcf.scenarios(dcf_inputs(s)).items()}
 
 
-METHODS = {"Cash flow model": 5, "Peer multiples": 3, "Analyst targets": 2}
+METHODS = {"Cash flow model": 5, "Peer multiples": 5, "Analyst targets": 5}
 
 
 def fair_values(s: Stock) -> dict[str, float]:

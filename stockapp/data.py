@@ -155,6 +155,7 @@ ROWS = {
     "cash_inv": ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"],
     "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
     "cfo": ["Operating Cash Flow"], "capex": ["Capital Expenditure"],
+    "goodwill": ["Goodwill And Other Intangible Assets", "Goodwill"],
     "sbc": ["Stock Based Compensation"], "cash_change": ["Changes In Cash"],
     "fx_effect": ["Effect Of Exchange Rate Changes"],
     "cash_begin": ["Beginning Cash Position"], "cash_end": ["End Cash Position"],
@@ -162,7 +163,7 @@ ROWS = {
 _IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
        "net_income", "diluted_shares")
 _BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt",
-       "cash_bs", "cash_inv")
+       "cash_bs", "cash_inv", "goodwill")
 
 
 def _norm(s) -> str:
@@ -223,29 +224,58 @@ def get_earnings(ticker: str, limit: int = 50) -> pd.DataFrame | None:
         return None
 
 
+RATINGS = {"strongBuy": "Strong buy", "buy": "Buy", "hold": "Hold", "sell": "Sell", "strongSell": "Strong sell"}
+
+
+def consensus(r: dict | None) -> str | None:
+    """The average rating in words, on Wall Street's usual five-step scale."""
+    n = sum((r or {}).values())
+    if not n:
+        return None
+    score = sum(w * r.get(k, 0) for k, w in zip(RATINGS, (5, 4, 3, 2, 1))) / n
+    return next(name for name, floor in zip(RATINGS.values(), (4.5, 3.5, 2.5, 1.5, 0)) if score >= floor)
+
+
+def _table(fn):
+    try:
+        x = fn()
+        return x if x is not None and not x.empty else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def get_analyst(ticker: str) -> dict:
     """Today's analyst views. No free history exists, so the backtest never uses them."""
     t = yf.Ticker(ticker)
-    out: dict = {"ratings": None, "targets": None, "growth": float("nan"), "n_analysts": float("nan")}
-    try:
-        r = t.recommendations_summary
-        if r is not None and not r.empty:
-            out["ratings"] = {k: int(r.iloc[0].get(k, 0) or 0)
-                              for k in ("strongBuy", "buy", "hold", "sell", "strongSell")}
-    except Exception:  # noqa: BLE001
-        pass
+    out: dict = {"ratings": None, "ratings_history": [], "targets": None, "growth": float("nan"),
+                 "n_analysts": float("nan"), "estimates": {}, "changes": []}
+    r = _table(lambda: t.recommendations_summary)
+    if r is not None:
+        for _, x in r.iterrows():                               # newest first: 0m, -1m, -2m, -3m
+            months = int(str(x.get("period", "0m")).strip("-m") or 0)
+            out["ratings_history"].append({"months_ago": months, **{k: int(x.get(k, 0) or 0) for k in RATINGS}})
+        out["ratings"] = {k: out["ratings_history"][0][k] for k in RATINGS}
     try:
         pt = t.analyst_price_targets
         if pt and pt.get("mean"):
             out["targets"] = {k: float(pt[k]) for k in ("low", "mean", "median", "high") if pt.get(k)}
     except Exception:  # noqa: BLE001
         pass
-    try:
-        g = t.revenue_estimate
-        out["growth"] = float(g.loc["+1y", "growth"])
-        out["n_analysts"] = float(g.loc["+1y", "numberOfAnalysts"])
-    except Exception:  # noqa: BLE001
-        pass
+    for name, fn in (("revenue", lambda: t.revenue_estimate), ("eps", lambda: t.earnings_estimate)):
+        g = _table(fn)
+        for period in ("0y", "+1y") if g is not None else ():
+            if period in g.index:
+                row = {k: float(g.loc[period, k]) for k in ("avg", "low", "high", "growth", "numberOfAnalysts") if k in g.columns}
+                out["estimates"].setdefault(name, {})[period] = row
+    nxt = out["estimates"].get("revenue", {}).get("+1y", {})
+    out["growth"], out["n_analysts"] = nxt.get("growth", float("nan")), nxt.get("numberOfAnalysts", float("nan"))
+    u = _table(lambda: t.upgrades_downgrades)
+    if u is not None:
+        u = u.sort_index(ascending=False).head(6)
+        for d, x in u.iterrows():
+            now, was = (float(x.get(k) or 0) for k in ("currentPriceTarget", "priorPriceTarget"))
+            out["changes"].append({"date": pd.Timestamp(d).tz_localize(None) if pd.Timestamp(d).tzinfo else pd.Timestamp(d),
+                                   "firm": str(x.get("Firm", "")), "rating": str(x.get("ToGrade", "")), "target": now or None, "was": was or None})
     return out
 
 

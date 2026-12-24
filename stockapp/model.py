@@ -1,12 +1,13 @@
 """The forecast: where the range of future prices comes from.
 
-Three pieces, each a standard one:
-  1. DIRECTION  CAPM by default. Expected return = bond yield + beta x equity risk premium. The
-                user can mix in the stock's own past return or analysts' targets (ModelConfig).
-  2. BUMPINESS  GARCH volatility (volatility.py), which starts from today's conditions.
-  3. SHOCKS     "Filtered historical simulation": redraw the stock's own past surprises, so big
-                moves happen as often as they really did. Earnings days get bigger shocks, sized
-                from how this stock reacted to earnings before.
+Three steps:
+  1. MIDDLE   CAPM. Expected return = bond yield + beta x equity risk premium. The user can mix in
+              the stock's own past return or analysts' targets (ModelConfig).
+  2. WIDTH    Expected volatility = the stock's last 3 months (50%), its last year (20%) and a
+              typical large US stock (30%). The mix was chosen on 1996-2011 and tested on years
+              it had never seen, 2013-2026. See research/README.md.
+  3. SHOCKS   Redraw the stock's own past daily surprises, so big moves happen as often as they
+              really did. Earnings days get bigger shocks, sized from past report days.
 
 Everything takes data up to `asof` and nothing later. That is what keeps backtests honest.
 Prices are adjusted for splits and dividends, so every return here is a TOTAL return.
@@ -19,10 +20,11 @@ import numpy as np
 import pandas as pd
 
 from .market import erp_asof, rate_asof
-from .volatility import Garch, fit_garch
 
 TRADING_DAYS = 252
 MIN_HISTORY = 504
+TYPICAL_VOL = 0.32        # the middle S&P 500 stock, 1996-2011
+WIDTH = 0.95              # small trim, so an 80% range caught 80% of prices in 1996-2011
 Z10 = 1.2815515655446004  # normal score for the 10th / 90th percentile
 
 
@@ -36,7 +38,10 @@ class ModelConfig:
     w_past: float = 0.0          # the stock's own average return over the lookback
     w_target: float = 0.0        # the average analyst price target
     target_return: float | None = None    # analysts' implied 1-year return, if known
-    recent_weight: float = 1.0   # 1 = start from today's volatility, 0 = from the long-run average
+    # What the expected volatility is made of. Relative weights again.
+    v_recent: float = 5.0        # the stock's last 3 months
+    v_year: float = 2.0          # the stock's last year
+    v_typical: float = 3.0       # a typical large US stock
     earnings_jumps: bool = True  # bigger shocks on report days
 
 
@@ -71,16 +76,36 @@ def blend_return(cfg: ModelConfig, capm_ret: float, past_ret: float) -> float:
     return sum(w * r for w, r in parts) / total if total > 0 else capm_ret
 
 
-def earnings_shock(g: Garch, dates: pd.DatetimeIndex, earnings: pd.DataFrame | None,
-                   asof: pd.Timestamp) -> float:
+def expected_vol(returns: pd.Series, cfg: ModelConfig) -> dict:
+    """Next year's volatility, as a weighted average of three readings.
+
+    A stock that has been unusually calm or wild tends to drift back toward normal, which is why a
+    typical stock gets a vote. The average is taken on the log scale because volatility changes
+    are proportional: doubling and halving should count the same.
+    """
+    recent, year = (max(float(returns.iloc[-n:].std() * np.sqrt(TRADING_DAYS)), 0.03) for n in (63, 252))
+    w = np.array([cfg.v_recent, cfg.v_year, cfg.v_typical], float)
+    if w.sum() <= 0:
+        w = np.array([5.0, 2.0, 3.0])
+    vol = WIDTH * float(np.exp(w @ np.log([recent, year, TYPICAL_VOL]) / w.sum()))
+    return {"vol": vol, "recent": recent, "year": year, "typical": TYPICAL_VOL}
+
+
+def surprises(returns: pd.Series) -> pd.Series:
+    """Each day's move divided by how bumpy the stock was just before it: 1 is an ordinary day."""
+    r = returns - returns.mean()
+    before = np.sqrt((r**2).ewm(alpha=0.06).mean()).shift(1)
+    return (r / before.clip(lower=1e-5)).iloc[21:].dropna()
+
+
+def earnings_shock(z: pd.Series, earnings: pd.DataFrame | None, asof: pd.Timestamp) -> float:
     """How many times bigger is a normal shock on earnings day? (1 = no different)"""
     if earnings is None or earnings.empty:
         return 1.0
-    days = earnings.loc[:asof].index
-    hit = dates.isin(days)
+    hit = z.index.isin(earnings.loc[:asof].index)
     if hit.sum() < 6:
         return 1.0
-    return float(np.clip(np.sqrt(np.mean(g.z[hit] ** 2)), 1.0, 6.0))
+    return float(np.clip(np.sqrt(np.mean(z[hit] ** 2) / np.mean(z[~hit] ** 2)), 1.0, 6.0))
 
 
 def earnings_steps(asof: pd.Timestamp, horizon: int, earnings: pd.DataFrame | None,
@@ -109,26 +134,21 @@ def earnings_steps(asof: pd.Timestamp, horizon: int, earnings: pd.DataFrame | No
 
 # ------------------------------------------------------------------ simulation
 
-def simulate(g: Garch, annual_return: float, horizon: int, n_sims: int, e_steps=(),
+def simulate(z: np.ndarray, annual_return: float, vol: float, horizon: int, n_sims: int, e_steps=(),
              e_mult: float = 1.0, seed: int | None = 0, keep_paths: bool = True) -> np.ndarray:
     """Simulated cumulative log returns: (n_sims, horizon+1), or (n_sims,) endings only."""
     rng = np.random.default_rng(seed)
-    z = g.z - g.z.mean()
-    z = z / z.std()
-    mu = np.log1p(annual_return) / TRADING_DAYS
-    var = np.full(n_sims, g.next_var)
-    cap = 25 * g.long_var                     # stops a freak run of shocks compounding forever
-    cum = np.zeros(n_sims)
-    paths = np.zeros((n_sims, horizon + 1)) if keep_paths else None
-    for t in range(1, horizon + 1):
-        shock = np.sqrt(var) * rng.choice(z, n_sims)
-        size = e_mult if t in e_steps else 1.0
-        # minus half the variance: keeps the AVERAGE price growing at the expected return
-        cum += mu - 0.5 * var * size**2 + shock * size
-        var = np.minimum(g.omega + g.alpha * shock**2 + g.beta * var, cap)
-        if keep_paths:
-            paths[:, t] = cum
-    return paths if keep_paths else cum
+    z = np.asarray(z, float)
+    z = (z - z.mean()) / z.std()
+    size = np.ones(horizon)
+    size[[e - 1 for e in e_steps if 1 <= e <= horizon]] = e_mult
+    size /= np.sqrt(np.mean(size**2)) if horizon >= 63 else 1.0      # `vol` already includes earnings days
+    s = vol / np.sqrt(TRADING_DAYS) * size
+    # minus half the variance: keeps the AVERAGE price growing at the expected return
+    steps = np.log1p(annual_return) / TRADING_DAYS - 0.5 * s**2 + s * rng.choice(z, (n_sims, horizon))
+    if not keep_paths:
+        return steps.sum(axis=1)
+    return np.concatenate([np.zeros((n_sims, 1)), steps.cumsum(axis=1)], axis=1)
 
 
 def widen(log_paths: np.ndarray, scale: float) -> np.ndarray:
@@ -157,7 +177,7 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
     if len(p) < MIN_HISTORY:
         raise ValueError("needs about 2 years of price history before the forecast date")
     r = np.log(p).diff().dropna()
-    g = fit_garch(r.to_numpy())
+    v, z = expected_vol(r, cfg), surprises(r)
 
     rate, erp = rate_asof(rates, asof), erp_asof(asof)
     b_raw = raw_beta(p, m)
@@ -165,13 +185,12 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
     capm_ret = capm(rate, beta, erp)
     past_ret = float(np.expm1((r.mean() + 0.5 * r.var()) * TRADING_DAYS))
     exp_ret = blend_return(cfg, capm_ret, past_ret)
-    g.next_var = cfg.recent_weight * g.next_var + (1 - cfg.recent_weight) * g.long_var
 
     if not cfg.earnings_jumps:
         earnings = None
     e_steps = earnings_steps(p.index[-1], horizon, earnings, known_next)
-    e_mult = earnings_shock(g, r.index, earnings, asof)
-    sims = widen(simulate(g, exp_ret, horizon, cfg.n_sims, e_steps, e_mult, seed, keep_paths),
+    e_mult = earnings_shock(z, earnings, asof)
+    sims = widen(simulate(z, exp_ret, v["vol"], horizon, cfg.n_sims, e_steps, e_mult, seed, keep_paths),
                  cfg.range_scale)
     end = sims[:, -1] if keep_paths else sims
     q10, q50, q90 = np.percentile(end, [10, 50, 90])
@@ -183,9 +202,7 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
         "prob_up": float((end > 0).mean()),
         "rate": rate, "erp": erp, "beta_raw": b_raw, "beta": beta, "expected_return": exp_ret,
         "capm_return": capm_ret, "past_return": past_ret,
-        "vol_now": float(np.sqrt(g.next_var * TRADING_DAYS)),
-        "vol_long": float(np.sqrt(g.long_var * TRADING_DAYS)),
-        "garch_alpha": g.alpha, "garch_beta": g.beta,
+        "vol": v["vol"], "vol_now": v["recent"], "vol_long": v["year"], "vol_typical": v["typical"],
         "earnings_steps": e_steps, "earnings_mult": e_mult,
         "window_start": p.index[0], "endings": end,
     }

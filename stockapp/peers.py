@@ -47,13 +47,16 @@ def reading(df: pd.DataFrame) -> list[str]:
     lab = "Forward P/E" if np.isfinite(me["Forward P/E"]) else "P/E"
     if np.isfinite(me[lab]) and np.isfinite(med[lab]):
         d = me[lab] / med[lab] - 1
-        out.append(f"Investors pay **{me[lab]:.1f}x** {'expected' if 'F' in lab else 'past'} earnings, "
-                   + (f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than the peer median of {med[lab]:.1f}x."
-                      if abs(d) > 0.05 else f"about the same as peers ({med[lab]:.1f}x)."))
+        out.append(f"Investors pay **\\${me[lab]:.0f}** for each \\$1 of {'next year' if 'F' in lab else 'last year'}'s profit, "
+                   + (f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than for the others (\\${med[lab]:.0f})."
+                      if abs(d) > 0.05 else f"about the same as for the others (\\${med[lab]:.0f})."))
     gap = {c: (me[c] - med[c]) * 100 for c in ("Revenue growth", "Operating margin")
            if np.isfinite(me[c]) and np.isfinite(med[c])}
+    words = {"Revenue growth": ("Its sales are growing", "faster", "slower"), "Operating margin": ("It keeps", "more", "less")}
     for c, g in gap.items():
-        out.append(f"{c} is **{abs(g):.1f} points {'above' if g > 0 else 'below'}** the peer median.")
+        a, up, down = words[c]
+        out.append(f"{a} **{abs(g):.0f} points {up if g > 0 else down}** than the others."
+                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} cents {up if g > 0 else down}** of each \\$1 of sales than the others.")
     if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
         better, dear = sum(g > 0 for g in gap.values()), me[lab] > med[lab]
         out.append({(True, 2): "A higher price for faster growth and better margins. The question is whether the gap is justified.",

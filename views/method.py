@@ -26,12 +26,12 @@ with t_in:
         ("Risk-free rate", pct(s.rate, 2), source),
         ("Equity risk premium", pct(s.erp, 2), "Aswath Damodaran, NYU Stern"),
         ("Beta", f"{s.beta:.2f}", f"2 years of weekly returns ({s.beta_raw:.2f}), nudged toward 1"),
-        ("Volatility", f"{pct(f['vol_now'], 0)} now, {pct(f['vol_long'], 0)} long run", f"GARCH(1,1), {cfg.recent_weight:.0%} weight on recent conditions"),
+        ("Volatility", f"{pct(f['vol'], 0)} expected", f"{pct(f['vol_now'], 0)} last 3 months, {pct(f['vol_long'], 0)} last year, {pct(f['vol_typical'], 0)} for a typical large stock"),
         ("History used", f"{f['window_start']:%b %Y} to {f['asof']:%b %Y}", "Daily closes, adjusted for splits and dividends"),
         ("Earnings days", f"{f['earnings_mult']:.1f}x a normal day" if cfg.earnings_jumps else "Off", "How the stock moved on past report days"),
         ("Range correction", f"{k:.2f}x", "Learned in Track record" if k != 1 else "None in use"),
     ], columns=["Input", "Value", "Where it comes from"]).set_index("Input"))
-    terms(("Risk-free rate", "rf"), ("Risk premium", "erp"), ("Beta", "beta"), ("Volatility", "volatility"), ("GARCH", "garch"))
+    terms(("Risk-free rate", "rf"), ("Risk premium", "erp"), ("Beta", "beta"), ("Volatility", "volatility"), ("Expected volatility", "vol_mix"))
     st.markdown(f"**What matters most:** adding 5 points to the expected return moves the middle of a 3-month range by about {0.05 * 63 / 252:.1%}. "
                 f"The range itself spans {np.expm1(f['q90']) - np.expm1(f['q10']):.0%}, so volatility does most of the work.")
 
@@ -39,7 +39,7 @@ with t_how:
     label("Forecast", "monte_carlo", heading=True)
     st.markdown("""
 1. **Direction.** A weighted average of up to three estimates: CAPM (bond yield + beta × equity risk premium), the stock's own past return, and analysts' average target. The standard formula is 100% CAPM.
-2. **Bumpiness.** GARCH(1,1), which lets volatility start from today's conditions and drift back to its average.
+2. **Bumpiness.** Expected volatility is 50% the stock's last 3 months, 20% its last year and 30% a typical large stock.
 3. **Shocks.** Random moves redrawn from the stock's own history, so extremes happen as often as they really did. Report days get larger ones.
 4. **Range.** 5,000 simulated paths. The 80% range runs from the 10th to the 90th percentile.""")
     label("Scorecard", "scorecard", heading=True)

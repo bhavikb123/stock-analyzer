@@ -33,8 +33,8 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 | Summary | The main answers and key numbers on one screen |
 | Scorecard | How well does this company fit **your** priorities? Set seven weights, pick a style, rank all 50 companies |
 | Financials | Do the three statements agree, and does profit turn into cash? |
-| Valuation | DCF, peer multiples and analyst targets, blended with **your** weights. Sensitivity tables, scenarios, reverse DCF, and how often companies that size really grew that fast |
-| Forecast | What range of prices is likely? Change what drives it, then test **your** formula against the standard one |
+| Valuation | What is a share worth? Three methods blended with **your** weights, a reason for every starting number, and what today's price assumes |
+| Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
 | Track record | Did past ranges hold? Was the chance of ending higher honest? Did the stock beat the index? Does learning from mistakes help? |
 | Thesis | What is **your** case? You write the argument, the tool adds the numbers, and it exports as a one-page report |
 | Method | Every input and its source, the formulas, limits and data checks |
@@ -49,9 +49,14 @@ This is the standard formula. Each part can be changed on the Forecast page.
 1. **Direction: CAPM.** Expected return = 10-year bond yield + beta × equity risk premium. Beta is 2 years of weekly
    returns against the S&P 500 (or S&P/TSX for `.TO` tickers), adjusted toward 1. The premium is Aswath Damodaran's
    published estimate, using the figure known at the time of each forecast.
-2. **Bumpiness: GARCH(1,1).** Volatility starts from today's conditions and drifts back to its long-run average.
-3. **Shocks: filtered historical simulation.** Random moves are redrawn from the stock's own past, so extremes
-   happen as often as they really did. Earnings days get larger shocks, sized from past report days.
+2. **Swings: a weighted mix.** 50% the stock's last 3 months, 20% its last year and 30% a typical large stock (32% a year).
+   Recent swings say the most, and unusual ones tend to fade.
+3. **Futures: 5,000 simulations.** Daily moves are redrawn from the stock's own past, so extremes happen as often as they
+   really did. Earnings days get larger moves, sized from past report days.
+
+The weights were chosen on forecasts made from 1996 to 2010 and then tested on 2013 onward.
+**Its one-year range held the real price 82% of the time across 3,407 forecasts it had never seen (goal 80%). The textbook formula
+held it 75% of the time.** [How it was tested, the limits, and the code](research/README.md).
 
 ## How it tests itself
 
@@ -66,10 +71,6 @@ This is the standard formula. Each part can be changed on the Forecast page.
   that date. When it's no better than the guess, the app says so.
 - **You can play against it.** Practise mode scores your ranges and the model's with the same rule, both blind to the future.
 - **Honest error bars.** Stocks move together, so confidence intervals resample whole dates, not single forecasts.
-
-## Results
-
-Run `python run_backtest.py` and paste the accuracy table here.
 
 ## Known limits
 
@@ -90,8 +91,8 @@ views/                    one file per page
 loaders.py                cached downloads and the user's settings
 ui.py                     shared look and info circles
 stockapp/scorecard.py     the weighted scorecard
-stockapp/model.py         CAPM + GARCH + shocks = the forecast
-stockapp/volatility.py    GARCH fitting
+stockapp/model.py         CAPM + expected swings + simulated futures = the forecast
+research/                 how the formulas were chosen and tested
 stockapp/backtest.py      accuracy score, index comparison, portfolio test
 stockapp/learn.py         learning from mistakes, weak spots
 stockapp/baserates.py     how often companies of each size grew that fast

@@ -286,14 +286,14 @@ TERMS = {
     'exp_return': {
         'term': 'Expected return',
         'group': 'Risk and Monte Carlo',
-        'what': "The average return you'd predict across all possible outcomes.",
-        'why': 'It sets the direction of the simulation, so a small change can shift the results a lot.',
-        'watch': "It's an assumption, not a promise, and it's often based on past returns that may not repeat.",
+        'what': 'The yearly return an investor could fairly expect for taking this much risk. The standard way to work it out is called CAPM: a safe bond rate, plus beta times the extra return stocks pay.',
+        'why': 'It sets the middle of the forecast. In tests on past years it beat assuming that the past repeats.',
+        'watch': "It's an average over many stocks and years. Any one stock can land far away from it.",
     },
     'monte_carlo': {
         'term': 'Monte Carlo simulation',
         'group': 'Risk and Monte Carlo',
-        'what': 'Thousands of randomized "what if" price paths for this stock.',
+        'what': 'The computer plays out thousands of possible futures. Each day in each future gets a random move, drawn from how this stock has really moved before.',
         'why': 'It shows a range of outcomes and their odds, not just one guess.',
         'watch': "It's only as good as its assumptions and can underestimate crashes.",
     },
@@ -332,12 +332,12 @@ TERMS = {
         'why': 'It turns beta into an expected return.',
         'watch': 'Nobody can observe it. This tool uses a published estimate, and experts disagree by a point or two.',
     },
-    'garch': {
-        'term': 'Volatility clustering (GARCH)',
+    'vol_mix': {
+        'term': 'Expected volatility',
         'group': 'Risk and Monte Carlo',
-        'what': 'Calm days tend to follow calm days, and wild days follow wild days. GARCH is a formula that tracks this.',
-        'why': 'It lets the range widen in rough markets and narrow in quiet ones.',
-        'watch': "It reacts to turbulence. It can't see it coming.",
+        'what': 'How bumpy the next year is likely to be. It mixes how bumpy the stock was in the last 3 months (50%), over the last year (20%), and a typical large stock (30%).',
+        'why': 'It sets how wide the forecast range is. A bumpy stock gets a wide range and a calm one gets a narrow range.',
+        'watch': "It reacts to trouble. It can't see it coming.",
     },
     'var': {
         'term': 'Value at risk (VaR)',
