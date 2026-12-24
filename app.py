@@ -7,18 +7,23 @@ import sys
 from pathlib import Path
 
 import streamlit as st
+from streamlit.runtime import get_instance
 
-# Python keeps modules in memory. Streamlit reloads changed ones only while somebody has the app open, so an
-# update that arrives when nobody does would run new pages on old modules. Drop the old ones here instead.
-_code = [p for f in ("*.py", "stockapp/*.py") for p in Path(__file__).parent.glob(f)]
+# Python and Streamlit keep code in memory. Streamlit reloads what changed only while somebody has the app open, so an
+# update that arrives when nobody does would mix new pages with old modules. Drop everything old and start again.
+_code = [p for f in ("*.py", "stockapp/*.py", "views/*.py") for p in Path(__file__).parent.glob(f)]
 _stamp = max(p.stat().st_mtime for p in _code)
-if getattr(sys, "_stock_analyzer_stamp", None) != _stamp:
-    sys._stock_analyzer_stamp = _stamp
-    _old = [m for m in list(sys.modules) if m in ("ui", "loaders") or m.split(".")[0] == "stockapp"]
-    for m in _old:
-        sys.modules.pop(m, None)
-    if _old:
-        st.cache_data.clear()       # saved results may have the old shape
+_before, sys._stock_analyzer_stamp = getattr(sys, "_stock_analyzer_stamp", None), _stamp
+if _before not in (None, _stamp):
+    for _m in list(sys.modules):
+        if _m in ("ui", "loaders") or _m.split(".")[0] == "stockapp":
+            sys.modules.pop(_m, None)
+    st.cache_data.clear()           # saved results may have the old shape
+    try:                            # not a public part of Streamlit, so carry on if it moves
+        get_instance()._script_cache.clear()
+    except (AttributeError, RuntimeError):
+        pass
+    st.rerun()
 
 import loaders  # noqa: E402
 import ui  # noqa: E402
