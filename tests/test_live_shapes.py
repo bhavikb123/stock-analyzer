@@ -2,6 +2,7 @@
 Run without internet. It can't prove Yahoo is up today: check_data.py does that."""
 import io
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -185,6 +186,20 @@ def test_user_settings_survive_changing_pages(yahoo):
     assert next(x for x in at.slider if x.label == "Growth").value == 9
     at.switch_page("views/forecast.py").run()
     assert next(x for x in at.slider if x.label == "The past repeats").value == 4
+
+
+def test_an_update_replaces_modules_already_in_memory(yahoo, monkeypatch):
+    """The hosted app once ran a new page against an old stockapp.data and stopped with an ImportError."""
+    from streamlit.testing.v1 import AppTest
+    import stockapp.data as current
+    monkeypatch.delattr(current, "consensus")                          # what the old version looked like
+    monkeypatch.setitem(sys.modules, "stockapp.data", current)
+    monkeypatch.setattr(sys, "_stock_analyzer_stamp", 0, raising=False)
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = "AAPL"
+    at.run()
+    at.switch_page("views/forecast.py").run()
+    assert not at.exception
 
 
 def test_two_visitors_at_once_do_not_crash_each_other():
