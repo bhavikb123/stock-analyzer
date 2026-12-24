@@ -140,7 +140,7 @@ def implied_growth(i: DCFInputs, price: float) -> float | None:
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.54      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 23, 2026
+TYPICAL_RATIO = 0.57      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 23, 2026
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 
 def wacc(cost_equity, rate, equity_value, debt, interest, tax) -> dict:
