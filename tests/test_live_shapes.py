@@ -25,7 +25,8 @@ UGLY = {v: k for k, v in {"Total Revenue": "revenue", "Gross Profit": "gross_pro
         "Cash And Cash Equivalents": "cash_bs", "Cash Cash Equivalents And Short Term Investments": "cash_inv",
         "Net Income From Continuing Operations": "cf_net_income", "Operating Cash Flow": "cfo", "Capital Expenditure": "capex",
         "Stock Based Compensation": "sbc", "Changes In Cash": "cash_change", "Beginning Cash Position": "cash_begin",
-        "End Cash Position": "cash_end"}.items()}
+        "End Cash Position": "cash_end", "Repurchase Of Capital Stock": "buybacks", "Common Stock Dividend Paid": "div_paid",
+        "Cash Dividends Paid": "div_all"}.items()}
 
 
 class FakeTicker:
@@ -44,7 +45,10 @@ class FakeTicker:
             s = pd.Series(1.38, index=MARKET.index[-5:])
         else:
             s = self._px()
-        df = pd.DataFrame({"Close": s})
+        df = pd.DataFrame({"Close": s, "Dividends": 0.0})
+        if self.tk == "JPM":                                      # pays every quarter, plus one special
+            df.loc[df.index[40::63], "Dividends"] = 1.5
+            df.loc[df.index[-30], "Dividends"] = 9.0
         if len(df):
             df.index = df.index.tz_localize("America/New_York")
         return df
@@ -52,7 +56,7 @@ class FakeTicker:
     def _st(self):
         s = fake_statements(self.k).iloc[:, ::-1]                 # Yahoo lists newest first
         if self.tk == "JPM":                                      # banks lack these rows
-            s = s.drop(["gross_profit", "op_income", "ebit", "ebitda"])
+            s = s.drop(["gross_profit", "op_income", "ebit", "ebitda", "div_paid"])
         return s.rename(index=UGLY)
 
     def _part(self, a):
@@ -97,6 +101,8 @@ def yahoo(monkeypatch):
     def download(tks, **kw):
         return pd.concat({t: FakeTicker(t).history() for t in tks if t != "GE"}, axis=1)   # one ticker fails in bulk
     monkeypatch.setattr(data.yf, "download", download)
+    monkeypatch.setattr(data.yf, "screen", lambda *a, **k: {"quotes": [
+        {"symbol": tk, "longName": f"{tk} Inc.", "marketCap": 9e12 - i * 1e10, "quoteType": "EQUITY"} for i, tk in enumerate(["AAPL", "SHOP.TO", "JPM", *(f"X{j}" for j in range(60))])]})
     boc = {"observations": [{"d": f"{d:%Y-%m-%d}", "BD.CDN.10YR.DQ.YLD": {"v": "3.40"}} for d in MARKET.index] + [{"d": "2026-12-25"}]}
     monkeypatch.setattr(data.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(boc).encode()))
 
@@ -123,7 +129,7 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
     at.query_params["ticker"] = ticker           # the same way a shared link works
     at.run()
-    for page in ("summary", "scorecard", "financials", "valuation", "forecast", "track_record", "thesis", "method", "learn"):
+    for page in ("summary", "scorecard", "financials", "valuation", "dividends", "forecast", "track_record", "method", "learn"):
         at.switch_page(f"views/{page}.py").run()
         assert not at.exception, (page, at.exception[0].message, at.exception[0].stack_trace[-6:])
         assert not at.error, (page, at.error[0].value)
@@ -131,6 +137,12 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
             assert at.session_state["_stock"].ticker == ticker
         if page == "valuation" and ticker == "SHOP.TO":
             assert any("1.3800 CAD per USD" in m.value for m in at.caption)
+        if page == "dividends":
+            words = " ".join(x.proto.body for x in at.get("html"))
+            assert ("$6.00 a year" in words and "dividend yield" in words) if ticker == "JPM" else "doesn't pay a dividend" in words
+            assert any("special dividend of \\$9.00" in x.value for x in at.caption) == (ticker == "JPM")
+        if page == "summary":
+            assert any("#1 on US exchanges" in x.proto.body for x in at.get("html")) == (ticker == "AAPL")
         if page == "scorecard" and ticker == "AAPL":
             next(b for b in at.button if b.label == "Rank them").click().run()
             assert not at.exception and any("ranks" in m.value for m in at.markdown)
@@ -144,33 +156,45 @@ def test_a_failed_download_is_explained_not_dumped(yahoo):
     assert not at.exception and "Couldn't load BAD" in at.error[0].value
 
 
-@pytest.mark.parametrize("sample", [False, True])
-def test_practise_and_thesis_work_end_to_end(yahoo, sample):
+@pytest.mark.parametrize("ticker", ["AAPL", "JPM", "SHOP.TO"])
+def test_method_draws_every_formula(yahoo, ticker):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = ticker
+    at.run()
+    at.switch_page("views/method.py").run()
+    for part in ("Valuation", "Scorecard", "Forecast"):
+        at.session_state["method_part"] = part
+        at.run()
+        assert not at.exception, (part, at.exception[0].message)
+        assert at.subheader
+
+
+def test_a_style_sets_the_weights_and_explains_itself(yahoo):
+    from stockapp import scorecard
+    from streamlit.testing.v1 import AppTest
+    assert set(scorecard.STYLE_NOTES) == set(scorecard.STYLES)
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = "AAPL"
+    at.run()
+    at.switch_page("views/scorecard.py").run()
+    button = next(b for b in at.button if b.label == "Income")
+    assert button.help == scorecard.STYLE_NOTES["Income"]
+    button.click().run()
+    assert next(x for x in at.slider if x.label == "Income").value == 10
+    assert any(scorecard.STYLE_NOTES["Income"] in c.value for c in at.caption)
+
+
+def test_moving_a_method_slider_moves_the_fair_value(yahoo):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
     at.query_params["ticker"] = "AAPL"
-    at.session_state["keep_sample"] = sample
     at.run()
-    at.switch_page("views/learn.py").run()
-
-    def press(name):
-        next(b for b in at.button if b.label == name).click().run()
-        assert not at.exception and not at.error, at.exception
-    press("Start")
-    text = " ".join(m.value for m in at.markdown)
-    assert "Your record so far" not in text and "What happened" not in text
-    press("Lock it in")
-    assert any("**You:**" in m.value for m in at.markdown)
-    press("Next one")
-    press("Lock it in")
-    assert at.session_state["pr_done"][0]["ticker"] != at.session_state["pr_done"][1]["ticker"]
-    # A thesis keeps its words when the reader looks at another page
-    at.switch_page("views/thesis.py").run()
-    next(x for x in at.text_area if x.label == "What is the market missing?").input("Costs are falling <b>").run()
     at.switch_page("views/valuation.py").run()
-    at.switch_page("views/thesis.py").run()
-    assert not at.exception
-    assert next(x for x in at.text_area if x.label == "What is the market missing?").value == "Costs are falling <b>"
+    headline = lambda: next(x.proto.body for x in at.get("html") if "fair value is about" in x.proto.body)  # noqa: E731
+    before = headline()
+    next(x for x in at.slider if x.label == "Analyst targets").set_value(0).run()
+    assert not at.exception and headline() != before
 
 
 def test_user_settings_survive_changing_pages(yahoo):

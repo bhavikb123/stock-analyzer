@@ -12,9 +12,10 @@ import streamlit as st
 
 from stockapp import backtest as bt
 from stockapp import dcf, peers as comps, scorecard
+from stockapp.dividends import analyse
 from stockapp.market import erp_asof, rate_asof
 from stockapp.model import ModelConfig, adjusted_beta, capm, forecast, raw_beta
-from stockapp.tickers import PEERS, TOP_50, benchmark_for, is_canadian
+from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
 from ui import kept, ok
 
 HOUR = 3600
@@ -94,6 +95,27 @@ def maybe(fn, *args, default=None):
         return default
 
 
+@st.cache_data(ttl=6 * HOUR, show_spinner=False)
+def live_dividends(tk):
+    return _api().get_dividends(tk)
+
+
+@st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
+def live_about(title):
+    return _api().get_about(title)
+
+
+@st.cache_data(ttl=6 * HOUR, show_spinner=False)
+def live_ranks(canadian):
+    return _api().get_ranks(canadian)
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _quiet(name, arg, _fn):
+    """For extras a page can do without: remember a failure for ten minutes, so it doesn't slow every click."""
+    return maybe(_fn, arg)
+
+
 # ------------------------------------------------------------------ the stock on screen
 
 @dataclass
@@ -150,7 +172,7 @@ def load(ticker: str, sample: bool) -> Stock:
     later = e.index[e.index > asof] if e is not None else []
     rep = (co or {}).get("report_currency") or cur
     fx = 1.0 if rep == cur else maybe(live_fx, rep, cur, default=float("nan"))
-    return Stock(ticker, (co or {}).get("name") or ticker, cur, sample, prices, market, bench, bench_tk, rates, co,
+    return Stock(ticker, (co or {}).get("name") or NAMES.get(ticker, ticker), cur, sample, prices, market, bench, bench_tk, rates, co,
                  facts.get("statements"), e, facts.get("analyst") or {}, peers, asof, float(prices.iloc[-1]), rate, erp,
                  b_raw, beta, capm(rate, beta, erp), later[0] if len(later) else None, fx)
 
@@ -159,6 +181,48 @@ def load(ticker: str, sample: bool) -> Stock:
 def evidence() -> dict:
     """How the forecast formula did on past years it had never seen. Made by research/forecast_study.py."""
     return json.loads((Path(__file__).parent / "research" / "results.json").read_text())
+
+
+@st.cache_data(show_spinner=False)
+def index_study() -> dict:
+    """How a stock-picking rule did against the S&P 500. Made by research/index_study.py."""
+    return json.loads((Path(__file__).parent / "research" / "index_results.json").read_text())
+
+
+def dividends(s: Stock) -> pd.Series | None:
+    """Every dividend per share. Empty if it never paid one, None if Yahoo didn't answer."""
+    return sample_data()["dividends"][s.ticker] if s.sample else _quiet("dividends", s.ticker, live_dividends)
+
+
+def dividend_yield(s: Stock) -> float:
+    """The same yield the Dividends page shows. 0 if it pays none."""
+    d = dividends(s)
+    if d is None:
+        y = (s.company or {}).get("div_yield")
+        return y if ok(y) else 0.0
+    a = analyse(d, s.price, s.asof)
+    return a["yield"] if a else 0.0
+
+
+def about(s: Stock) -> dict | None:
+    """What the company does: {text, url, source}. Wikipedia for the companies checked by hand, otherwise Yahoo's profile."""
+    w = _quiet("about", WIKI[s.ticker], live_about) if not s.sample and s.ticker in WIKI else None
+    if w:
+        return {**w, "source": "Wikipedia"}
+    text = (s.company or {}).get("summary")
+    if not text:
+        return None
+    return {"text": text if s.sample else _api().sentences(text), "url": None, "source": "" if s.sample else "Yahoo Finance company profile"}
+
+
+def size_rank(s: Stock) -> tuple[int, str] | None:
+    """(place by market cap, among what)."""
+    if s.sample:
+        caps = {t: c["market_cap"] for t, c in sample_data()["company"].items()}
+        return 1 + sum(v > caps[s.ticker] for v in caps.values()), f"of {len(caps)} sample companies"
+    ca = is_canadian(s.ticker)
+    place = (_quiet("ranks", ca, live_ranks) or {}).get(s.ticker)
+    return (place, "on the Toronto Stock Exchange" if ca else "on US exchanges") if place else None
 
 
 def current() -> Stock:
@@ -194,18 +258,13 @@ def formula_id(cfg: ModelConfig) -> tuple:
     return (round(cfg.w_past / t, 4) if t else 0.0, *(round(x / v, 4) if v else 0.0 for x in (cfg.v_recent, cfg.v_year)))
 
 
-def learned_scale(s: Stock) -> float:
-    """The range correction, once the 50-stock test has shown it helps for this formula."""
-    return st.session_state.get("learned", {}).get((s.sample, s.bench_tk, formula_id(formula(s))), 1.0)
-
-
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
 def _forecast(tk, day, h, cfg: ModelConfig, _s: Stock):
     return forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True)
 
 
 def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
-    cfg = replace(ModelConfig() if standard else formula(s), n_sims=5000, range_scale=1.0 if standard else learned_scale(s))
+    cfg = replace(ModelConfig() if standard else formula(s), n_sims=5000)
     return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, s)
 
 
@@ -217,21 +276,6 @@ def _one_test(tk, day, h, fid, _cfg, _s: Stock):
 def one_stock_test(s: Stock, h: int, standard: bool = False) -> pd.DataFrame:
     cfg = ModelConfig() if standard else formula(s)
     return _one_test(f"{s.ticker}{s.sample}", str(s.asof), h, formula_id(cfg), cfg, s)
-
-
-@st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=8)
-def universe_test(sample, day, h, fid, _cfg) -> pd.DataFrame:
-    bar = st.progress(0.0, text="Loading 50 stocks")
-    if sample:
-        D = sample_data()
-        px, em, m, r = D["prices"], D["earnings"], D["market"], D["rates"]
-    else:
-        px, m, r = live_many(tuple(TOP_50)), live_prices("SPY"), maybe(live_rates, False)
-        with ThreadPoolExecutor(4) as ex:
-            em = dict(zip(px, ex.map(_api().get_earnings, px)))
-    df = bt.backtest(px, m, h, 1260, em, r, cfg=_cfg, progress=lambda f, t: bar.progress(f, text=f"Testing {t}"))
-    bar.empty()
-    return df
 
 
 # ------------------------------------------------------------------ peers and fair value

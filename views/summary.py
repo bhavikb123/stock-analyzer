@@ -5,12 +5,19 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import loaders
-from stockapp import backtest as bt
 from stockapp import scorecard
+from stockapp.data import consensus
 from ui import BLUE, ORANGE, esc, info, label, money, ok, pct, read_this, show, stat, style, times
 
 s = loaders.current()
 c = s.company
+
+# ---- what it does
+what = loaders.about(s)
+if what:
+    st.markdown(esc(what["text"]) + (f" [Wikipedia]({what['url']})" if what["url"] else ""))
+    if what["source"] and not what["url"]:
+        st.caption(f"Source: {what['source']}")
 
 # ---- four headline answers
 cols = st.columns(4)
@@ -29,18 +36,18 @@ with st.spinner("Valuing"):
     fair = loaders.blended(s)[0]
 tile(cols[1], "Blended fair value", "fair_value", money(fair, s.cur), f"{pct(fair / s.price - 1, 0, True)} against today's price" if ok(fair) else "not enough data",
      "valuation", "See the methods")
-f = loaders.get_forecast(s, 63)
-tile(cols[2], "Likely range, 3 months", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
-     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations", "forecast", "Adjust the forecast")
-t = loaders.one_stock_test(s, 21)
-cov = bt.score_range(t)["coverage"] if len(t) else float("nan")
-tile(cols[3], "Past accuracy", "accuracy", pct(cov, 0), "of prices landed in the 80% range", "track_record", "Check the record")
+f = loaders.get_forecast(s, 252)
+tile(cols[2], "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
+     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations", "forecast", "See the forecast")
+ev = loaders.evidence()["252"]
+tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", "one-year ranges were right in our tests. The goal is 80", "track_record", "Check the record")
 
 # ---- key numbers
 label("Key numbers", None, heading=True)
 if c:
     r = st.columns(4)
-    stat(r[0], "Market cap", "market_cap", money(c["market_cap"], s.cur), "",
+    rank = loaders.size_rank(s)
+    stat(r[0], "Market cap", "market_cap", money(c["market_cap"], s.cur), f"#{rank[0]} {rank[1]}" if rank else "",
          f"{money(s.price, s.cur)} × {c['shares'] / 1e9:.2f}B shares = {money(c['market_cap'], s.cur)}" if ok(c["shares"]) else None)
     stat(r[1], "P/E ratio", "pe", times(c["pe"]), "last 12 months",
          f"You'd pay about ${c['pe']:.0f} for each $1 {s.name} earned last year." if ok(c["pe"]) else "No P/E usually means the company lost money.")
@@ -50,7 +57,8 @@ if c:
     stat(r[0], "Revenue growth", "rev_growth", pct(c["rev_growth"], sign=True), "latest quarter, year over year")
     stat(r[1], "Net profit margin", "margin", pct(c["net_margin"]), "of sales",
          f"{s.name} keeps about {c['net_margin'] * 100:.0f} cents of each $1 in sales." if ok(c["net_margin"]) else None)
-    stat(r[2], "Dividend yield", "div_yield", pct(c["div_yield"]) if ok(c["div_yield"]) else "None", "a year")
+    pays = loaders.dividend_yield(s)
+    stat(r[2], "Dividend yield", "div_yield", pct(pays) if pays else "None", "a year, paid in cash" if pays else "it doesn't pay a dividend")
     stat(r[3], "52-week range", "price", f"{money(c['low52'], s.cur)} – {money(c['high52'], s.cur)}" if ok(c["low52"]) else "n/a", "")
 else:
     st.info(loaders.NO_FACTS)
@@ -81,7 +89,7 @@ with a:
     else:
         q = [d.strftime("%b %Y") for d in past["report_date"]]
         fig = go.Figure(go.Bar(x=q, y=past["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in past["surprise_pct"]],
-                               text=[f"{v:+.0f}%" for v in past["surprise_pct"]], textposition="outside", cliponaxis=False,
+                               text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in past["surprise_pct"]], textposition="outside", cliponaxis=False,
                                hovertemplate="%{y:+.1f}% vs estimate<extra></extra>"))
         fig.update_yaxes(ticksuffix="%")
         show(style(fig, f"Beat the estimate in {int((past['surprise_pct'] > 0).sum())} of the last {len(past)} reports", 270, legend=False))
@@ -95,17 +103,13 @@ with a:
                 st.caption(f"Next report around {s.earnings.loc[s.next_earnings, 'report_date']:%b %d, %Y}. Watch for guidance.", width="content")
                 info("guidance")
 with b:
-    label("Analyst ratings", "ratings", heading=True)
-    rt = s.analyst.get("ratings")
+    label("What analysts expect", "target", heading=True)
+    tg, rt = s.analyst.get("targets") or {}, s.analyst.get("ratings")
+    if tg.get("mean"):
+        stat(st.container(), "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price", big=True)
     if rt and sum(rt.values()):
-        names = {"strongBuy": "Strong buy", "buy": "Buy", "hold": "Hold", "sell": "Sell", "strongSell": "Strong sell"}
-        fig = go.Figure(go.Bar(y=[names[k] for k in rt][::-1], x=list(rt.values())[::-1], orientation="h", marker_color=BLUE, width=0.6,
-                               text=list(rt.values())[::-1], textposition="outside", cliponaxis=False, hovertemplate="%{x} analysts<extra></extra>"))
-        fig.update_xaxes(visible=False)
-        show(style(fig, f"{sum(rt.values())} analysts", 230, legend=False, ygrid=False))
+        stat(st.container(), "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
+    if tg.get("mean") or rt:
+        st.page_link("views/forecast.py", label="See every target and rating", icon=":material/arrow_forward:", icon_position="right")
     else:
-        st.caption("No ratings available.")
-    tg = s.analyst.get("targets")
-    if tg and tg.get("mean"):
-        stat(st.container(), "Average price target", "target", money(tg["mean"], s.cur),
-             f"{pct(tg['mean'] / s.price - 1, sign=True)} from today. Range {money(tg.get('low'), s.cur)} to {money(tg.get('high'), s.cur)}")
+        st.caption("No analyst data available.")

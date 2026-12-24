@@ -14,11 +14,9 @@ if not s.company:
     st.stop()
 
 
-def apply_style():
-    name = st.session_state.get("style_pick")
-    if name:
-        for f, w in sc.STYLES[name].items():
-            st.session_state[f"keep_w_{f}"] = w
+def apply_style(name):
+    for f, w in sc.STYLES[name].items():
+        st.session_state[f"keep_w_{f}"] = w
 
 
 W = loaders.weights()
@@ -27,8 +25,11 @@ with left:
     label("What matters to you?", "scorecard", heading=True)
     st.caption("0 ignores a quality. 10 makes it count the most.")
     match = next((n for n, w in sc.STYLES.items() if w == W), None)
-    st.session_state["style_pick"] = match
-    st.pills("Start from a style", list(sc.STYLES), key="style_pick", on_change=apply_style, wrap=True)
+    st.markdown("**Start from an investing style**")
+    with st.container(horizontal=True, gap="xsmall"):
+        for n in sc.STYLES:
+            st.button(n, key=f"style_{n}", help=sc.STYLE_NOTES[n], on_click=apply_style, args=(n,), type="primary" if n == match else "secondary", width="content")
+    st.caption(f"**{match}:** {sc.STYLE_NOTES[match]}" if match else "**Custom:** your own mix of weights.")
     for f, d in sc.STYLES["Balanced"].items():
         st.slider(f, 0, 10, key=keep(f"w_{f}", d), help=sc.FACTORS[f])
 W = loaders.weights()

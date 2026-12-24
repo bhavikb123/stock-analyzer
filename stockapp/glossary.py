@@ -46,6 +46,41 @@ TERMS = {
         'why': "It's the part of your return paid in cash, whatever the price does.",
         'watch': 'A very high yield often means the price fell because investors expect a cut.',
     },
+    'dividend': {
+        'term': 'Dividend',
+        'group': 'Company basics',
+        'what': 'Cash a company pays its shareholders for each share they own, usually every three months.',
+        'why': 'Together with changes in the share price, it makes up your total return.',
+        'watch': "It isn't guaranteed. A company can cut or stop it at any time.",
+    },
+    'payout': {
+        'term': 'Payout ratio',
+        'group': 'Company basics',
+        'what': 'The share of profit paid out as dividends: dividends ÷ net income.',
+        'why': 'The lower it is, the more room there is to keep paying if profit falls.',
+        'watch': 'Pipelines, property and telecom companies often look high because depreciation lowers profit but takes no cash. Check free cash flow too.',
+    },
+    'div_growth': {
+        'term': 'Dividend growth',
+        'group': 'Company basics',
+        'what': 'How fast the regular yearly dividend per share has risen, as an average per year. One-time special dividends are left out.',
+        'why': 'A growing dividend helps your income keep up with rising prices.',
+        'watch': "Past raises don't promise future ones. Growth also looks fast when it starts from a low point, such as just after a cut.",
+    },
+    'buyback': {
+        'term': 'Share buyback',
+        'group': 'Company basics',
+        'what': 'A company uses its cash to buy its own shares and cancel them.',
+        'why': 'With fewer shares left, each one owns a bigger slice of the profit.',
+        'watch': 'It only helps if the price paid is fair, and many companies just offset new shares given to staff.',
+    },
+    'ex_div': {
+        'term': 'Ex-dividend date',
+        'group': 'Company basics',
+        'what': 'The first day a share trades without its next dividend. You need to buy before this day to get the payment.',
+        'why': 'It decides who is paid. The cash usually arrives a few weeks later.',
+        'watch': "Buying just before it isn't free money. The price tends to drop by about the dividend that morning.",
+    },
     'currency': {
         'term': 'Cross-listing and currency',
         'group': 'Company basics',
@@ -178,9 +213,9 @@ TERMS = {
     'momentum': {
         'term': 'Momentum',
         'group': 'Risk and Monte Carlo',
-        'what': 'How the stock has done against the index over the past year, leaving out the latest month.',
+        'what': "How much a stock has risen over the past year, leaving out the latest month. The scorecard compares it with the index.",
         'why': "Past winners have tended to keep winning for a while, and it's one of the most studied patterns in finance.",
-        'watch': 'It can reverse suddenly, and it says nothing about what the company is worth.',
+        'watch': "It can reverse suddenly. In our own test, buying strong momentum didn't beat the S&P 500 after 2013.",
     },
     # DCF
     'dcf': {
@@ -254,13 +289,6 @@ TERMS = {
         'watch': 'Book value depends on loans being worth what the bank says they are.',
     },
     # Analyst views
-    'thesis': {
-        'term': 'Investment thesis',
-        'group': 'Analyst views',
-        'what': 'A short argument for why a stock is worth more or less than its price, and what would prove it wrong.',
-        'why': "Numbers don't make a case by themselves. Writing the reason down lets you check it later instead of changing your story.",
-        'watch': 'If you only list reasons you are right, it is a sales pitch.',
-    },
     'catalyst': {
         'term': 'Catalyst',
         'group': 'Analyst views',
@@ -370,7 +398,7 @@ TERMS = {
     'sharpe': {
         'term': 'Sharpe ratio',
         'group': 'Risk and Monte Carlo',
-        'what': 'Return above the risk-free rate for each unit of volatility.',
+        'what': 'Return above the risk-free rate, divided by volatility. It tells you how much extra you earned for each bit of bumpiness.',
         'why': 'It shows whether a return was worth the bumpy ride. Two funds can earn 10% with very different risk.',
         'watch': 'It treats good surprises as risk, and short periods make it unreliable.',
     },
@@ -395,20 +423,6 @@ TERMS = {
         'what': 'Testing a strategy on past data to see how it would have done.',
         'why': 'It checks an idea against evidence before real money is at risk.',
         'watch': 'Good past results may not repeat, and trading costs are often left out.',
-    },
-    'up_check': {
-        'term': 'Checking the odds',
-        'group': 'Backtesting',
-        'what': 'Taking every forecast that said about 60% and counting how often the price really rose.',
-        'why': "A percentage is only useful if it's honest. A 60% chance should come true about 60% of the time.",
-        'watch': 'Prices rise more often than they fall, so a tool can look good by always saying "probably up". Compare it with that simple guess.',
-    },
-    'landing': {
-        'term': 'Where prices landed',
-        'group': 'Backtesting',
-        'what': 'Each forecast is cut into ten equally likely slots. This counts how many real prices fell in each one.',
-        'why': 'It shows how a forecast is wrong. Tall ends mean the range is too narrow. A slope means the direction is off.',
-        'watch': 'Some unevenness is just luck, more so with few tests.',
     },
     'benchmark': {
         'term': 'Benchmark',
@@ -457,13 +471,13 @@ TERMS = {
         'group': 'Backtesting',
         'what': 'Splitting a return into what the market gave you and what was left over. The leftover is alpha.',
         'why': "A stock that rose 15% while the market rose 20% didn't do anything special.",
-        'watch': "Most alpha is luck. A t-stat under 2 means you can't tell it from zero.",
+        'watch': "Most alpha is luck. A t-stat between -2 and 2 means you can't tell it from zero.",
     },
     'ci': {
         'term': '95% confidence interval',
         'group': 'Backtesting',
         'what': 'The span of values that fits the evidence, allowing for luck.',
-        'why': 'A score from 60 tests is only an estimate. The interval shows how rough it is.',
+        'why': 'A score from 60 tests is only an estimate. The interval shows how far off it could be.',
         'watch': 'Stocks move together, so 50 stocks on one day count for far less than 50 separate days.',
     },
     'range_score': {
@@ -485,6 +499,6 @@ TERMS = {
         'group': 'Backtesting',
         'what': 'Testing only companies that are big and successful today.',
         'why': 'They were bound to have done well, so results look better than anyone could have achieved.',
-        'watch': "This tool has it, because its list is today's top 50. Compare with 'all stocks', not just the index.",
+        'watch': "This tool's list is today's top 50, so don't judge a strategy by how those did. Our tests use the companies that were in the S&P 500 at the time.",
     },
 }

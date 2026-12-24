@@ -1,7 +1,7 @@
 """Learning from wrong calls, without cheating.
 
-The rule: learn from OLDER tests, judge on NEWER ones the model has never seen. A correction is
-only used for today's forecast if it helped on the newer data. Two things get learned:
+Used by run_backtest.py. The rule: learn from OLDER tests, judge on NEWER ones the model has never
+seen, and only call it useful if it helped there. Two things get learned:
 
   1. RANGE WIDTH  If only 70% of prices landed in an "80%" range, how much wider should it be?
                   (Split conformal prediction: take the 80th percentile of past misses.)

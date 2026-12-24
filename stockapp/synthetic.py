@@ -76,7 +76,7 @@ def fake_statements(seed: int, financial=False) -> pd.DataFrame:
             "assets": assets, "liabilities": assets - equity, "total_equity": equity, "equity": equity,
             "minority": 0.0, "preferred": 0.0, "debt": debt, "goodwill": 0.0, "cash_bs": cash, "cash_inv": cash * 1.3,
             "cf_net_income": ni, "cfo": cfo, "capex": capex, "sbc": sbc, "cash_change": change,
-            "fx_effect": 0.0, "cash_begin": begin, "cash_end": cash}
+            "div_paid": -.35 * ni, "div_all": -.35 * ni, "buybacks": -.25 * ni, "fx_effect": 0.0, "cash_begin": begin, "cash_end": cash}
         shares *= 0.99
     return pd.DataFrame(cols)
 
@@ -99,14 +99,24 @@ def fake_company(k: int, price: float, s: pd.DataFrame) -> dict:
             "op_margin": float(y["op_income"] / y["revenue"]),
             "net_margin": float(y["net_income"] / y["revenue"]),
             "rev_growth": float(y["revenue"] / prev["revenue"] - 1),
-            "roe": float(y["net_income"] / y["equity"]), "div_yield": 0.015, "payout": 0.35,
+            "roe": float(y["net_income"] / y["equity"]), "div_yield": 0.35 / pe, "payout": 0.35,
             "high52": np.nan, "low52": np.nan}
+
+
+def fake_dividends(k: int, days: pd.DatetimeIndex, rate: float) -> pd.Series:
+    """Quarterly dividends that end at `rate` a year. The energy companies cut theirs once."""
+    grow = 1 + (k % 7 + 3) / 100
+    ex = pd.date_range(days[0] + pd.Timedelta(days=20 + k), days[-1], freq="91D")
+    x = pd.Series([round(rate / 4 / grow ** (ex[-1].year - d.year), 2) for d in ex], index=ex)
+    if k % 5 == 4:
+        x[x.index.year < ex[-1].year - 3] *= 1.8
+    return x
 
 
 def fake_universe(n: int = 50, seed: int = 0) -> dict:
     market = fake_market(seed=seed)
     rng = np.random.default_rng(seed + 1)
-    prices, earnings, statements, company, analyst = {}, {}, {}, {}, {}
+    prices, earnings, statements, company, analyst, dividends = {}, {}, {}, {}, {}, {}
     for k in range(n):
         tk = TICKERS[k]
         px, e = fake_stock(market, seed + 10 + k, float(rng.uniform(0.6, 1.4)),
@@ -115,6 +125,14 @@ def fake_universe(n: int = 50, seed: int = 0) -> dict:
         statements[tk] = fake_statements(seed + k)
         c = fake_company(k, float(px.iloc[-1]), statements[tk])
         c["high52"], c["low52"] = float(px.iloc[-252:].max()), float(px.iloc[-252:].min())
+        if k % 5 == 2:                                       # the health companies pay nothing
+            c["div_yield"], c["payout"] = np.nan, 0.0
+            statements[tk].loc[["div_paid", "div_all"]] = 0.0
+            dividends[tk] = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+        else:
+            each = max(.01, round(c["div_yield"] * c["price"] / 4, 2))
+            c["div_yield"] = each * 4 / c["price"]
+            dividends[tk] = fake_dividends(k, px.index, each * 4)
         company[tk] = c
         p = c["price"]
         now = {"strongBuy": 6, "buy": 12, "hold": 9, "sell": 1, "strongSell": 1}
@@ -130,7 +148,7 @@ def fake_universe(n: int = 50, seed: int = 0) -> dict:
                        "targets": {"low": p * 0.8, "mean": p * 1.09, "median": p * 1.1, "high": p * 1.4},
                        "growth": c["rev_growth"] * 0.9, "n_analysts": 24.0}
     rates = pd.Series(0.042, index=market.index)
-    return {"prices": prices, "earnings": earnings, "statements": statements, "company": company,
+    return {"prices": prices, "earnings": earnings, "statements": statements, "company": company, "dividends": dividends,
             "analyst": analyst, "market": market, "rates": rates,
             "peers": {tk: [t for j, t in enumerate(TICKERS[:n]) if j % 5 == k % 5 and j != k][:4]
                       for k, tk in enumerate(TICKERS[:n])}}

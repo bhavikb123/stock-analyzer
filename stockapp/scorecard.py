@@ -69,6 +69,17 @@ STYLES = {
 }
 
 
+# What each style of investor looks for, shown on hover
+STYLE_NOTES = {
+    "Balanced": "A bit of everything. No single quality decides the score.",
+    "Value": "Looks for stocks that are cheap compared with what the company earns, expecting the price to catch up. The risk: some are cheap for a good reason.",
+    "Growth": "Looks for companies whose sales are rising fast, and accepts a high price for them. The risk: if growth slows, the price can fall hard.",
+    "Quality": "Looks for companies that earn a lot on what they invest and carry little debt. The risk: everyone likes them, so they're rarely cheap.",
+    "Income": "Looks for companies that pay a good dividend and can afford to keep paying it. The risk: a very high dividend can be a sign that a cut is coming.",
+    "Low risk": "Looks for calm stocks with strong finances that tend to fall less in bad markets. The risk: they often lag when markets rise.",
+}
+
+
 def default_scale() -> pd.DataFrame:
     return pd.DataFrame({"Quality": [m.factor for m in METRICS], "Metric": [m.label for m in METRICS],
                          "Scores 0": [m.weak * (100 if m.unit == "%" else 1) for m in METRICS],

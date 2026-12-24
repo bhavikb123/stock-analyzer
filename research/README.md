@@ -1,6 +1,7 @@
 # Where the formulas come from
 
-Two studies set the app's starting numbers. Both use free data, and you can rerun both.
+Three studies stand behind the app. The first two set its starting numbers, and the third checks whether a rule can beat the index.
+All use free data, and you can rerun them.
 
 ## 1. The forecast
 
@@ -67,3 +68,37 @@ It uses SEC filings from US companies with sales of at least $5 billion, startin
 The study uses what growth turned out to be next year, because free data has no old analyst forecasts. Real forecasts would miss by more.
 The rule also holds for fast growers. Of the companies that had grown over 15% a year for three years and again the next year, no weight missed by less.
 A 3-year average profit margin also predicted later margins slightly better than the latest year (7.0 against 7.2 points).
+
+## 3. Beating the index
+
+```bash
+python research/index_study.py    # about a minute, after the download in part 1. Writes index_results.json
+```
+
+**The question.** Could a simple rule have picked stocks that beat the S&P 500? At the end of each month, the study ranks the companies that were
+in the S&P 500 on that day, buys the best ones in equal amounts, and pays 0.1% on everything it buys and sells. It compares 28 versions: seven ideas,
+the top 10% or 20%, held for 1 or 6 months. The one with the highest return on 1996-2011 is the rule. Nothing later is used to choose it.
+
+**The rule it chose** is momentum: `price 1 month ago ÷ price 12 months ago - 1`. Hold the top 10% for one month.
+
+| Return a year, dividends included | 1996-2011 (choosing) | 2013 to Nov 2026 (testing) | Volatility, testing | Biggest fall, testing |
+|---|---|---|---|---|
+| The rule, after costs | 12.8% | **13.4%** | 17.8% | -21.0% |
+| S&P 500 | 6.3% | **14.5%** | 14.2% | -23.9% |
+| Every company equally, no costs | 11.7% | 13.3% | 15.3% | -26.9% |
+
+**The result: it didn't beat the index.** It won in 5 of 14 years. The 95% interval for the yearly gap is -4.7 to +3.3 points, and none of the
+28 versions finished ahead of the S&P 500 after 2013. So the app forecasts a range and doesn't pick stocks.
+
+**Limits**
+
+- Free price data is missing many companies that failed or were bought. In 1996-2011 only about 180 to 340 of the 500 members have prices, which is
+  why even "every company equally" looks far better than the index in those years. After 2013 it's about 445.
+- Stocks with 100 or fewer different prices in a year are skipped as bad data. A few wrongly matched old tickers may remain.
+- The rule was picked by its 1996-2011 return alone, but earlier experiments for this project had already looked at some results after 2013. So the test isn't
+  perfectly blind. That would favour the rule, and it still lost.
+- Falls are measured at month ends. Taxes aren't included.
+
+**A check on better data.** Kenneth French's [data library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) includes companies
+that failed. There, the tenth of US stocks with the strongest momentum beat the market by 8.8 points a year in 1964-1995, 4.0 in 1996-2009 and 2.7 in
+2010-2026, before costs. The last two can't be told apart from luck (t-stats of 1.3 and 1.1). His data isn't copied here.

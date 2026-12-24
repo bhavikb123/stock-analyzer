@@ -14,7 +14,8 @@ from streamlit.runtime import get_instance
 _code = [p for f in ("*.py", "stockapp/*.py", "views/*.py") for p in Path(__file__).parent.glob(f)]
 _stamp = max(p.stat().st_mtime for p in _code)
 _before, sys._stock_analyzer_stamp = getattr(sys, "_stock_analyzer_stamp", None), _stamp
-if _before not in (None, _stamp):
+_updated = _before not in (None, _stamp)
+if _updated:
     for _m in list(sys.modules):
         if _m in ("ui", "loaders") or _m.split(".")[0] == "stockapp":
             sys.modules.pop(_m, None)
@@ -23,7 +24,6 @@ if _before not in (None, _stamp):
         get_instance()._script_cache.clear()
     except (AttributeError, RuntimeError):
         pass
-    st.rerun()
 
 import loaders  # noqa: E402
 import ui  # noqa: E402
@@ -40,9 +40,11 @@ for k in list(st.session_state):
         st.session_state[f"saved_{k[5:]}"] = st.session_state[k]
 
 PAGES = [("summary", "Summary"), ("scorecard", "Scorecard"), ("financials", "Financials"), ("valuation", "Valuation"),
-         ("forecast", "Forecast"), ("track_record", "Track record"), ("thesis", "Thesis"), ("method", "Method"), ("learn", "Learn")]
+         ("dividends", "Dividends"), ("forecast", "Forecast"), ("track_record", "Track record"), ("method", "Method"), ("learn", "Learn")]
 page = st.navigation([st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary")
                       for f, t in PAGES], position="top")
+if _updated:
+    st.rerun()              # only now, or Streamlit forgets which page a link asked for
 
 
 def find_ticker(text) -> str:
@@ -86,7 +88,7 @@ with left:
         st.query_params["ticker"] = ticker
 
 if page.title == "Learn":
-    page.run()                              # the course doesn't need live data
+    page.run()                              # the glossary doesn't need live data
     st.stop()
 
 try:

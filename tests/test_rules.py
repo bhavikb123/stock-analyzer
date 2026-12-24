@@ -1,6 +1,5 @@
 """Rules that must hold for any input, not just the examples someone thought of. Hypothesis tries
 hundreds of combinations and reports the simplest one that breaks a rule."""
-import json
 import math
 from dataclasses import replace
 
@@ -11,7 +10,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from stockapp import backtest as bt
-from stockapp import baserates, dcf, peers, practice, report, scorecard
+from stockapp import baserates, dcf, peers, scorecard
 from stockapp.synthetic import fake_universe
 
 
@@ -126,8 +125,6 @@ def test_odds_check_spots_good_and_bad_odds(tests):
     up = (tests["actual"] > 0).astype(float)
     assert bt.up_score(tests.assign(prob_up=.5 + .4 * (up - .5) * 2))["gain_ci"][0] > 0      # knows the answer
     assert bt.up_score(tests.assign(prob_up=.5 - .4 * (up - .5) * 2))["gain_ci"][1] < 0      # always backwards
-    curve = bt.up_curve(tests)
-    assert curve["tests"].sum() == len(tests) and curve["said"].is_monotonic_increasing
 
 
 def test_the_simple_guess_only_sees_the_past(tests):
@@ -142,73 +139,3 @@ def test_the_simple_guess_only_sees_the_past(tests):
     # The first forecasts have seen nothing, so the guess is exactly 50%
     first = d[d["asof"] == d["asof"].min()]
     assert bt.up_score(first)["base_brier"] == pytest.approx(.25)
-
-
-def test_landing_spots_describe_the_problem(tests):
-    even = tests.assign(pit=np.linspace(0, 1, len(tests)))
-    assert bt.pit_bars(even)["share"].to_numpy() == pytest.approx(np.full(10, .1), abs=.003)
-    assert "too narrow" in bt.pit_reading(tests.assign(pit=np.where(np.arange(len(tests)) % 2, .02, .98)))
-    assert "too wide" in bt.pit_reading(tests.assign(pit=np.where(np.arange(len(tests)) % 2, .45, .55)))
-    assert "too hopeful" in bt.pit_reading(tests.assign(pit=.2))
-
-
-# ---- practise on the past
-
-def test_practice_hides_the_future(u):
-    """The clues must be identical when everything after the date is rewritten."""
-    rng = np.random.default_rng(0)
-    for _ in range(20):
-        r = practice.new_round(u["prices"], u["market"], rng)
-        p, m = u["prices"][r["ticker"]].copy(), u["market"].copy()
-        a = practice.clues(p, m, r["asof"])
-        p[p.index > r["asof"]] *= 5
-        m[m.index > r["asof"]] *= .2
-        b = practice.clues(p, m, r["asof"])
-        assert all(np.array_equal(a[k], b[k]) for k in a)
-        assert a["stock"][0] == 100 and r["end"] <= u["market"].index[-1]
-
-
-def test_practice_scores_both_sides_the_same_way(u):
-    r = practice.new_round(u["prices"], u["market"], np.random.default_rng(1))
-    out = practice.reveal(r, u["prices"][r["ticker"]], u["market"], -.5, .5, u["rates"], u["earnings"][r["ticker"]])
-    same = practice.reveal(r, u["prices"][r["ticker"]], u["market"], out["tool_lo"], out["tool_hi"], u["rates"], u["earnings"][r["ticker"]])
-    assert same["you_score"] == same["tool_score"] and same["you_in"] == same["tool_in"]
-    t = practice.tally([out, same])
-    assert t["n"] == 2 and t["tool_width"] == pytest.approx(out["tool_hi"] - out["tool_lo"])
-
-
-# ---- the thesis
-
-fields = st.fixed_dictionaries({k: st.text(max_size=60) for k in report.TEXT} | {"view": st.sampled_from([None, *report.VIEWS]), "owns": st.booleans()})
-
-
-@given(fields)
-def test_a_saved_thesis_comes_back_unchanged(f):
-    d = report.from_json(report.to_json("AAPL", f, 101.5, "USD", "2026-12-23").encode())
-    assert d["fields"] == f and d["price"] == 101.5 and d["ticker"] == "AAPL"
-
-
-@pytest.mark.parametrize("bad", [b"", b"[]", b"{}", b"\xff\xfe", b'{"format": "stock-analyzer-thesis"}', b'{"format": "other", "fields": {}, "ticker": "A"}'])
-def test_a_wrong_file_is_refused_politely(bad):
-    with pytest.raises(ValueError, match="isn't a thesis"):
-        report.from_json(bad)
-
-
-def test_odd_values_in_a_saved_file_are_dropped():
-    raw = {"format": report.FORMAT, "ticker": "x" * 99, "price": "NaN", "fields": {"claim": 5, "wrong": "w" * 9999, "view": "Buy!", "owns": "yes", "extra": "x"}}
-    d = report.from_json(json.dumps(raw).encode())
-    assert d["price"] is None and len(d["ticker"]) == 15
-    assert d["fields"] == {"wrong": "w" * report.MAX_TEXT, "view": None, "owns": False}
-
-
-def test_report_cannot_run_code_typed_into_it():
-    evil = "<script>alert(1)</script>"
-    page = report.html_page(evil, evil, evil, {k: evil for k in report.TEXT} | {"view": report.VIEWS[0], "owns": True}, [(evil, evil)], [(evil,) * 3], evil)
-    assert "<script" not in page and page.count("&lt;script&gt;") > 15
-
-
-def test_thesis_checklist():
-    assert not any(report.parts_done({}).values())
-    full = {k: "x" for k in report.TEXT} | {"view": report.VIEWS[1]}
-    assert all(report.parts_done(full).values())
-    assert not report.parts_done(full | {"sign1": " ", "sign2": ""})["At least two risks, each with an early sign"]

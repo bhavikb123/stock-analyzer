@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import urllib.parse
 import urllib.request
 
 import numpy as np
@@ -127,6 +129,7 @@ def parse_info(ticker: str, info: dict) -> dict:
         # Computed here because Yahoo has switched dividendYield between 0.02 and 2.0 for "2%".
         "div_yield": _num(info, "dividendRate") / price if price else float("nan"),
         "payout": _num(info, "payoutRatio"),
+        "ex_dividend": pd.to_datetime(_num(info, "exDividendDate"), unit="s", errors="coerce"),
         "high52": _num(info, "fiftyTwoWeekHigh"), "low52": _num(info, "fiftyTwoWeekLow"),
     }
 
@@ -156,7 +159,8 @@ ROWS = {
     "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
     "cfo": ["Operating Cash Flow"], "capex": ["Capital Expenditure"],
     "goodwill": ["Goodwill And Other Intangible Assets", "Goodwill"],
-    "sbc": ["Stock Based Compensation"], "cash_change": ["Changes In Cash"],
+    "sbc": ["Stock Based Compensation"], "buybacks": ["Repurchase Of Capital Stock"],
+    "div_paid": ["Common Stock Dividend Paid"], "div_all": ["Cash Dividends Paid"], "cash_change": ["Changes In Cash"],
     "fx_effect": ["Effect Of Exchange Rate Changes"],
     "cash_begin": ["Beginning Cash Position"], "cash_end": ["End Cash Position"],
 }
@@ -222,6 +226,75 @@ def get_earnings(ticker: str, limit: int = 50) -> pd.DataFrame | None:
         return tidy_earnings(df) if df is not None and not df.empty else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def get_dividends(ticker: str) -> pd.Series:
+    """Every dividend per share, adjusted for splits, by ex-date. Empty means it has never paid one.
+
+    Raises if Yahoo returns nothing, so "no data" is never mistaken for "no dividend".
+    """
+    df = yf.Ticker(ticker).history(period="max", auto_adjust=False)
+    if df is None or df.empty or "Dividends" not in df:
+        raise LookupError(ticker)
+    d = _clean(df["Dividends"], ticker)
+    return d[d > 0]
+
+
+# ------------------------------------------------------------------ what the company does, and how big it is
+
+AGENT = {"User-Agent": "stock-learning-app/4.0"}
+
+
+def get_about(title: str) -> dict:
+    """The opening of a Wikipedia article: {text, url}."""
+    url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
+    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=10) as r:
+        js = json.load(r)
+    if js.get("type") != "standard" or not js.get("extract"):
+        raise LookupError(title)
+    return {"text": sentences(js["extract"]), "url": js["content_urls"]["desktop"]["page"]}
+
+
+def sentences(text: str, most: int = 3, chars: int = 420) -> str:
+    """The first few whole sentences. "Inc." and "U.S." don't end one."""
+    parts = re.split(r"(?<!\bInc\.)(?<!\bCo\.)(?<!\bCorp\.)(?<!\bLtd\.)(?<!\bSt\.)(?<!\bNo\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+(?=[A-Z])",
+                     " ".join(text.split()))
+    out = parts[0]
+    for x in parts[1:most]:
+        if len(out) + len(x) > chars:
+            break
+        out += " " + x
+    return out
+
+
+def rank_companies(quotes: list[dict]) -> dict[str, int]:
+    """{ticker: place by market cap}. Share classes of one company (GOOG and GOOGL) share a place."""
+    rows = []
+    for q in quotes:
+        name = f"{q.get('longName')} {q.get('shortName')}"
+        if q.get("marketCap") and q.get("quoteType", "EQUITY") == "EQUITY" and not re.search(r"\bCDR\b|Canadian Depositary", name):
+            rows.append((float(q["marketCap"]), q["symbol"], _company_key(q)))
+    place, seen = {}, {}
+    for _, sym, key in sorted(rows, reverse=True):
+        place[sym] = seen.setdefault(key, len(seen) + 1)
+    return place
+
+
+def _company_key(q: dict) -> str:
+    name = str(q.get("longName") or q.get("shortName") or q["symbol"]).upper()
+    return re.sub(r"[^A-Z0-9]+", " ", name).strip()
+
+
+def get_ranks(canadian: bool) -> dict[str, int]:
+    """Places of the largest companies on US exchanges, or on the Toronto Stock Exchange, by today's market cap."""
+    from yfinance import EquityQuery as Q
+    where = [Q("eq", ["region", "ca"]), Q("eq", ["exchange", "TOR"])] if canadian else [Q("eq", ["region", "us"]), Q("is-in", ["exchange", "NMS", "NYQ"])]
+    # Yahoo includes foreign companies with a US listing, such as TSMC, so say "on US exchanges" and not "in the US".
+    got = yf.screen(Q("and", where), sortField="intradaymarketcap", sortAsc=False, size=250)
+    place = rank_companies(got.get("quotes", []))
+    if len(place) < 50:
+        raise LookupError("ranks")
+    return place
 
 
 RATINGS = {"strongBuy": "Strong buy", "buy": "Buy", "hold": "Hold", "sell": "Sell", "strongSell": "Strong sell"}

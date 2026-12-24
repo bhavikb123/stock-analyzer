@@ -210,14 +210,16 @@ with t_risk:
     stat(r[0], "Value at risk (VaR)", "var", f"-${var * 1000:,.0f} or worse", f"a bad {'year' if horizon == 252 else h_name}, about a 1 in 20 chance")
     stat(r[1], "Maximum drawdown", "drawdown", f"-{pct(dd, 0)}", f"biggest fall in 5 years: $1,000 became ${1000 * (1 - dd):,.0f}")
     stat(r[2], "Beta", "beta", f"{s.beta:.2f}", f"if the market falls 10%, {T} usually falls about {s.beta * 10:.0f}%")
-    label("Stress test: past crashes", "stress", heading=True)
-    names = list(risk.STRESS)
-    fig = go.Figure()
-    for nm, vals, c in (("The market fell", list(risk.STRESS.values()), GREY), (f"{T} might fall", [max(v * s.beta, -1) for v in risk.STRESS.values()], BLUE)):
-        fig.add_trace(go.Bar(y=names, x=[-v for v in vals], name=nm, orientation="h", marker_color=c, text=[pct(v, 0) for v in vals], textposition="outside", cliponaxis=False, hoverinfo="skip"))
-    fig = style(fig, "", 260, ygrid=False)
-    fig.update_layout(barmode="group", margin=dict(t=44), legend_traceorder="normal")
-    fig.update_xaxes(visible=False, range=[0, 1.05 * max(max(-v * max(s.beta, 1) for v in risk.STRESS.values()), .1) * 1.12])
-    fig.update_yaxes(autorange="reversed")
-    show(fig, f"In past crashes {T} might have fallen {pct(min(max(v * s.beta, -1) for v in risk.STRESS.values()), 0)}.")
-    st.caption(f"A rough guess: the market's fall times {T}'s beta. Real crashes hit some companies much harder.")
+    a, b = st.columns([3, 2], gap="large")
+    with a:
+        d = risk.drawdown_series(five)
+        label("How far below its last high", "drawdown")
+        fig = go.Figure(go.Scatter(x=d.index, y=d, fill="tozeroy", line=dict(color=BLUE, width=1.5), fillcolor="rgba(37,125,224,.15)",
+                                   hovertemplate="%{y:.1%}<extra></extra>"))
+        show(style(fig, "", 280, ".0%", legend=False), f"{T} was {pct(-d.iloc[-1], 0)} below its last high at the latest close, and {pct(dd, 0)} below it at worst.")
+        read_this("0% means the price is at a new high. The deepest dip is the maximum drawdown.")
+    with b:
+        label("If a past crash happened again", "stress")
+        st.table(pd.DataFrame({"The market fell": [pct(v, 0) for v in risk.STRESS.values()],
+                               f"{T} might fall": [pct(max(v * s.beta, -1), 0) for v in risk.STRESS.values()]}, index=list(risk.STRESS)))
+        st.caption(f"A rough estimate: the market's fall × {T}'s beta of {s.beta:.2f}. Real crashes hit some companies much harder.")

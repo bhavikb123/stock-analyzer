@@ -30,9 +30,12 @@ label("Fair value: what is a share worth?", "fair_value", heading=True)
 if ok(fair):
     answer(f"Our fair value is about <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}.")
     good = [a for a in vals.values() if ok(a) and a > 0]
-    note = "This is the average of three methods. Nobody knows the true value, so treat it as a rough guide."
+    note = "This is the average of the methods, using your weights below. Nobody knows the true value, so treat it as a rough guide."
     if len(good) > 1 and max(good) / min(good) > 1.6:
         note = f"Be careful: the methods disagree a lot, from {money(min(good), cur)} to {money(max(good), cur)}, so this estimate is shaky."
+    missing = [NAMES[k] for k, v in vals.items() if not ok(v) and kept(f"mix_{k}", loaders.METHODS[k])]
+    if missing:
+        note += f" {' and '.join(missing)} couldn't give an answer, so the rest share the weight."
     st.caption(esc(note))
 else:
     st.info("There isn't enough data to value this company right now.")
@@ -45,41 +48,53 @@ def price_line(fig):
 
 # ================================================================== the answer
 with t_all:
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        label("How much do you trust each method?", "fair_value", heading=True)
+        about = {"Cash flow model": "What the owners put in, plus the extra profit the bank should make." if bank else
+                 "Discounted cash flow: adds up the cash the company should make in the future. Best for steady, profitable companies.",
+                 "Peer multiples": "Prices it like similar companies, using their P/E ratio. Quick, but wrong if the whole group is overpriced.",
+                 "Analyst targets": "The average price target from professionals. Often too hopeful."}
+        for k, start in loaders.METHODS.items():
+            st.slider(NAMES[k], 0, 10, key=keep(f"mix_{k}", start), help=about[k])
+        st.caption("They start equal, because averaging several estimates usually beats picking one. Slide one to 0 to leave it out.")
+    with right:
+        label("What each method says", None, heading=True)
+        st.table(pd.DataFrame({"Value per share": [esc(money(v, cur)) for v in vals.values()],
+                               "Against price": [pct(v / price - 1, 0, True) if ok(v) else "n/a" for v in vals.values()],
+                               "Counts for": [pct(share.get(k, 0), 0) for k in vals]}, index=[NAMES[k] for k in vals]))
+        terms(("Excess return", "book") if bank else ("DCF", "dcf"), ("Peer comparison", "peers"), ("Analyst targets", "target"))
+
     tg = s.analyst.get("targets") or {}
     peer_vals = []
     if ok(vals["Peer multiples"]):
         pt = comps.peer_table(c, loaders.load_peers(s, loaders.peer_list(s))).iloc[1:]["Forward P/E"].dropna()
         peer_vals = list(pt * c["eps_fwd"]) if ok(c["eps_fwd"]) and c["eps_fwd"] > 0 else []
-    span = {"Cash flow model": (cases.get("Bear"), cases.get("Bull")), "Analyst targets": (tg.get("low"), tg.get("high")),
-            "Peer multiples": (min(peer_vals), max(peer_vals)) if len(peer_vals) > 1 else (None, None)}
-    about = {"Cash flow model": "What the owners put in, plus the extra profit it should make." if bank else "Discounted cash flow: adds up the cash it should make in the future.",
-             "Peer multiples": "Prices it like similar companies, using their P/E ratio.",
-             "Analyst targets": "The average price target from professionals."}
-    for col, k in zip(st.columns(3, gap="large"), vals):
-        stat(col, NAMES[k], {"Cash flow model": "book" if bank else "dcf", "Peer multiples": "peers", "Analyst targets": "target"}[k], money(vals[k], cur),
-             f"{against(vals[k]).capitalize()}. {about[k]}" if ok(vals[k]) else "No answer for this company, so it's left out.", big=True)
-    fig, top = go.Figure(), price
-    for k in list(vals)[::-1]:
-        lo, hi = span[k]
-        if ok(lo) and ok(hi) and hi > lo:
-            fig.add_trace(go.Scatter(x=[lo, hi], y=[NAMES[k]] * 2, mode="lines", line=dict(color="#9dc8f7", width=16), showlegend=False,
-                                     hovertemplate="%{x:,.2f}<extra>" + NAMES[k] + "</extra>"))
-            top = max(top, hi)
-        if ok(vals[k]):
-            fig.add_trace(go.Scatter(x=[vals[k]], y=[NAMES[k]], mode="markers+text", marker=dict(size=13, color=BLUE), text=[money(vals[k], cur)], textposition="top center",
-                                     textfont=dict(color=INK, size=13), showlegend=False, hoverinfo="skip"))
-            top = max(top, vals[k])
+    f = loaders.get_forecast(s, 252)
+    year = s.prices.iloc[-252:]
+    rows = [(f"{NAMES['Cash flow model']}, bear to bull", cases.get("Bear"), cases.get("Bull"), vals["Cash flow model"]),
+            ("Lowest to highest peer P/E", min(peer_vals, default=None), max(peer_vals, default=None), vals["Peer multiples"]),
+            ("Lowest to highest analyst", tg.get("low"), tg.get("high"), vals["Analyst targets"]),
+            ("Forecast for 1 year from now", price * np.exp(f["q10"]), price * np.exp(f["q90"]), price * np.exp(f["q50"])),
+            ("Its prices this past year", float(year.min()), float(year.max()), None)]
+    rows = [r for r in rows if ok(r[1]) and ok(r[2]) and r[2] > r[1]]
+    label("Every method against today's price", "fair_value", heading=True)
+    fig = go.Figure()
+    for n, lo, hi, dot in rows:
+        n = f"{n}<br><b>{money(lo, cur)} to {money(hi, cur)}</b>"      # in the label, where no line can cross it
+        fig.add_trace(go.Bar(y=[n], x=[hi - lo], base=[lo], orientation="h", marker_color="#9dc8f7", width=.4, showlegend=False, 
+                             hovertemplate=f"{money(lo, cur)} to {money(hi, cur)}<extra>{n}</extra>"))
+        if ok(dot):
+            fig.add_trace(go.Scatter(x=[dot], y=[n], mode="markers", marker=dict(size=12, color=BLUE), showlegend=False, hovertemplate=f"{money(dot, cur)}<extra>{n}</extra>"))
     price_line(fig)
-    fig = style(fig, "", 270, legend=False, ygrid=False)
-    fig.update_layout(hovermode="closest", margin=dict(t=40))
-    fig.update_xaxes(range=[0, top * 1.08], tickprefix=ui.SYMBOL.get(cur, ""))
-    fig.update_yaxes(range=[-.5, 2.6])
-    show(fig, f"Three estimates of value against today's price of {money(price, cur)}.")
-    read_this("each dot is one method's answer, and the light bar runs from its low case to its high case. If the dashed line is left of the dots, the stock looks cheap.")
-    with st.expander("Change how much each method counts"):
-        st.caption("They start equal. Averaging several estimates usually beats picking one, and no single method is best for every company.")
-        for col, k in zip(st.columns(3, gap="large"), vals):
-            col.slider(NAMES[k], 0, 10, key=keep(f"mix_{k}", loaders.METHODS[k]))
+    if ok(fair):
+        fig.add_vline(x=fair, line=dict(color=ORANGE, width=2), annotation_text=f"Your fair value {money(fair, cur)}", annotation_position="bottom", annotation_font_color="#b8480f")
+    fig = style(fig, "", 130 + 50 * len(rows), legend=False, ygrid=False)
+    fig.update_layout(hovermode="closest", margin=dict(t=34, b=34))
+    fig.update_xaxes(range=[0, max([price, *(r[2] for r in rows)]) * 1.06], showticklabels=False)
+    fig.update_yaxes(autorange="reversed")
+    show(fig, f"Your fair value is {money(fair, cur)} and today's price is {money(price, cur)}.")
+    read_this("each bar runs from a method's low case to its high case, and the dot is its answer. Move the sliders and the orange line moves. Bankers call this a football field.")
 
 # ================================================================== future cash
 with t_cash:
@@ -135,16 +150,19 @@ with t_cash:
             st.slider("WACC", *lim["w"], step=0.1, format="%.1f%%", key=dkey("w"), label_visibility="collapsed")
             st.caption(f"The yearly return investors need for this much risk. **Why {d['w']:.1f}%?** It blends {pct(w['cost_equity'])} for shareholders "
                        f"({w['equity_weight']:.0%} of the money) and {pct(w['cost_debt'])} for lenders ({1 - w['equity_weight']:.0%}), less the tax saved on interest.")
-        with st.expander("More assumptions"):
+        with st.expander("Long-term assumptions"):
             x = st.columns(3, gap="large")
-            x[0].slider("Terminal growth", *lim["tg"], step=0.1, format="%.1f%%", key=dkey("tg"))
-            x[0].caption(f"Growth every year after year 10. **Why {d['tg']:.1f}%?** " + ("It's about how fast the whole economy grows. Nothing outgrows that forever." if d["tg"] >= 3.9 else
-                         "The economy grows about 4%. This starts lower, because growth too close to the discount rate gives silly answers."))
-            x[1].slider("Sales to capital", *lim["s2c"], step=0.1, key=dkey("s2c"))
-            x[1].caption(f"New sales from each \\$1 invested. **Why {d['s2c']:.1f}?** It's today's figure: sales divided by the money the business uses, without goodwill (what it overpaid for past purchases)"
-                         + (", and kept at 4 or less." if d["s2c"] >= 4 else "."))
-            x[2].slider("Return on new capital (ROIC)", *lim["roic"], step=0.1, format="%.1f%%", key=dkey("roic"))
-            x[2].caption(f"Profit on new projects after year 10. **Why {d['roic']:.1f}%?** Three points above the discount rate. A good company keeps a small edge, but rivals wear most of it away.")
+            x[0].slider("Growth after year 10", *lim["tg"], step=0.1, format="%.1f%%", key=dkey("tg"),
+                        help="Also called terminal growth. " + ("It starts at about how fast the whole economy grows, because nothing outgrows that forever." if d["tg"] >= 3.9 else
+                             "The economy grows about 4% a year. This starts lower, because growth too close to the discount rate gives silly answers."))
+            x[0].caption("Starts at about the economy's own growth." if d["tg"] >= 3.9 else "Starts below the economy's growth of 4%.")
+            x[1].slider("Sales gained per \\$1 reinvested", *lim["s2c"], step=0.1, key=dkey("s2c"),
+                        help="Also called sales to capital. Higher means growth needs less money. It starts at the company's sales divided by the money the business uses, "
+                             "without goodwill (what it overpaid for past purchases), and is kept between 1 and 4.")
+            x[1].caption("Starts at what the company gets today" + (", capped at 4." if d["s2c"] >= 4 else "."))
+            x[2].slider("Return on new investment after year 10", *lim["roic"], step=0.1, format="%.1f%%", key=dkey("roic"),
+                        help="Also called ROIC. It starts three points above the discount rate: a good company keeps a small edge, but rivals wear most of it away.")
+            x[2].caption("Starts 3 points above the discount rate." if d["roic"] > 10.05 else "Starts at 10%, a normal return for a business.")
         i = loaders.dcf_inputs(s)
         try:
             v = dcf.value(i)

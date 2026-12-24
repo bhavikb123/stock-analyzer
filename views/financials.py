@@ -4,7 +4,7 @@ import streamlit as st
 
 import loaders
 from stockapp import fundamentals
-from ui import AQUA, BLUE, ORANGE, esc, label, money, ok, pct, read_this, show, style, terms, times
+from ui import AQUA, BLUE, ORANGE, answer, esc, label, money, ok, pct, read_this, show, style, terms, times
 
 stock = loaders.current()
 if stock.statements is None:
@@ -17,18 +17,20 @@ st.caption(f"Fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}.")
 if fin:
     st.info("This is a bank or insurer. Debt and cash flow work differently there, so only the tie-out checks apply.")
 res = fundamentals.statement_checks(s, fin)
-cols = st.columns(2, gap="large")
+known = [r for r in res if r["status"] != "na"]
+answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks on its latest accounts.")
+if len(known) < len(res):
+    st.caption(f"{len(res) - len(known)} more couldn't be checked, because Yahoo Finance doesn't have the numbers.")
 explain = {"Profit turns into cash": "cash_conv", "Can pay its interest": "interest_cov", "Debt is manageable": "net_debt"}
-for col, kind in zip(cols, dict.fromkeys(r["kind"] for r in res)):
-    with col:
-        st.markdown(f"**{kind}**")
-        for r in (r for r in res if r["kind"] == kind):
-            ic = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]",
-                  "na": ":gray[:material/help:]"}[r["status"]]
-            with st.container(gap="xxsmall"):
-                label(f"{ic} **{r['name']}**", explain.get(r["name"]))
+icon = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
+for kind in dict.fromkeys(r["kind"] for r in res):
+    st.markdown(f"**{kind}**")
+    group = [r for r in res if r["kind"] == kind]
+    for k in range(0, len(group), 2):                # row by row, so both columns always line up
+        for r, col in zip(group[k:k + 2], st.columns(2, gap="large")):
+            with col.container(gap="xxsmall"):
+                label(f"{icon[r['status']]} **{r['name']}**", explain.get(r["name"]))
                 st.caption(esc(r["text"]))
-st.caption("A warning isn't a verdict. It's a place to start reading the annual report.")
 r = fundamentals.ratios(s)
 yrs = [f"{d:%Y}" for d in s.columns]
 if not fin:
@@ -59,4 +61,4 @@ if not fin:
              else times if n in ("Cash conversion", "Interest coverage", "Net debt / EBITDA") else pct)
         show_r.loc[n] = [f(float(v)) if ok(float(v)) else "n/a" for v in r.loc[n]]
     show_r.columns = yrs
-    st.dataframe(show_r.astype(str), width="stretch", height=460)
+    st.dataframe(show_r.astype(str), width="stretch", height="content")

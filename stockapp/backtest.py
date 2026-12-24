@@ -152,50 +152,6 @@ def up_score(df: pd.DataFrame) -> dict:
             "gain_ci": cluster_ci(rival - tool, d["asof"]), "n": len(d)}
 
 
-def up_curve(df: pd.DataFrame, bins: int = 5) -> pd.DataFrame:
-    """When it said 60%, how often did the price rise? Forecasts are sorted by the chance given and
-    split into equal groups."""
-    up = (df["actual"] > 0).astype(float)
-    g = pd.qcut(df["prob_up"].rank(method="first"), bins, labels=False)
-    rows = []
-    for k in range(bins):
-        m = g == k
-        lo, hi = cluster_ci(up[m], df.loc[m, "asof"])
-        rows.append({"said": df.loc[m, "prob_up"].mean(), "rose": up[m].mean(), "lo": lo, "hi": hi, "tests": int(m.sum())})
-    return pd.DataFrame(rows)
-
-
-def pit_bars(df: pd.DataFrame, bins: int = 10) -> pd.DataFrame:
-    """Where in the forecast did each price land? 0 is the very bottom, 1 the very top. If the
-    forecasts are right, every tenth catches a tenth of the results."""
-    n, _ = np.histogram(df["pit"], bins=bins, range=(0, 1))
-    return pd.DataFrame({"slot": np.arange(1, bins + 1), "share": n / len(df)})
-
-
-def pit_reading(df: pd.DataFrame) -> str:
-    """What the shape says, only when it can be told apart from luck."""
-    p, d = df["pit"], df["asof"]
-    lo, hi = cluster_ci(p, d)
-    out = []
-    if lo > 0.5:
-        out.append("Results landed high in the range more often than they should, so the forecasts were too cautious about direction.")
-    elif hi < 0.5:
-        out.append("Results landed low in the range more often than they should, so the forecasts were too hopeful about direction.")
-    lo, hi = cluster_ci((p < 0.1) | (p > 0.9), d)
-    if lo > 0.2:
-        out.append("Too many results landed at the edges, so the range was too narrow.")
-    elif hi < 0.2:
-        out.append("Too few results landed at the edges, so the range was too wide.")
-    return " ".join(out) or "No lean that can be told apart from luck."
-
-
-def coverage_curve(df: pd.DataFrame) -> pd.DataFrame:
-    """The same check at every range size: a 50% range should catch 50%, and so on."""
-    levels = np.array([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95])
-    d = np.abs(df["pit"].to_numpy() - 0.5) * 2
-    return pd.DataFrame({"promised": levels, "actual": [(d <= x).mean() for x in levels]})
-
-
 # ------------------------------------------------------------------ against the index
 
 def versus_index(prices: pd.Series, market: pd.Series, rates=None,
@@ -207,7 +163,8 @@ def versus_index(prices: pd.Series, market: pd.Series, rates=None,
         if len(df) <= days:
             continue
         w = df.iloc[-(days + 1):]
-        rate = rate_asof(rates, w.index[0])
+        seen = rates.loc[w.index[0]:w.index[-1]] if rates is not None else []
+        rate = float(seen.mean()) if len(seen) else rate_asof(rates, w.index[0])
         a, b = risk.performance(w.iloc[:, 0], rate), risk.performance(w.iloc[:, 1], rate)
         rows.append({"Period": label, "Stock": a["total_return"], "Index": b["total_return"],
                      "Difference": a["total_return"] - b["total_return"],

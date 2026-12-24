@@ -64,6 +64,27 @@ CROSS_LISTED = {
 }
 CROSS_LISTED.update({us: ca for ca, us in list(CROSS_LISTED.items())})
 
+# Wikipedia article for each company. Every title was opened and checked by hand: a guess can land on the wrong page.
+WIKI = {
+    "AAPL": "Apple Inc.", "MSFT": "Microsoft", "NVDA": "Nvidia", "GOOGL": "Alphabet Inc.", "GOOG": "Alphabet Inc.",
+    "AMZN": "Amazon (company)", "META": "Meta Platforms", "BRK-B": "Berkshire Hathaway", "AVGO": "Broadcom",
+    "TSLA": "Tesla, Inc.", "LLY": "Eli Lilly and Company", "JPM": "JPMorgan Chase", "V": "Visa Inc.", "WMT": "Walmart",
+    "XOM": "ExxonMobil", "UNH": "UnitedHealth Group", "MA": "Mastercard", "ORCL": "Oracle Corporation", "COST": "Costco",
+    "HD": "Home Depot", "PG": "Procter & Gamble", "JNJ": "Johnson & Johnson", "NFLX": "Netflix, Inc.", "ABBV": "AbbVie",
+    "BAC": "Bank of America", "KO": "The Coca-Cola Company", "CRM": "Salesforce", "CVX": "Chevron Corporation",
+    "MRK": "Merck & Co.", "AMD": "AMD", "PEP": "PepsiCo", "TMO": "Thermo Fisher Scientific", "ADBE": "Adobe Inc.",
+    "CSCO": "Cisco", "LIN": "Linde plc", "ACN": "Accenture", "MCD": "McDonald's", "WFC": "Wells Fargo",
+    "ABT": "Abbott Laboratories", "IBM": "IBM", "PM": "Philip Morris International", "GE": "GE Aerospace", "QCOM": "Qualcomm",
+    "TXN": "Texas Instruments", "INTU": "Intuit", "CAT": "Caterpillar Inc.", "DIS": "The Walt Disney Company", "VZ": "Verizon",
+    "AMGN": "Amgen", "NOW": "ServiceNow", "GS": "Goldman Sachs", "RY.TO": "Royal Bank of Canada",
+    "TD.TO": "Toronto-Dominion Bank", "BNS.TO": "Scotiabank", "BMO.TO": "Bank of Montreal",
+    "CM.TO": "Canadian Imperial Bank of Commerce", "SHOP.TO": "Shopify", "CNR.TO": "Canadian National Railway",
+    "CP.TO": "Canadian Pacific Kansas City", "ENB.TO": "Enbridge", "TRP.TO": "TC Energy", "PPL.TO": "Pembina Pipeline",
+    "SU.TO": "Suncor Energy", "CNQ.TO": "Canadian Natural Resources", "BCE.TO": "BCE Inc.", "ABX.TO": "Barrick Mining",
+    "MFC.TO": "Manulife",
+}
+WIKI.update({us: WIKI[ca] for us, ca in CROSS_LISTED.items() if ca in WIKI and us not in WIKI})
+
 
 def is_canadian(ticker: str) -> bool:
     return ticker.upper().endswith((".TO", ".V", ".NE"))

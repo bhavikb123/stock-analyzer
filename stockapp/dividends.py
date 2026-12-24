@@ -1,0 +1,162 @@
+"""Dividends: the regular yearly rate, growth, streaks and whether the company can afford them.
+
+Yahoo's dividend history has three traps, and each one gives a wrong growth rate or a false "cut":
+  - one-off SPECIAL dividends (Costco's $30 in 2026), so they're split out first
+  - ex-dates that slip into the next calendar year, or a payment missing from the data, so a year's
+    regular dividend is its AVERAGE payment x payments a year, never a plain sum
+  - payments set in another currency, which change a little every time (see `varies`)
+Amounts are per share, adjusted for splits.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+FREQ = {12: "monthly", 4: "every three months", 2: "twice a year", 1: "once a year"}
+STOPPED_AFTER = 1.6          # no payment for this many usual gaps means the dividend has stopped
+
+
+def _times_a_year(gap_days: float) -> int:
+    return min(FREQ, key=lambda n: abs(math.log(gap_days / (365.25 / n))))
+
+
+def split_special(d: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """(regular, special) payments. Special = far bigger than the payments on both sides, or off the usual schedule."""
+    d = d[d > 0].sort_index()
+    if len(d) < 5:
+        return d, d.iloc[:0]
+    days = np.array([x.toordinal() for x in d.index])
+    v, gaps, special = d.to_numpy(), np.diff(days), np.zeros(len(d), bool)
+    for k in range(1, len(d)):
+        near = gaps[max(0, k - 9):k + 8]
+        usual = float(np.median(near))
+        before, after = v[max(0, k - 4):k][~special[max(0, k - 4):k]], v[k + 1:k + 5]
+        big = len(before) and v[k] > 1.8 * np.median(before)
+        squeezed = gaps[k - 1] < .55 * usual and (k == len(d) - 1 or gaps[k - 1] + gaps[k] < 1.45 * usual)
+        special[k] = (big and len(after) > 0 and v[k] > 1.8 * np.median(after)) or (squeezed and (big or v[k] < .55 * np.median(before)))
+    return d[~special], d[special]
+
+
+def yearly(regular: pd.Series) -> pd.Series:
+    """Regular dividend per share for each calendar year: average payment x payments a year."""
+    out = {}
+    gap = regular.index.to_series().diff().dt.days
+    gap = gap.where(gap < 500, -regular.index.to_series().diff(-1).dt.days)     # first payment, or first after a pause: look ahead
+    for y, x in regular.groupby(regular.index.year):
+        # The lower middle gap before this year's payments, so one missing payment doesn't look like a new schedule.
+        g = sorted(gap[x.index].dropna())
+        out[int(y)] = float(x.mean()) * _times_a_year(g[(len(g) - 1) // 2] if g else 365.25)
+    return pd.Series(out, dtype=float)
+
+
+def find_cuts(regular: pd.Series, y: pd.Series, slack: float) -> list[int]:
+    """Years when the regular dividend fell by more than `slack`, or stopped."""
+    paid, count, out = regular.groupby(regular.index.year).sum(), regular.groupby(regular.index.year).size(), []
+    for a, b in zip(y.index[:-1], y.index[1:]):
+        if b - a > 1:                                       # whole years with nothing paid
+            out.append(int(a) + 1)
+        # The total has to fall too. A move from 2 payments a year to 4 makes each one smaller without being a cut,
+        # and the year it happens (Accenture, 2019) can look low until the next one.
+        elif y[b] < y[a] * (1 - slack) and paid[b] < paid[a] * (1 - slack) and not (y.get(b + 1, 0) >= y[a] and count[b + 1] > count[b]):
+            out.append(int(b))
+    return out
+
+
+def analyse(history: pd.Series, price: float, asof: pd.Timestamp, next_ex: pd.Timestamp | None = None) -> dict | None:
+    """Everything the Dividends page shows about the payments. None if the company doesn't pay one now."""
+    d = history[(history > 0) & (history.index <= asof)].sort_index()
+    if d.empty:
+        return None
+    reg, spec = split_special(d)
+    gaps = np.diff([x.toordinal() for x in reg.index[-9:]])
+    n = _times_a_year(float(np.median(gaps))) if len(gaps) else 4
+    last, gap = reg.index[-1], 365.25 / n
+    if (asof - last).days > STOPPED_AFTER * gap + 30:
+        return None
+    # Twice-a-year payers often split it unevenly, so add up the last two. Others: latest payment x payments a year.
+    recent = reg.iloc[-n:] if n == 2 and len(reg) >= 2 else None
+    rate = float(recent.sum()) if recent is not None else float(reg.iloc[-1]) * n
+    moves = reg.iloc[-13:].diff().dropna()
+    varies = bool(n >= 2 and len(moves) >= 6 and (moves < -1e-9).sum() >= 3 and (moves.abs() < 1e-9).mean() < .5)
+    y = yearly(reg)
+    paid = reg.groupby(reg.index.year).sum()
+    step = (y / y.shift(1)).where(lambda x: x >= 1, paid / paid.shift(1)) - 1      # see find_cuts on schedule changes
+    cuts = find_cuts(reg, y, .10 if varies else .02)
+    streak = 0
+    for k in y.index[::-1]:
+        this = step[k] if k - 1 in y.index else float("nan")
+        if k == asof.year and not (this > .001):
+            if (reg.index.year == k).sum() < n and not this < -.005:
+                continue                                    # the yearly raise may still come
+            break
+        if not this > .001:
+            break
+        streak += 1
+    done = y[y.index < asof.year] if (reg.index.year == asof.year).sum() < n else y
+    # Growth needs years in a row. A pause in payments (Disney, 2020 to 2022) starts the count again.
+    span = 0
+    while span < min(5, len(done) - 1) and done.index[-1 - span] - done.index[-2 - span] == 1:
+        span += 1
+    growth = float((done.iloc[-1] / done.iloc[-1 - span]) ** (1 / span) - 1) if span else float("nan")
+    future = next_ex is not None and pd.notna(next_ex) and next_ex > asof
+    return {"rate": rate, "yield": rate / price if price else float("nan"), "times": n, "latest": float(reg.iloc[-1]), "last_ex": last,
+            "next_ex": next_ex if future else last + pd.Timedelta(days=round(gap)), "next_known": bool(future),
+            "yearly": y, "special": spec.groupby(spec.index.year).sum() if len(spec) else pd.Series(dtype=float),
+            "last_special": (spec.index[-1], float(spec.iloc[-1])) if len(spec) and (asof - spec.index[-1]).days < 366 else None,
+            "growth": growth, "span": span, "grew_from": int(done.index[-1 - span]) if span else None, "grew_to": int(done.index[-1]) if len(done) else None,
+            "streak": streak, "streak_from_start": streak >= len(y) - 1, "since": int(y.index[0]), "cuts": cuts, "varies": varies}
+
+
+def afford(s: pd.DataFrame | None) -> dict | None:
+    """The latest year's dividends against profit and free cash flow, all in the reporting currency."""
+    if s is None or "div_paid" not in s.index:
+        return None
+    y = s.iloc[:, -1]
+    paid = y["div_paid"] if math.isfinite(y["div_paid"]) else y["div_all"]
+    if not math.isfinite(paid) or paid == 0:
+        return None
+    paid, profit, fcf = abs(float(paid)), float(y["net_income"]), float(y["cfo"] + y["capex"])
+    return {"paid": paid, "with_preferred": not math.isfinite(y["div_paid"]), "profit": profit, "fcf": fcf, "year": s.columns[-1],
+            "of_profit": paid / profit if profit > 0 else float("nan"), "of_cash": paid / fcf if fcf > 0 else float("nan"),
+            "net_debt": float((y["debt"] - y["cash_inv"]) / y["ebitda"]) if y["ebitda"] > 0 else float("nan")}
+
+
+def buybacks(s: pd.DataFrame | None) -> float:
+    """What the company spent on its own shares in its latest year, in the reporting currency."""
+    x = float(s.loc["buybacks"].iloc[-1]) if s is not None and "buybacks" in s.index else float("nan")
+    return abs(x)
+
+
+def safety(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> list[dict]:
+    """Plain checks: {name, status: ok / watch / na, text, term}."""
+    out = []
+
+    def add(name, value, ok, text, term):
+        good = isinstance(value, (int, float)) and math.isfinite(value)
+        out.append({"name": name, "status": "na" if not good else "ok" if ok else "watch", "text": text if good else "Not enough data.", "term": term})
+    if m is None:
+        add("Profit covers it", float("nan"), False, "", "payout")
+    elif m["profit"] <= 0:
+        add("Profit covers it", 0.0, False, "The company lost money last year, so the dividend wasn't paid from profit.", "payout")
+    else:
+        p = m["of_profit"]
+        add("Profit covers it", p, p <= .75, f"The payout ratio is {p:.0%}: {p * 100:.0f} cents of each $1 of profit goes to dividends. "
+            + ("That leaves room if profit falls." if p <= .75 else "That leaves little room if profit falls." if p <= 1 else "That's more than it earned."), "payout")
+    if not bank:
+        if m is not None and m["fcf"] <= 0:
+            add("Cash covers it", 0.0, False, "Free cash flow was below zero last year, so the money came from savings or borrowing.", "fcf")
+        else:
+            p = m["of_cash"] if m else float("nan")
+            add("Cash covers it", p, p <= .8, f"Dividends used {p:.0%} of free cash flow" + (", so real cash covers them." if p <= .8 else
+                ", which is tight." if p <= 1 else ", so the rest came from savings or borrowing."), "fcf")
+        nd = m["net_debt"] if m else float("nan")
+        add("Debt is manageable", nd, nd < 3, "It has more cash than debt." if nd < 0 else f"Net debt is {nd:.1f} years of EBITDA. " +
+            ("Under 3 is usually comfortable." if nd < 3 else "Lenders get paid before shareholders, so high debt puts a dividend at risk."), "net_debt")
+    recent = [c for c in a["cuts"] if c > asof.year - 10]
+    years = asof.year - max(a["since"], asof.year - 10)
+    add("No recent cuts", float(years) if years >= 3 else float("nan"), not recent,
+        (f"The yearly dividend fell in {', '.join(map(str, recent))}." if recent else f"The yearly dividend hasn't fallen in the last {years} years.")
+        + (" It moves with exchange rates or profits, so small drops aren't counted." if a["varies"] else ""), "div_growth")
+    return out

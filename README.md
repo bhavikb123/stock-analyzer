@@ -9,8 +9,6 @@ Free data only: Yahoo Finance (through `yfinance`) and the Bank of Canada. No AP
 
 ![Scorecard page with sample data](docs/scorecard.png)
 
-![A one-page thesis exported from the tool, with an invented company](docs/thesis.png)
-
 ## Run it
 
 ```bash
@@ -34,11 +32,11 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 | Scorecard | How well does this company fit **your** priorities? Set seven weights, pick a style, rank all 50 companies |
 | Financials | Do the three statements agree, and does profit turn into cash? |
 | Valuation | What is a share worth? Three methods blended with **your** weights, a reason for every starting number, and what today's price assumes |
+| Dividends | What does it pay, has the payment grown, and can the company afford it? |
 | Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
-| Track record | Did past ranges hold? Was the chance of ending higher honest? Did the stock beat the index? Does learning from mistakes help? |
-| Thesis | What is **your** case? You write the argument, the tool adds the numbers, and it exports as a one-page report |
-| Method | Every input and its source, the formulas, limits and data checks |
-| Learn | A seven-step course, practice on real past prices with the name and date hidden, three calculators and the full glossary |
+| Track record | Did past ranges hold? Did the stock beat the index, and how much of that was the stock itself? Could a rule have picked winners? |
+| Method | Every formula drawn with the company's own numbers, plus the inputs, limits and data checks |
+| Learn | The glossary: every finance term in the app, in plain words |
 
 Share a stock with a link: add `?ticker=AAPL` to the address.
 
@@ -69,7 +67,6 @@ held it 75% of the time.** [How it was tested, the limits, and the code](researc
   only used if the gain is bigger than luck would explain. The app reports it when it isn't.
 - **The odds are tested too.** The chance of ending higher is scored against a simple guess: how often prices had risen up to
   that date. When it's no better than the guess, the app says so.
-- **You can play against it.** Practise mode scores your ranges and the model's with the same rule, both blind to the future.
 - **Honest error bars.** Stocks move together, so confidence intervals resample whole dates, not single forecasts.
 
 ## Known limits
@@ -96,8 +93,7 @@ research/                 how the formulas were chosen and tested
 stockapp/backtest.py      accuracy score, index comparison, portfolio test
 stockapp/learn.py         learning from mistakes, weak spots
 stockapp/baserates.py     how often companies of each size grew that fast
-stockapp/practice.py      practise on the past: picks a date, hides the future, scores both sides
-stockapp/report.py        the one-page thesis and its save file
+stockapp/dividends.py     dividend history, growth and safety checks
 stockapp/dcf.py           DCF, scenarios, reverse DCF, bank model
 stockapp/fundamentals.py  three-statement checks and ratios
 stockapp/peers.py         comparable companies
@@ -105,5 +101,4 @@ stockapp/risk.py          VaR, drawdown, Sharpe, alpha and beta
 stockapp/market.py        equity risk premium table
 stockapp/data.py          Yahoo and Bank of Canada, currency handling, data checks
 stockapp/glossary.py      the text behind every info circle
-stockapp/lessons.py       course and limits
 ```
