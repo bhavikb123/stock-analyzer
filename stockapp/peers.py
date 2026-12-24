@@ -47,16 +47,16 @@ def reading(df: pd.DataFrame) -> list[str]:
     lab = "Forward P/E" if np.isfinite(me["Forward P/E"]) else "P/E"
     if np.isfinite(me[lab]) and np.isfinite(med[lab]):
         d = me[lab] / med[lab] - 1
-        out.append(f"Investors pay **\\${me[lab]:.0f}** for each \\$1 of {'next year' if 'F' in lab else 'last year'}'s profit, "
+        out.append(f"Investors pay **\\${me[lab]:.0f}** for each \\$1 of {'next year' if 'F' in lab else 'last year'}'s profit ({'forward P/E' if 'F' in lab else 'P/E'}), "
                    + (f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than for the others (\\${med[lab]:.0f})."
                       if abs(d) > 0.05 else f"about the same as for the others (\\${med[lab]:.0f})."))
     gap = {c: (me[c] - med[c]) * 100 for c in ("Revenue growth", "Operating margin")
            if np.isfinite(me[c]) and np.isfinite(med[c])}
-    words = {"Revenue growth": ("Its sales are growing", "faster", "slower"), "Operating margin": ("It keeps", "more", "less")}
+    words = {"Revenue growth": ("Its revenue is growing", "faster", "slower"), "Operating margin": ("It keeps", "more", "less")}
     for c, g in gap.items():
         a, up, down = words[c]
         out.append(f"{a} **{abs(g):.0f} points {up if g > 0 else down}** than the others."
-                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} cents {up if g > 0 else down}** of each \\$1 of sales than the others.")
+                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} cents {up if g > 0 else down}** of each \\$1 of sales than the others (operating margin).")
     if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
         better, dear = sum(g > 0 for g in gap.values()), me[lab] > med[lab]
         out.append({(True, 2): "A higher price for faster growth and better margins. The question is whether the gap is justified.",

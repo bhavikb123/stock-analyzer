@@ -98,8 +98,8 @@ def scenarios(i: DCFInputs) -> dict[str, dict]:
 
 def what_matters(i: DCFInputs) -> list[tuple[str, float, float]]:
     """(plain name, value if it's worse, value if it's better), changing one thing at a time."""
-    tests = (("Sales growth<br>2 points off", {"growth": i.growth - .02}, {"growth": i.growth + .02}),
-             ("Profit margin<br>2 points off", {"margin_target": i.margin_target - .02}, {"margin_target": i.margin_target + .02}),
+    tests = (("Revenue growth<br>2 points off", {"growth": i.growth - .02}, {"growth": i.growth + .02}),
+             ("Operating margin<br>2 points off", {"margin_target": i.margin_target - .02}, {"margin_target": i.margin_target + .02}),
              ("Discount rate<br>1 point off", {"wacc": i.wacc + .01}, {"wacc": i.wacc - .01}))
     out = []
     for name, worse, better in tests:

@@ -181,11 +181,11 @@ def test_user_settings_survive_changing_pages(yahoo):
     at.switch_page("views/scorecard.py").run()
     next(x for x in at.slider if x.label == "Growth").set_value(9).run()
     at.switch_page("views/forecast.py").run()
-    next(x for x in at.slider if x.label == "The past repeats").set_value(4).run()
+    next(x for x in at.slider if x.label == "Past return").set_value(4).run()
     at.switch_page("views/scorecard.py").run()
     assert next(x for x in at.slider if x.label == "Growth").value == 9
     at.switch_page("views/forecast.py").run()
-    assert next(x for x in at.slider if x.label == "The past repeats").value == 4
+    assert next(x for x in at.slider if x.label == "Past return").value == 4
 
 
 def test_an_update_replaces_modules_already_in_memory(yahoo, monkeypatch):

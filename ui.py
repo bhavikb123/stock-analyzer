@@ -33,8 +33,9 @@ CSS = """<style>
 .eq {display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: .3rem 0 .5rem;}
 .eq > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
 .eq > div.out {background: #e8f0fa; border-color: #bcd3f2;}
-.eq span {display: block; font-size: .8rem; color: #5b6774; line-height: 1.35;}
+.eq span {display: block; font-size: .85rem; color: #16202c; line-height: 1.35;}
 .eq b {font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;}
+.eq em {display: block; font-style: normal; font-size: .78rem; color: #5b6774; line-height: 1.35; max-width: 170px;}
 .eq i {font-style: normal; font-size: 1.2rem; color: #5b6774; align-self: center;}
 .hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
 .hundred i {aspect-ratio: 1; border-radius: 2px; background: #257de0;}
@@ -118,9 +119,9 @@ def answer(html: str):
 
 
 def equation(*parts):
-    """A formula drawn as boxes. Each part is an operator ("+") or (name, number). The last box is the result."""
+    """A formula drawn as boxes. Each part is an operator ("+") or (name, number, plain meaning). The last box is the result."""
     boxes = [f"<i>{p}</i>" if isinstance(p, str) else
-             f"<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b></div>" for k, p in enumerate(parts)]
+             f"<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b>{f'<em>{p[2]}</em>' if len(p) > 2 else ''}</div>" for k, p in enumerate(parts)]
     st.html(f"<div class='eq'>{''.join(boxes)}</div>")
 
 

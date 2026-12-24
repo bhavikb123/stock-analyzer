@@ -183,6 +183,13 @@ TERMS = {
         'watch': 'It can reverse suddenly, and it says nothing about what the company is worth.',
     },
     # DCF
+    'dcf': {
+        'term': 'Discounted cash flow (DCF)',
+        'group': 'DCF',
+        'what': 'A way to value a company by adding up the cash it should make in the future, then discounting it, because cash you get later is worth less than cash today.',
+        'why': "It values the business itself, not the mood of the market. It's the standard method in finance.",
+        'watch': 'Small changes in the assumptions move the answer a lot, so look at the range of cases, not one number.',
+    },
     'fcf': {
         'term': 'Free cash flow',
         'group': 'DCF',
@@ -233,7 +240,7 @@ TERMS = {
         'watch': 'It describes the crowd, not this company. Some do beat the odds, so ask what makes this one different.',
     },
     'sensitivity': {
-        'term': 'Sensitivity table',
+        'term': 'Sensitivity analysis',
         'group': 'DCF',
         'what': 'The same valuation repeated with slightly different assumptions.',
         'why': 'It shows which assumptions the answer really hangs on.',
@@ -282,6 +289,13 @@ TERMS = {
         'what': "How much a stock's price bounces around, like the bumpiness of its chart.",
         'why': 'The bumpier it is, the more likely you are to face a big drop when you need to sell.',
         'watch': "It counts upward swings too, and a calm past doesn't guarantee a calm future.",
+    },
+    'capm': {
+        'term': 'CAPM (capital asset pricing model)',
+        'group': 'Risk and Monte Carlo',
+        'what': 'A formula for the return a stock should pay for its risk: risk-free rate + beta × equity risk premium.',
+        'why': 'It sets the direction of the forecast and the cost of equity in the valuation. In our tests on past years it was the most accurate of eight ideas.',
+        'watch': "It's an average over many stocks and years. Any one stock can land far away from it.",
     },
     'exp_return': {
         'term': 'Expected return',
