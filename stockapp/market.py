@@ -32,3 +32,8 @@ def rate_asof(rates: pd.Series | None, date) -> float:
         return FALLBACK_RATE
     past = rates.loc[:pd.Timestamp(date)]
     return float(past.iloc[-1]) if len(past) else FALLBACK_RATE
+
+# How often professionals lose to the index: all large-cap US funds against the S&P 500, after fees.
+# S&P publishes a new scorecard every March and September.
+FUNDS = {"behind": 0.9049, "years": 15, "behind_1y": 0.7869, "to": "June 2026",
+         "url": "https://www.spglobal.com/spdji/en/documents/spiva/spiva-us-mid-year-2026.pdf"}

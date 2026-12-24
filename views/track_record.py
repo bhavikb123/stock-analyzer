@@ -7,7 +7,8 @@ import streamlit as st
 import loaders
 from stockapp import backtest as bt
 from stockapp import risk
-from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, keep, label, money, pct, read_this, show, style
+from stockapp.market import FUNDS
+from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, hundred, keep, label, money, pct, read_this, show, style
 
 s = loaders.current()
 T, index = s.ticker, s.bench if s.sample else f"the {s.bench}"
@@ -16,9 +17,10 @@ old, new, rule = pick["old"], pick["new"], pick["rule"]
 beat = new["rule"]["a_year"] > new["index"]["a_year"]
 
 label("Can you trust the forecasts?", "backtest", heading=True)
-answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>. The goal is 80. "
-       + ("Our best stock-picking rule also beat the S&P 500." if beat else "But no stock-picking rule we tested beat the S&P 500."))
-st.caption("Both results are for real US companies, on years the formulas had never seen when we chose them. That's called an out-of-sample test.")
+answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>, and the goal is 80. "
+       + ("Our stock-picking rule has beaten the S&P 500 so far." if beat else "Our stock-picking rule came close to the S&P 500, but didn't beat it."))
+st.caption(f"So trust the range, but don't expect a formula to pick winners. Most professionals can't either: {FUNDS['behind']:.0%} of large US stock funds did worse than the S&P 500 "
+           f"over {FUNDS['years']} years. Both of our results are for years that weren't used to choose the formulas, which is called an out-of-sample test.")
 t_acc, t_idx, t_pick = st.tabs(["Forecast accuracy", "Against the index", "Can it pick winners?"])
 
 # ================================================================== forecast accuracy
@@ -146,8 +148,8 @@ with t_pick:
     R, I, A = (new[k]["a_year"] for k in ("rule", "index", "all"))
     g = pick["growth"]
     first, last = pd.Timestamp(g["dates"][0]) + pd.Timedelta(days=1), pd.Timestamp(g["dates"][-1])
-    st.markdown(esc(f"**{'Yes, so far.' if beat else 'No.'}** From {first:%b %Y} to {last:%b %Y}, our best rule turned $10,000 into **${g['rule'][-1]:,.0f}**. "
-                    f"Simply holding the S&P 500 gave **${g['index'][-1]:,.0f}**. That's {R:.1%} a year against {I:.1%}."))
+    st.markdown(esc(f"**{'Yes, so far.' if beat else 'Not quite.'}** From {first:%b %Y} to {last:%b %Y}, our best rule made {R:.1%} a year and the S&P 500 made {I:.1%}. "
+                    f"That turned $10,000 into **${g['rule'][-1]:,.0f}** with the rule and **${g['index'][-1]:,.0f}** in the index."))
     fig = go.Figure()
     for k, n, c in (("index", "S&P 500", ORANGE), ("rule", "Our rule", BLUE), ("all", "Every company equally", AQUA)):
         fig.add_trace(go.Scatter(x=g["dates"], y=g[k], name=n, line=dict(color=c, width=2), hovertemplate="$%{y:,.0f}"))
@@ -170,7 +172,17 @@ with t_pick:
     st.markdown(f"**What this means:** the rule looked great on the years we chose it from, then {'kept its lead' if beat else 'lost its lead'} on new ones. "
                 f"It beat the index in {new['years_won']} of {new['years']} years, and "
                 + ("none" if not new["versions_ahead"] else f"{new['versions_ahead']}") + f" of the {rule['versions_tried']} versions finished ahead of it. "
-                "That's why this app forecasts a range and doesn't tell you what to buy.")
+                + ("The gap is small enough to be luck, so think of the rule as **about the same as the market, not better**." if lo < 0 < hi else ""))
+
+    label("Do professional fund managers beat it?", "benchmark", heading=True)
+    a_, b_ = st.columns(2, gap="large", vertical_alignment="center")
+    with a_:
+        hundred(1 - FUNDS["behind"], f"{(1 - FUNDS['behind']) * 100:.0f} of 100 large US stock funds beat the S&P 500")
+    with b_:
+        st.markdown(f"**Most don't.** Over the {FUNDS['years']} years to {FUNDS['to']}, only about {(1 - FUNDS['behind']) * 100:.0f} in 100 large US stock funds beat the S&P 500, after their fees.")
+        st.caption(f"Blue squares beat it and orange ones didn't. Over 1 year, {FUNDS['behind_1y']:.0%} fell behind. Source: [S&P Dow Jones Indices, SPIVA scorecard]({FUNDS['url']}).")
+    st.markdown("**Why is it so hard?** Prices already include what everyone knows, and every trade and fee takes a little away. "
+                "How much a stock usually swings is easier to estimate than which way it will go. That's why this app gives you a range and doesn't tell you what to buy.")
     label("How sure can we be?", "ci", heading=True)
     st.caption(f"Allowing for luck, the rule's true gap to the index could be anywhere from {lo * 100:+.1f} to {hi * 100:+.1f} points a year. Free price data is also missing many companies that failed or were bought, "
                "mostly before 2012. That flatters the rule, and it's a big part of why it looked so good in the early years. Taxes aren't included.")

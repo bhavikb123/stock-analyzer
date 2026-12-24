@@ -78,7 +78,7 @@ held it 75% of the time.** [How it was tested, the limits, and the code](researc
 - **Growth history is dated.** It covers 1950 to 2015 (The Base Rate Book, Credit Suisse, 2016), and buying other companies
   counts as growth.
 - **Yahoo's data is unofficial** and sometimes missing or wrong. The Method page runs basic checks.
-- **Update `stockapp/market.py` each January** with the new equity risk premium.
+- **Update `stockapp/market.py`** each January with the new equity risk premium, and each March and September with the fund manager figures.
 
 ## Code map
 

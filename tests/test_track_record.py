@@ -81,4 +81,4 @@ def test_the_page_opens_with_sample_companies():
     at.switch_page("views/track_record.py").run()
     assert not at.exception and [t.label for t in at.tabs] == ["Forecast accuracy", "Against the index", "Can it pick winners?"]
     said = " ".join(m.value for m in at.markdown)
-    assert "forecasts were right" in said and "alpha" in said and "our best rule turned" in said
+    assert "forecasts were right" in said and "alpha" in said and "our best rule made" in said and "large US stock funds beat the S&P 500" in said
