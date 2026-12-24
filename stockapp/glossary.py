@@ -225,6 +225,13 @@ TERMS = {
         'why': "It turns 'what is it worth?' into an easier question: 'is this growth realistic?'",
         'watch': 'It still depends on the margin and discount rate you choose.',
     },
+    'base_rate': {
+        'term': 'Base rate',
+        'group': 'DCF',
+        'what': 'How often something has happened to similar companies in the past.',
+        'why': "It's a check on hope. If 3 in 100 large companies ever grew that fast, you need a good reason to expect it here.",
+        'watch': 'It describes the crowd, not this company. Some do beat the odds, so ask what makes this one different.',
+    },
     'sensitivity': {
         'term': 'Sensitivity table',
         'group': 'DCF',
@@ -240,6 +247,20 @@ TERMS = {
         'watch': 'Book value depends on loans being worth what the bank says they are.',
     },
     # Analyst views
+    'thesis': {
+        'term': 'Investment thesis',
+        'group': 'Analyst views',
+        'what': 'A short argument for why a stock is worth more or less than its price, and what would prove it wrong.',
+        'why': "Numbers don't make a case by themselves. Writing the reason down lets you check it later instead of changing your story.",
+        'watch': 'If you only list reasons you are right, it is a sales pitch.',
+    },
+    'catalyst': {
+        'term': 'Catalyst',
+        'group': 'Analyst views',
+        'what': 'An event that could make other investors change their minds, like an earnings report or a product launch.',
+        'why': 'A cheap stock can stay cheap for years. A catalyst is the reason the gap might close.',
+        'watch': 'A date on the calendar isn\'t enough. Say what you expect to be different from what others expect.',
+    },
     'ratings': {
         'term': 'Buy, hold and sell ratings',
         'group': 'Analyst views',
@@ -360,6 +381,20 @@ TERMS = {
         'what': 'Testing a strategy on past data to see how it would have done.',
         'why': 'It checks an idea against evidence before real money is at risk.',
         'watch': 'Good past results may not repeat, and trading costs are often left out.',
+    },
+    'up_check': {
+        'term': 'Checking the odds',
+        'group': 'Backtesting',
+        'what': 'Taking every forecast that said about 60% and counting how often the price really rose.',
+        'why': "A percentage is only useful if it's honest. A 60% chance should come true about 60% of the time.",
+        'watch': 'Prices rise more often than they fall, so a tool can look good by always saying "probably up". Compare it with that simple guess.',
+    },
+    'landing': {
+        'term': 'Where prices landed',
+        'group': 'Backtesting',
+        'what': 'Each forecast is cut into ten equally likely slots. This counts how many real prices fell in each one.',
+        'why': 'It shows how a forecast is wrong. Tall ends mean the range is too narrow. A slope means the direction is off.',
+        'watch': 'Some unevenness is just luck, more so with few tests.',
     },
     'benchmark': {
         'term': 'Benchmark',

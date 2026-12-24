@@ -39,8 +39,8 @@ with right:
     if not ok(score):
         st.info("Give at least one quality some weight to get a score.")
         st.stop()
-    word = "Strong fit" if score >= 65 else "Partial fit" if score >= 45 else "Weak fit"
-    stat(st.container(), f"{s.name} against your priorities", "scorecard", f"{score:.0f} / 100", f"{word} with your {match or 'custom'} weights", big=True)
+    word = "High match" if score >= 65 else "Partial match" if score >= 45 else "Low match"
+    stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100", f"{word} with your {match or 'custom'} weights. Not a view on whether to buy.", big=True)
     d = pd.DataFrame({"score": factors, "share": share}).iloc[::-1]
     fig = go.Figure(go.Bar(y=d.index, x=d["score"].fillna(0), orientation="h", width=0.55,
                            marker_color=[BLUE if w > 0 else GREY for w in d["share"]],

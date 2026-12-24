@@ -52,8 +52,10 @@ with t_acc:
         stat(r[0], "Landed in the 80% range", "accuracy", pct(new["coverage"], 0), f"{new['n']:,} forecasts on {new['dates']} dates", big=True)
         stat(r[1], "Allowing for luck", "ci", f"{lo:.0%} to {hi:.0%}", "95% confidence interval")
         stat(r[2], "Missed low / high", "pct_range", f"{new['below']:.0%} / {new['above']:.0%}", "10% each would be ideal")
-        g = 1 - new["score"] / old["score"]
-        stat(r[3], "Against a textbook range", "range_score", f"{abs(g):.0%} {'better' if g > 0 else 'worse'}", "on range score",
+        cmp = bt.compare_scores(df, df, other_prefix="tb")
+        g, (g_lo, g_hi) = cmp["gain"], cmp["ci"]
+        stat(r[3], "Against a textbook range", "range_score", f"{abs(g):.0%} {'better' if g > 0 else 'worse'}",
+             f"allowing for luck, {g_lo:+.0%} to {g_hi:+.0%}. " + ("A clear difference" if cmp["clear"] else "Too close to call"),
              "The textbook range uses flat volatility and a bell curve, drifting at the stock's past return.")
         st.markdown("**Consistent with the 80% it promises.**" if lo <= .8 <= hi else
                     "**Below the 80% it promises.** The range is too narrow, so real risk is higher than shown." if hi < .8 else
@@ -78,6 +80,45 @@ with t_acc:
                                          hovertemplate="%{y:+.1%}"))
             show(style(fig, "Every forecast and what happened", 360, "+.0%"))
             read_this("each bar is a range given at the time and the mark is the real result. Bars widen after rough patches.")
+        # ---- is the "chance of ending higher" honest?
+        label("Is the chance of ending higher honest?", "up_check", heading=True)
+        u = bt.up_score(df)
+        r = st.columns(3)
+        stat(r[0], "It said", "monte_carlo", pct(u["said"], 0), "average chance of ending higher")
+        stat(r[1], "It happened", "up_check", pct(u["rose"], 0), f"of the time. Allowing for luck, {u['rose_ci'][0]:.0%} to {u['rose_ci'][1]:.0%}")
+        lo_, hi_ = u["gain_ci"]
+        stat(r[2], "Against a simple guess", "ci", "Better" if lo_ > 0 else "Worse" if hi_ < 0 else "No clear difference",
+             "the guess: how often prices had risen so far", f"Average squared error: {u['brier']:.3f} for the tool, {u['base_brier']:.3f} for the simple guess. Lower is better.")
+        if hi_ < 0:
+            st.markdown("**The simple guess did better**, so don't read much into the exact percentage.")
+        elif lo_ <= 0:
+            st.markdown("**It can't be told apart from a simple guess.** That's normal: direction is the hard part, and the range is what this tool is for.")
+        if many:
+            c1, c2 = st.columns(2, gap="large")
+            uc, pb = bt.up_curve(df), bt.pit_bars(df)
+            with c1:
+                fig = go.Figure()
+                ax = [min(uc["said"].min(), uc["lo"].min()) - .03, max(uc["said"].max(), uc["hi"].max()) + .03]
+                fig.add_trace(go.Scatter(x=ax, y=ax, mode="lines", name="Perfect", line=dict(color=MUTED, dash="dot", width=1.5), hoverinfo="skip"))
+                fig.add_trace(go.Scatter(x=uc["said"], y=uc["rose"], mode="markers", name="This tool", marker=dict(size=10, color=BLUE),
+                                         error_y=dict(type="data", symmetric=False, array=uc["hi"] - uc["rose"], arrayminus=uc["rose"] - uc["lo"], color=BLUE, thickness=1.5),
+                                         customdata=uc["tests"], hovertemplate="said %{x:.0%}, rose %{y:.0%}<br>%{customdata} tests<extra></extra>"))
+                fig.update_xaxes(title="Chance it gave", range=ax)
+                fig.update_yaxes(title="How often it rose", range=ax)
+                fig = style(fig, "When it gave a chance, how often did it happen?", 330, ".0%", ".0%")
+                fig.update_layout(hovermode="closest")
+                show(fig, f"It gave an average chance of {u['said']:.0%} and prices rose {u['rose']:.0%} of the time.")
+                read_this("dots on the dotted line are honest. The bars show how much luck could move each dot.")
+            with c2:
+                fig = go.Figure(go.Bar(x=pb["slot"], y=pb["share"], marker_color=BLUE, width=0.8, hovertemplate="%{y:.1%} of results<extra></extra>"))
+                fig.add_hline(y=.1, line=dict(color=MUTED, dash="dot", width=1.5))
+                fig.update_xaxes(title="Bottom tenth of the forecast to the top tenth", dtick=1)
+                show(style(fig, "Where in the forecast did prices land?", 330, ".0%", legend=False), bt.pit_reading(df))
+                with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
+                    st.caption(f"{bt.pit_reading(df)} Every bar would sit on the dotted line in a perfect forecast.", width="content")
+                    info("landing")
+        else:
+            st.caption("The 50-stock test adds two charts here. One stock has too few forecasts to draw them.")
     label("What it would have said about today", "lookahead", heading=True)
     tm = bt.time_machine(s.prices, s.market, s.rates, s.earnings, cfg=cfg)
     if tm.empty:
@@ -150,14 +191,14 @@ with t_learn:
         r = st.columns(3)
         stat(r[0], "Correction it learned", None, f"{lr['scale_tested']:.2f}x", "as wide as before")
         stat(r[1], "Landed inside, newer data", "accuracy", f"{b0['coverage']:.0%} → {a0['coverage']:.0%}", "before and after")
-        stat(r[2], "Range score, newer data", "range_score", f"{b0['score']:.3f} → {a0['score']:.3f}", "lower is better")
+        stat(r[2], "Range score, newer data", "range_score", f"{b0['score']:.3f} → {a0['score']:.3f}", f"lower is better. Allowing for luck, {lr['gain']['ci'][0]:+.0%} to {lr['gain']['ci'][1]:+.0%} better")
         if hh == 21:
             st.session_state.setdefault("learned", {})[(s.sample, "INDEX" if s.sample else "SPY", loaders.formula_id(cfg))] = lr["scale_today"]
         if lr["helped"]:
             st.success(f"It helped on data it hadn't seen, so Forecast now uses a {lr['scale_today']:.2f}x correction." if hh == 21 else
                        "It helped on data it hadn't seen. Forecast uses the correction from the 1-month test, which has the most data.")
         else:
-            st.info("It didn't clearly help on data it hadn't seen, so the forecast stays as it was.")
+            st.info("It didn't help by more than luck could explain on data it hadn't seen, so the forecast stays as it was.")
         st.markdown("**Can it pick stocks that beat the index?**")
         ci = lc["learned"]["ci"]
         r = st.columns(3)

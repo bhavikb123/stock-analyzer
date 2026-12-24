@@ -59,7 +59,7 @@ The blend is the average of these, using the weights you set on the Valuation pa
 
 with t_lim:
     label("What this tool can't capture", None, heading=True)
-    for t, d in [*lessons.LIMITS, ("Whether the scorecard works", "It uses today's financials, and free data doesn't include old versions, so it can't be backtested. Treat it as a way to organise your thinking.")]:
+    for t, d in [*lessons.LIMITS, ("Whether the scorecard works", "It uses today's financials, and Yahoo doesn't keep the old versions, so it hasn't been backtested. Treat it as a way to organise your thinking.")]:
         st.markdown(esc(f"- **{t}.** {d}"))
 
 with t_data:

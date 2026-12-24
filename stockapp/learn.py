@@ -16,7 +16,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .backtest import TARGET, cluster_ci, portfolio, score_range
+from .backtest import TARGET, cluster_ci, compare_scores, portfolio, score_range
 
 FEATURES = {"rel_mom_12_1": "12-month momentum vs index", "rel_mom_1m": "Last month vs index",
             "surprise": "Last earnings surprise", "vol_now": "Volatility",
@@ -47,8 +47,9 @@ def learn_range(df: pd.DataFrame) -> dict:
         raise ValueError("not enough test dates to learn from")
     k = width_correction(train)
     before, after = score_range(test), score_range(test, scale=k)
-    helped = after["score"] < 0.995 * before["score"]   # ignore improvements too small to matter
-    return {"scale_tested": k, "before": before, "after": after, "helped": helped,
+    cmp = compare_scores(test, test, scale=k)
+    helped = cmp["ci"][0] > 0                # better by more than luck usually explains
+    return {"scale_tested": k, "before": before, "after": after, "helped": helped, "gain": cmp,
             "train": train, "test": test,
             # Once a method passes on unseen data, refit on everything for today's forecast.
             "scale_today": width_correction(df) if helped else 1.0}

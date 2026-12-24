@@ -13,12 +13,14 @@ from ui import esc, keep, kept, money, pct
 st.set_page_config(page_title="Stock Analyzer", page_icon=":material/monitoring:", layout="wide")
 st.html(ui.CSS)
 ui.reset_ids()
-for k in list(st.session_state):          # renew saved settings so they survive changing pages
+# Streamlit forgets a control when its page isn't showing, so copy each one. Writing back to the control
+# itself would be shorter, but it erases whatever the user is typing while the page refreshes.
+for k in list(st.session_state):
     if str(k).startswith("keep_"):
-        st.session_state[k] = st.session_state[k]
+        st.session_state[f"saved_{k[5:]}"] = st.session_state[k]
 
 PAGES = [("summary", "Summary"), ("scorecard", "Scorecard"), ("financials", "Financials"), ("valuation", "Valuation"),
-         ("forecast", "Forecast"), ("track_record", "Track record"), ("method", "Method"), ("learn", "Learn")]
+         ("forecast", "Forecast"), ("track_record", "Track record"), ("thesis", "Thesis"), ("method", "Method"), ("learn", "Learn")]
 page = st.navigation([st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary")
                       for f, t in PAGES], position="top")
 

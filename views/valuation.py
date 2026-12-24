@@ -8,7 +8,7 @@ import streamlit as st
 
 import loaders
 import ui
-from stockapp import dcf, peers as comps
+from stockapp import baserates, dcf, peers as comps
 from ui import BLUE, GREY, INK, MUTED, esc, info, keep, kept, label, money, ok, pct, read_this, show, stat, style, terms, times
 
 s = loaders.current()
@@ -135,6 +135,32 @@ with tab_dcf:
             if ok(v["exit_ev_ebit"]):
                 st.caption(f"Sense check: the terminal value works out to {v['exit_ev_ebit']:.0f} times year-10 operating profit. "
                            "Compare that with what mature companies in the industry sell for.")
+            # ---- how often do companies this size grow that fast?
+            grp = baserates.group_for(i.revenue * loaders.usd_rate(s))
+            if grp:
+                gname, gp = grp
+                label("Has that kind of growth been common?", "base_rate", heading=True)
+                mine = baserates.share_at_least(i.growth, gp)
+                msg = f"**Your {pct(i.growth)} a year:** {baserates.in_words(mine)} companies this size grew that fast for five years."
+                if ok(ig):
+                    need = baserates.share_at_least(ig, gp)
+                    msg += f"  \n**The {pct(ig)} today's price assumes:** {baserates.in_words(need)} did."
+                st.markdown(esc(msg))
+                names, share_, edges = baserates.bands(gp)
+
+                def band_of(g):
+                    return next(k for k, (a, b) in enumerate(edges) if a <= g < b)
+                me, px_ = band_of(i.growth), band_of(ig) if ok(ig) else None
+                note = {me: "yours"}
+                if px_ is not None:
+                    note[px_] = "yours and the price's" if px_ == me else "the price's"
+                fig = go.Figure(go.Bar(x=names, y=share_, marker_color=[BLUE if k in note else GREY for k in range(len(names))], width=0.7,
+                                       text=[f"{v:.0%}" + (f"<br>{note[k]}" if k in note else "") for k, v in enumerate(share_)],
+                                       textposition="outside", cliponaxis=False, hovertemplate="%{x} a year: %{y:.1%} of companies<extra></extra>"))
+                fig.update_yaxes(visible=False, range=[0, share_.max() * 1.25])
+                show(style(fig, "Yearly sales growth over five years, share of companies", 280, legend=False), msg.replace("*", ""))
+                st.caption(esc(f"Companies with {gname} in sales in today's money, 1950 to 2015, adjusted here for 2% inflation. "
+                               "Source: The Base Rate Book, Credit Suisse, 2016. Buying other companies counts as growth."))
             sc = dcf.scenarios(i)
             scenario = {n: a["per_share"] for n, a in sc.items()}
             label("Scenarios", None, heading=True)

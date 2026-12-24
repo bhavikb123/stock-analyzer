@@ -119,7 +119,7 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
     at.query_params["ticker"] = ticker           # the same way a shared link works
     at.run()
-    for page in ("summary", "scorecard", "financials", "valuation", "forecast", "track_record", "method", "learn"):
+    for page in ("summary", "scorecard", "financials", "valuation", "forecast", "track_record", "thesis", "method", "learn"):
         at.switch_page(f"views/{page}.py").run()
         assert not at.exception, (page, at.exception[0].message, at.exception[0].stack_trace[-6:])
         assert not at.error, (page, at.error[0].value)
@@ -140,6 +140,35 @@ def test_a_failed_download_is_explained_not_dumped(yahoo):
     assert not at.exception and "Couldn't load BAD" in at.error[0].value
 
 
+@pytest.mark.parametrize("sample", [False, True])
+def test_practise_and_thesis_work_end_to_end(yahoo, sample):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
+    at.query_params["ticker"] = "AAPL"
+    at.session_state["keep_sample"] = sample
+    at.run()
+    at.switch_page("views/learn.py").run()
+
+    def press(name):
+        next(b for b in at.button if b.label == name).click().run()
+        assert not at.exception and not at.error, at.exception
+    press("Start")
+    text = " ".join(m.value for m in at.markdown)
+    assert "Your record so far" not in text and "What happened" not in text
+    press("Lock it in")
+    assert any("**You:**" in m.value for m in at.markdown)
+    press("Next one")
+    press("Lock it in")
+    assert at.session_state["pr_done"][0]["ticker"] != at.session_state["pr_done"][1]["ticker"]
+    # A thesis keeps its words when the reader looks at another page
+    at.switch_page("views/thesis.py").run()
+    next(x for x in at.text_area if x.label == "What is the market missing?").input("Costs are falling <b>").run()
+    at.switch_page("views/valuation.py").run()
+    at.switch_page("views/thesis.py").run()
+    assert not at.exception
+    assert next(x for x in at.text_area if x.label == "What is the market missing?").value == "Costs are falling <b>"
+
+
 def test_user_settings_survive_changing_pages(yahoo):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
@@ -153,3 +182,25 @@ def test_user_settings_survive_changing_pages(yahoo):
     assert next(x for x in at.slider if x.label == "Growth").value == 9
     at.switch_page("views/forecast.py").run()
     assert next(x for x in at.slider if x.label == "Its own past return").value == 4
+
+
+def test_two_visitors_at_once_do_not_crash_each_other():
+    """Info circles are numbered. The numbers must belong to one visitor, not to the whole server."""
+    from concurrent.futures import ThreadPoolExecutor
+    from streamlit.testing.v1 import AppTest
+
+    def page():
+        import time
+        import ui
+        ui.reset_ids()
+        for _ in range(30):
+            ui.label("Beta", "beta", heading=True)
+            time.sleep(.01)
+
+    def visit(delay):
+        import time
+        time.sleep(delay)
+        return AppTest.from_function(page, default_timeout=60).run()
+    with ThreadPoolExecutor(3) as pool:
+        for at in pool.map(visit, (0, .1, .2)):
+            assert not at.exception, at.exception[0].message

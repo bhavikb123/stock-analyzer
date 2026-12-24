@@ -55,6 +55,11 @@ def live_facts(tk) -> dict:
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
+def live_earnings(tk):
+    return _api().get_earnings(tk)
+
+
+@st.cache_data(ttl=6 * HOUR, show_spinner=False)
 def live_companies(tks: tuple) -> dict:
     with ThreadPoolExecutor(4) as ex:
         got = dict(zip(tks, ex.map(_api().get_company, tks)))
@@ -281,6 +286,25 @@ def bank_value(s: Stock) -> dict:
     d = bank_defaults(s)
     roe, pay, ke = (kept(f"bank_{k}_{s.ticker}", d[k]) / 100 for k in ("roe", "pay", "ke"))
     return dcf.excess_return_value(d["book"], roe, pay, ke) | {"book": d["book"], "roe": roe, "pay": pay, "ke": ke}
+
+
+def usd_rate(s: Stock) -> float:
+    """Reporting currency -> US dollars, for comparing company size."""
+    rep = (s.company or {}).get("report_currency") or s.cur
+    return 1.0 if rep == "USD" else maybe(live_fx, rep, "USD", default=float("nan"))
+
+
+def scenario_values(s: Stock) -> dict[str, float]:
+    """Bear, base and bull value per share, from the assumptions set on the Valuation page."""
+    if can_value(s) is not None:
+        return {}
+    if s.is_bank:
+        v = bank_value(s)
+        out = {}
+        for name, d_roe, d_ke in (("Bear", -.02, .01), ("Base", 0, 0), ("Bull", .02, -.01)):
+            out[name] = dcf.excess_return_value(v["book"], v["roe"] + d_roe, v["pay"], v["ke"] + d_ke)["per_share"]
+        return out
+    return {n: a["per_share"] for n, a in dcf.scenarios(dcf_inputs(s)).items()}
 
 
 METHODS = {"Cash flow model": 5, "Peer multiples": 3, "Analyst targets": 2}

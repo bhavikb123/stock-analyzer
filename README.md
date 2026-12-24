@@ -9,6 +9,8 @@ Free data only: Yahoo Finance (through `yfinance`) and the Bank of Canada. No AP
 
 ![Scorecard page with sample data](docs/scorecard.png)
 
+![A one-page thesis exported from the tool, with an invented company](docs/thesis.png)
+
 ## Run it
 
 ```bash
@@ -31,11 +33,12 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 | Summary | The main answers and key numbers on one screen |
 | Scorecard | How well does this company fit **your** priorities? Set seven weights, pick a style, rank all 50 companies |
 | Financials | Do the three statements agree, and does profit turn into cash? |
-| Valuation | DCF, peer multiples and analyst targets, blended with **your** weights. Sensitivity tables, scenarios, reverse DCF |
+| Valuation | DCF, peer multiples and analyst targets, blended with **your** weights. Sensitivity tables, scenarios, reverse DCF, and how often companies that size really grew that fast |
 | Forecast | What range of prices is likely? Change what drives it, then test **your** formula against the standard one |
-| Track record | Did past ranges hold? Did the stock beat the index? Does learning from mistakes help? |
+| Track record | Did past ranges hold? Was the chance of ending higher honest? Did the stock beat the index? Does learning from mistakes help? |
+| Thesis | What is **your** case? You write the argument, the tool adds the numbers, and it exports as a one-page report |
 | Method | Every input and its source, the formulas, limits and data checks |
-| Learn | A seven-step course, three calculators and the full glossary |
+| Learn | A seven-step course, practice on real past prices with the name and date hidden, three calculators and the full glossary |
 
 Share a stock with a link: add `?ticker=AAPL` to the address.
 
@@ -58,7 +61,10 @@ This is the standard formula. Each part can be changed on the Forecast page.
   day. Tests rewrite all later data and confirm the forecast doesn't change.
 - **Fair benchmark.** Every comparison is against holding the index with dividends included.
 - **Learning is judged on unseen data.** Corrections come from the older 60% of tests and are scored on the newer 40%. They're
-  only used if they helped there. The app reports it when they don't.
+  only used if the gain is bigger than luck would explain. The app reports it when it isn't.
+- **The odds are tested too.** The chance of ending higher is scored against a simple guess: how often prices had risen up to
+  that date. When it's no better than the guess, the app says so.
+- **You can play against it.** Practise mode scores your ranges and the model's with the same rule, both blind to the future.
 - **Honest error bars.** Stocks move together, so confidence intervals resample whole dates, not single forecasts.
 
 ## Results
@@ -68,8 +74,11 @@ Run `python run_backtest.py` and paste the accuracy table here.
 ## Known limits
 
 - **Survivorship bias.** The list is today's 50 largest companies, which did well by definition.
-- **Fundamentals aren't backtested.** Free sources show restated figures, not what was first published.
+- **Fundamentals aren't backtested.** Yahoo shows today's version of past figures. The SEC's free filings do hold the original
+  ones for US companies, but this tool doesn't use them yet.
 - **The scorecard isn't backtested**, for the same reason. It organises your thinking and doesn't predict prices.
+- **Growth history is dated.** It covers 1950 to 2015 (The Base Rate Book, Credit Suisse, 2016), and buying other companies
+  counts as growth.
 - **Yahoo's data is unofficial** and sometimes missing or wrong. The Method page runs basic checks.
 - **Update `stockapp/market.py` each January** with the new equity risk premium.
 
@@ -85,6 +94,9 @@ stockapp/model.py         CAPM + GARCH + shocks = the forecast
 stockapp/volatility.py    GARCH fitting
 stockapp/backtest.py      accuracy score, index comparison, portfolio test
 stockapp/learn.py         learning from mistakes, weak spots
+stockapp/baserates.py     how often companies of each size grew that fast
+stockapp/practice.py      practise on the past: picks a date, hides the future, scores both sides
+stockapp/report.py        the one-page thesis and its save file
 stockapp/dcf.py           DCF, scenarios, reverse DCF, bank model
 stockapp/fundamentals.py  three-statement checks and ratios
 stockapp/peers.py         comparable companies

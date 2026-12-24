@@ -24,7 +24,7 @@ def tile(col, title, term, value, note, page, link):
 
 m = loaders.rate_stock(s)
 sc = scorecard.total(scorecard.factor_scores(m), loaders.weights())[0] if m is not None else float("nan")
-tile(cols[0], "Your score", "scorecard", f"{sc:.0f} / 100" if ok(sc) else "n/a", "how well it fits your priorities", "scorecard", "Change what matters")
+tile(cols[0], "Your score", "scorecard", f"{sc:.0f} / 100" if ok(sc) else "n/a", "how well it matches your weights", "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair = loaders.blended(s)[0]
 tile(cols[1], "Blended fair value", "fair_value", money(fair, s.cur), f"{pct(fair / s.price - 1, 0, True)} against today's price" if ok(fair) else "not enough data",

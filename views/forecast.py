@@ -47,7 +47,7 @@ with main:
     stat(r[0], f"80% range in {h_name}", "pct_range", f"{money(lo, cur)} – {money(hi, cur)}", f"{pct(lo / price - 1, 0, True)} to {pct(hi / price - 1, 0, True)}")
     stat(r[1], "Expected return", "exp_return", pct(f["expected_return"]), "a year" + (", your formula" if custom else ", from CAPM"),
          f"CAPM says {pct(f['capm_return'])}. The stock's own past says {pct(f['past_return'])}.")
-    stat(r[2], "Chance of ending higher", "monte_carlo", pct(f["prob_up"], 0), "of simulated futures")
+    stat(r[2], "Chance of ending higher", "monte_carlo", pct(f["prob_up"], 0), "of simulated futures. Track record tests this")
     P, future = f["paths"], pd.bdate_range(s.asof, periods=horizon + 1)
     q = {k: np.percentile(P, k, axis=0) for k in (10, 25, 50, 75, 90)}
     hist = s.prices.iloc[-max(126, horizon):]
@@ -80,12 +80,15 @@ if custom:
         test_h = 63 if horizon >= 63 else 21
         with st.spinner("Testing both on the last 5 years"):
             mine, std = bt.score_range(loaders.one_stock_test(s, test_h)), bt.score_range(loaders.one_stock_test(s, test_h, standard=True))
-        gain = 1 - mine["score"] / std["score"]
+        cmp = bt.compare_scores(loaders.one_stock_test(s, test_h), loaders.one_stock_test(s, test_h, standard=True))
+        gain, (g_lo, g_hi) = cmp["gain"], cmp["ci"]
         r = st.columns(3)
         stat(r[0], "Your formula", "accuracy", pct(mine["coverage"], 0), "landed in the 80% range")
         stat(r[1], "Standard formula", "accuracy", pct(std["coverage"], 0), "landed in the 80% range")
         stat(r[2], "Range score", "range_score", "About the same" if abs(gain) < .01 else f"{abs(gain):.0%} {'better' if gain > 0 else 'worse'}",
              f"{mine['n']} tests, {'3 months' if test_h == 63 else '1 month'} ahead")
+        st.markdown(f"**{'A clear difference' if cmp['clear'] else 'Too close to call'}.** Allowing for luck, your formula is somewhere between "
+                    f"{abs(g_lo):.0%} {'better' if g_lo > 0 else 'worse'} and {abs(g_hi):.0%} {'better' if g_hi > 0 else 'worse'}.")
         with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
             st.caption("Changing settings until this looks good is overfitting. Decide what makes sense first, then check it on other stocks.", width="content")
             info("overfit")

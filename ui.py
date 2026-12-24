@@ -61,18 +61,20 @@ def money(x, cur="USD"):
     return f"{sign}{s}{x:,.2f}"
 
 
-_n = {"i": 0}
-
-
 def reset_ids():
-    _n["i"] = 0
+    st.session_state["_ids"] = 0
+
+
+def _next_id() -> int:
+    """Numbers for this visitor only. A shared counter would clash when two people load a page together."""
+    st.session_state["_ids"] = st.session_state.get("_ids", 0) + 1
+    return st.session_state["_ids"]
 
 
 def info(term: str, live: str | None = None):
     """The ⓘ circle. `live` adds a sentence about the stock on screen."""
     t = TERMS[term]
-    _n["i"] += 1
-    with st.container(key=f"info{_n['i']}", width="content"):
+    with st.container(key=f"info{_next_id()}", width="content"):
         with st.popover("", icon=":material/info:", type="tertiary"):
             st.markdown(esc(f"**{t['term']}**\n\n**What it is:** {t['what']}\n\n"
                             f"**Why it matters:** {t['why']}\n\n**Watch out:** {t['watch']}"))
@@ -81,8 +83,7 @@ def info(term: str, live: str | None = None):
 
 
 def label(text: str, term: str | None = None, live: str | None = None, heading: bool = False):
-    _n["i"] += 1
-    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False, key=f"head{_n['i']}" if heading else None):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False, key=f"head{_next_id()}" if heading else None):
         if heading:
             st.subheader(text, anchor=False, width="content")
         else:
@@ -108,15 +109,14 @@ def terms(*pairs):
 
 
 def keep(key: str, default):
-    """Key for a control whose value survives changing pages. app.py renews every keep_ key."""
-    key = f"keep_{key}"
-    if key not in st.session_state:
-        st.session_state[key] = default
-    return key
+    """Key for a control whose value survives changing pages. app.py copies every keep_ key to saved_."""
+    if f"keep_{key}" not in st.session_state:
+        st.session_state[f"keep_{key}"] = st.session_state.get(f"saved_{key}", default)
+    return f"keep_{key}"
 
 
 def kept(key: str, default):
-    return st.session_state.get(f"keep_{key}", default)
+    return st.session_state.get(f"keep_{key}", st.session_state.get(f"saved_{key}", default))
 
 
 def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None = None,
@@ -132,8 +132,9 @@ def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None =
     return fig
 
 
-def show(fig: go.Figure):
-    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+def show(fig: go.Figure, alt: str | None = None):
+    """Draw a chart. `alt` is what a screen reader says. Without one, the chart's title is used."""
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False}, alt=alt or fig.layout.title.text or None)
 
 
 def read_this(text: str):

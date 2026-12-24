@@ -1,17 +1,18 @@
-"""Learn: a short course, three calculators and the full glossary."""
+"""Learn: a short course, practice on past prices, three calculators and the full glossary."""
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
 from stockapp import lessons
 from stockapp.glossary import GROUPS, TERMS
-from ui import BLUE, GREY, ORANGE, esc, label, show, style
+from ui import BLUE, GREY, ORANGE, esc, kept, label, show, style
+from views import practise_tab
 
 st.title("Learn to analyse a stock", anchor=False)
-tab_course, tab_calc, tab_terms = st.tabs(["Course", "Calculators", "Glossary"])
+tab_course, tab_play, tab_calc, tab_terms = st.tabs(["Course", "Practise", "Calculators", "Glossary"])
 
 with tab_course:
-    done = sum(st.session_state.get(f"keep_quiz_{k}") == L["options"][L["answer"]] for k, L in enumerate(lessons.LESSONS))
+    done = sum(kept(f"quiz_{k}", None) == L["options"][L["answer"]] for k, L in enumerate(lessons.LESSONS))
     st.progress(done / len(lessons.LESSONS), text=f"{done} of {len(lessons.LESSONS)} questions right")
     for k, L in enumerate(lessons.LESSONS):
         with st.expander(f"{k + 1}. {L['title']}", expanded=k == 0):
@@ -25,6 +26,9 @@ with tab_course:
                 right = a == esc(L["options"][L["answer"]])
                 st.session_state[f"keep_quiz_{k}"] = L["options"][L["answer"]] if right else a
                 (st.success if right else st.warning)(esc(("Right. " if right else "Not quite. ") + L["why"]))
+
+with tab_play:
+    practise_tab.draw()
 
 with tab_calc:
     a, b, c = st.tabs(["Fees and time", "Climbing back from a loss", "Skill or luck?"])

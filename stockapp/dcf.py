@@ -96,6 +96,21 @@ def scenarios(i: DCFInputs) -> dict[str, dict]:
     return out
 
 
+def biggest_driver(i: DCFInputs) -> str | None:
+    """Which bear-to-bull change moves the value most when it's the only thing that changes?"""
+    tests = {"sales growth": [{"growth": i.growth + d} for d in (-0.04, 0.04)],
+             "profit margin": [{"margin_target": i.margin_target * m} for m in (0.85, 1.10)],
+             "the discount rate": [{"wacc": i.wacc + d} for d in (0.01, -0.005)]}
+    gap = {}
+    for name, pair in tests.items():
+        try:
+            lo, hi = (value(replace(i, **kw))["per_share"] for kw in pair)
+            gap[name] = abs(hi - lo)
+        except ValueError:
+            pass
+    return max(gap, key=gap.get) if gap and max(gap.values()) > 0 else None
+
+
 def implied_growth(i: DCFInputs, price: float) -> float | None:
     """Reverse DCF: what growth would you have to believe to pay today's price?"""
     def gap(g):

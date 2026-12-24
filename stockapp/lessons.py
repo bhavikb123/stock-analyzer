@@ -31,7 +31,7 @@ LESSONS = [
     {"title": "Risk is a range, not a number",
      "body": "Nobody knows next year's price. What you can estimate is a sensible range. A simulation draws thousands "
              "of possible futures and shows how spread out they are. The spread is the useful part, not the middle.",
-     "try": "Open **Forecast** and move the horizon from 1 month to 1 year. What happens to the range?",
+     "try": "Open **Forecast** and move the horizon from 1 month to 1 year. Then play a few rounds in the **Practise** tab. Are your own ranges wide enough?",
      "terms": ["volatility", "monte_carlo", "pct_range", "var"],
      "q": "A stock falls 50%. What gain gets you back to where you started?",
      "options": ["50%", "75%", "100%"], "answer": 2, "why": "$100 falls to $50, and $50 has to double to reach $100."},
@@ -69,6 +69,6 @@ LIMITS = [
     ("Changes in the business", "Beta and volatility come from the past. A company that has just transformed itself isn't its old self."),
     ("Which direction it goes", "The middle of the range is a standard formula, not an insight. The width is the part that gets tested."),
     ("Companies that disappeared", "The list is today's 50 largest, so past results are flattering. That's survivorship bias."),
-    ("Restated numbers", "Free sources give financials as they stand now, not as first published. So the backtest uses prices and earnings dates, never past financial statements."),
+    ("Restated numbers", "Yahoo gives financials as they stand now, not as first published. So the backtest uses prices and earnings dates, never past financial statements. US filings with their original dates are free from the SEC, but this tool doesn't use them yet."),
     ("Taxes, spreads and currency", "Returns are before tax, in the stock's trading currency. Only the 50-stock portfolio test includes a trading cost (0.1%)."),
 ]
