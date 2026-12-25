@@ -10,17 +10,16 @@ from scipy import stats
 
 from .model import TRADING_DAYS
 
-# Approximate S&P 500 falls, peak to trough, price only.
-STRESS = {"2008 financial crisis (2007-09)": -0.57, "COVID crash (Feb-Mar 2020)": -0.34,
-          "2022 rate-hike bear market": -0.25}
-# The S&P 500's own high and low, to look up what a stock really did
-CRASH_DATES = {"2008 financial crisis (2007-09)": ("2007-10-09", "2009-03-09"), "COVID crash (Feb-Mar 2020)": ("2020-02-19", "2020-03-23"),
-               "2022 rate-hike bear market": ("2022-01-03", "2022-10-12")}
+# Each index's own falls: (the day of its high, the day of its low, the fall), price only.
+CRASHES = {"S&P 500": {"2008 financial crisis": ("2007-10-09", "2009-03-09", -0.57), "COVID crash, 2020": ("2020-02-19", "2020-03-23", -0.34),
+                       "Rate-hike bear market, 2022": ("2022-01-03", "2022-10-12", -0.25)},
+           "S&P/TSX Composite": {"2008 financial crisis": ("2008-06-18", "2009-03-09", -0.50), "COVID crash, 2020": ("2020-02-20", "2020-03-23", -0.37),
+                                 "Rate-hike bear market, 2022": ("2022-03-29", "2022-10-12", -0.18)}}
 
 
-def crash_move(prices: pd.Series, crash: str) -> float:
-    """What the stock really did in a past crash, dividends included. NaN if its prices don't go back that far."""
-    start, end = map(pd.Timestamp, CRASH_DATES[crash])
+def crash_move(prices: pd.Series, start: str, end: str) -> float:
+    """What the stock really did between two days, dividends included. NaN if its prices don't cover them."""
+    start, end = map(pd.Timestamp, (start, end))
     if prices.index[0] > start or prices.index[-1] < end:
         return float("nan")
     return float(prices.loc[:end].iloc[-1] / prices.loc[:start].iloc[-1] - 1)
@@ -66,21 +65,25 @@ def performance(prices: pd.Series, rate: float) -> dict:
 def attribution(prices: pd.Series, market: pd.Series, rate: float) -> dict:
     """Split the average yearly return into: safe rate + market exposure + everything else.
 
-    A regression of weekly excess returns on the index's. "Everything else" is alpha. Its
-    t-stat says whether it can be told apart from luck (above about 2 is the usual bar).
+    The averages are the same ones the Sharpe ratio uses, so the two always agree. Beta and alpha's error come from
+    regressing weekly excess returns on the index's. "Everything else" is alpha. Its t-stat, alpha / its error,
+    says whether it can be told apart from luck (above about 2 is the usual bar).
 
-    Weeks can start on any of five weekdays, and one choice gives a noticeably different alpha
+    Weeks can start on any of five weekdays, and one choice gives a noticeably different beta
     from the next. So it's done for all five and averaged.
     """
     df = pd.concat([prices, market], axis=1, join="inner").dropna()
     each = []
     for k in range(5):
-        r = df.iloc[:len(df) - k].iloc[::-5].iloc[::-1].pct_change().dropna() - rate / 52
+        r = df.iloc[:len(df) - k].iloc[::-5].iloc[::-1].pct_change().dropna()
         fit = stats.linregress(r.iloc[:, 1], r.iloc[:, 0])
-        each.append({"beta": fit.slope, "r2": fit.rvalue**2, "from_market": fit.slope * r.iloc[:, 1].mean() * 52,
-                     "alpha": fit.intercept * 52, "alpha_t": fit.intercept / fit.intercept_stderr if fit.intercept_stderr else 0.0})
+        each.append({"beta": fit.slope, "r2": fit.rvalue**2, "alpha_error": fit.intercept_stderr * TRADING_DAYS / 5})
     out = {n: float(v) for n, v in pd.DataFrame(each).mean().items()}
-    return out | {"from_cash": rate, "total": rate + out["from_market"] + out["alpha"], "weeks": (len(df) - 1) // 5}
+    extra, index_extra = (sharpe_parts(df.iloc[:, k], rate)["extra"] for k in (0, 1))
+    out["from_market"] = out["beta"] * index_extra
+    out["alpha"] = extra - out["from_market"]
+    out["alpha_t"] = out["alpha"] / out["alpha_error"] if out["alpha_error"] else 0.0
+    return out | {"from_cash": rate, "total": rate + extra, "weeks": (len(df) - 1) // 5}
 
 
 # ------------------------------------------------------------------ why is the range this wide, and why did it miss?

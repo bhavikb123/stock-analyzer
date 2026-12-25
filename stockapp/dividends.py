@@ -164,6 +164,19 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
     return status, say, facts
 
 
+def before_the_cut(a: dict, cpi: pd.Series | None, asof: pd.Timestamp) -> dict | None:
+    """After a cut in the last 10 years: is the dividend still worth less than before it, once prices are counted?
+    Growth measured from just after a cut looks great, because it starts from almost nothing."""
+    recent = [c for c in a["cuts"] if c > asof.year - 10]
+    if not recent or cpi is None or a["grew_to"] not in cpi.index:
+        return None
+    old = a["yearly"][(a["yearly"].index < recent[0]) & a["yearly"].index.isin(cpi.index)]
+    if old.empty or old.index[-1] >= a["grew_to"]:
+        return None
+    needed, now = float(old.iloc[-1] * cpi[a["grew_to"]] / cpi[old.index[-1]]), float(a["yearly"][a["grew_to"]])
+    return {"year": int(old.index[-1]), "was": float(old.iloc[-1]), "needed": needed, "below": 1 - now / needed} if now < .98 * needed else None
+
+
 def after_inflation(a: dict, cpi: pd.Series | None) -> dict | None:
     """Did the dividend keep up with prices? Yearly averages against yearly averages."""
     if cpi is None or not a["span"] or a["grew_from"] not in cpi.index or a["grew_to"] not in cpi.index or not a["yearly"][a["grew_from"]] > 0:

@@ -114,23 +114,23 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
     else:
         cc = float(ry["Cash conversion"])
         add(MATTERS, "Cash behind the profit", cc, cc >= 0.9, f"${cc:.2f} of operating cash per $1 of profit.",
-            f"Only ${cc:.2f} of operating cash per $1 of profit." + _usual_cash(r.loc["Cash conversion"]), "Profit includes judgement calls. Cash is harder to dress up, so the two should be close.")
+            f"Only ${cc:.2f} of operating cash per $1 of profit." + _usual_cash(r.loc["Cash conversion"]), "Profit includes judgement calls. Cash is harder to dress up, so the two should be close. $0.90 or more passes.")
         nd, ic = float(ry["Net debt / EBITDA"]), float(ry["Interest coverage"])
         covered = f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else ""
         low = nd < 3 and y["ebitda"] > 0 and not ic < 4
         held = float(y.get("investments", float("nan"))) / float(y["debt"]) if y["debt"] > 0 else float("nan")
-        text = ("It has more cash than debt." if nd < 0 else f"After using its cash, it would need about {years_of(nd)} of EBITDA to pay off its debt."
+        text = ("It has more cash than debt." if nd < 0 else f"After using its cash, paying off its debt would take about {years_of(nd)} of profit, measured as EBITDA."
                 + (f" It also has long-term investments worth {held:.0%} of that debt." if held >= .25 else "")) if y["ebitda"] > 0 else "EBITDA is negative, so debt can't be paid from earnings."
         add(MATTERS, "Debt", nd, low, text + covered, text + covered, "EBITDA is a year's profit before interest, tax and depreciation. Under 3 years of it, with interest covered 4 times, is usually comfortable.")
         m = r.loc["Operating margin"].dropna()
         ch = float(m.iloc[-1] - m.iloc[0]) if len(m) >= 3 else float("nan")
         add(MATTERS, "Margins", ch, ch > -0.02, f"Operating margin moved {ch * 100:+.1f} points since {m.index[0].year}." if len(m) else "",
-            f"Operating margin fell {abs(ch) * 100:.1f} points since {m.index[0].year}." if len(m) else "", "A falling margin often means rivals are forcing prices down or costs are rising.")
+            f"Operating margin fell {abs(ch) * 100:.1f} points since {m.index[0].year}." if len(m) else "", "A falling margin often means rivals are forcing prices down or costs are rising. A fall of under 2 points passes.")
     sh = s.loc["diluted_shares"].dropna()
     g = float(sh.iloc[-1] / sh.iloc[0] - 1) if len(sh) >= 3 else float("nan")
     since = f" since {sh.index[0].year}." if len(sh) else ""
     add(MATTERS, "Share count", g, g < 0.03, (f"It has {abs(g):.1%} fewer shares{since}" if g < 0 else f"Share count grew only {g:.1%}{since}"),
-        f"Share count grew {g:.1%}{since}", "More shares means each one owns less of the company. Fewer means yours owns more.")
+        f"Share count grew {g:.1%}{since}", "More shares means each one owns less of the company. Fewer means yours owns more. Growth under 3% passes.")
     return out
 
 
@@ -140,7 +140,7 @@ def beta_parts(prices: pd.Series, market: pd.Series, weeks: int = 104) -> dict |
     r = (df - df.shift(5)).dropna().to_numpy()
     if len(r) < 200:
         return None
-    a, b = r.std(axis=0, ddof=1) * np.sqrt(52)
+    a, b = r.std(axis=0, ddof=1) * np.sqrt(252 / 5)
     c = float(np.corrcoef(r[:, 0], r[:, 1])[0, 1])
     return {"correlation": c, "stock": float(a), "market": float(b), "beta": float(c * a / b)}
 

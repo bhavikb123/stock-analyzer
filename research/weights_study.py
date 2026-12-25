@@ -2,7 +2,7 @@
 
     python research/weights_study.py            values past companies both ways and compares with the share price
     python research/weights_study.py --today    the app's own DCF against today's price, for the 50 big companies
-    python research/weights_study.py --peers    picks the two or three closest rivals for every company, from live data
+    python research/weights_study.py --peers    ranks every company's rivals by the app's four checks, from live data
 
 Needs research/data/premiums.json, which forecast_study.py saves. Company figures come from the SEC, prices from Yahoo.
 The first run downloads about 400 small files. Everything is kept in research/data, which stays off GitHub.
@@ -176,20 +176,36 @@ def closest(x: pd.DataFrame, r, distance) -> pd.DataFrame | None:
     return o.loc[distance(o).nsmallest(3).index] if len(o) >= 3 else None
 
 
-def closest_pe(x: pd.DataFrame, r, distance) -> float:
-    """Their middle P/E."""
-    o = closest(x, r, distance)
-    return np.nan if o is None else o.pe.median()
+def checks(o: pd.DataFrame, r, margin: str) -> pd.Series:
+    """How many of the app's 4 checks each one passes: business, size, growth and margin."""
+    return (o.sic == r.sic).astype(int) + (np.log(o.mcap / r.mcap).abs() <= np.log(comps.SIZE_LIMIT)) + ((o.near - r.near).abs() <= comps.POINTS_LIMIT) \
+        + ((o[margin] - getattr(r, margin)).abs() <= comps.POINTS_LIMIT)
 
 
-def close_peers(x: pd.DataFrame, r, distance) -> float:
-    """How many of them pass 3 of the app's 4 checks: business, size, growth and margin."""
+def closest_pe(x: pd.DataFrame, r, distance, margin: str = "margin3") -> dict:
+    """Their P/E averaged like the app does, each counting once per check it passes, other ways to average, and how many are close matches."""
     o = closest(x, r, distance)
     if o is None:
-        return np.nan
-    checks = (o.sic == r.sic).astype(int) + (np.log(o.mcap / r.mcap).abs() <= np.log(comps.SIZE_LIMIT)) + ((o.near - r.near).abs() <= comps.POINTS_LIMIT) \
-        + ((o.margin3 - r.margin3).abs() <= comps.POINTS_LIMIT)
-    return float(((checks >= comps.CLOSE) & (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR))).sum())
+        return dict.fromkeys(("peer", "median", "plain", "harmonic", "close"), np.nan)
+    n = checks(o, r, margin)
+    w = n if n.sum() else n + 1
+    return {"peer": np.average(o.pe, weights=w), "median": o.pe.median(), "plain": o.pe.mean(), "harmonic": 1 / np.average(1 / o.pe, weights=w),
+            "close": float(((n >= comps.CLOSE) & (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR))).sum())}
+
+
+def add_peers(d: pd.DataFrame, groups: list, distance, margin: str = "margin3") -> pd.DataFrame:
+    """The peer value of every company, as profit times the peers' P/E."""
+    got = pd.DataFrame({r.Index: closest_pe(x, r, distance(r), margin) for x in groups for r in x.itertuples()}).T
+    d = d.join(got)
+    ways = ["peer", "median", "plain", "harmonic"]
+    d[ways] = d[ways].mul(d.ni, axis=0)
+    return d[d.peer.notna() & (d.dcf > 0)]
+
+
+def trust(d: pd.DataFrame, k, name: str) -> None:
+    """How far off one value usually is: the limits in peers.FAR."""
+    miss = np.exp(np.log((k * d.dcf + (1 - k) * d.peer) / d.mcap).abs())
+    print(f"  {name}: with the app's weights, 3 in 4 values were less than {miss.quantile(.75):.2f} times away from the price and 92 in 100 less than {miss.quantile(.92):.2f} times ({len(d)}, {d.cik.nunique()} companies)")
 
 
 WEIGHTS = np.arange(0, 1.01, .1)
@@ -209,10 +225,7 @@ def mix_test(p: pd.DataFrame) -> None:
     d = d[d.pe.between(4, 100)]
     def gap(r):
         return lambda o: ((o.margin3 - r.margin3) / .10).abs() + ((o.near - r.near) / .08).abs() + (np.log(o.mcap / r.mcap) / 2).abs()
-    groups = [x for _, x in d.groupby(["year", d.sic // 100])]
-    d["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, gap(r)) for r in x.itertuples()}, dtype=float) for x in groups])
-    d["close"] = pd.concat([pd.Series({r.Index: close_peers(x, r, gap(r)) for r in x.itertuples()}, dtype=float) for x in groups])
-    d = d[d.peer.notna() & (d.dcf > 0)]
+    d = add_peers(d, [x for _, x in d.groupby(["year", d.sic // 100])], gap)
     fast = d.near > comps.FAST
     print(f"\n{len(d):,} company-years, {d.cik.nunique()} companies. Middle gap to the share price for 0%, 10% ... 100% DCF, the rest peers")
     match = {"no close peer": d.close == 0, "one or two": d.close.between(1, 2), "three": d.close == 3}
@@ -220,11 +233,15 @@ def mix_test(p: pd.DataFrame) -> None:
                     ("fast-growing", d[fast]), *((f"  {k}", d[fast & m]) for k, m in match.items()), ("a loss in the last 4 years", d[d.loss])):
         for when, y in (("2011-2018", x[x.year <= 2017]), ("2019-2025", x[x.year >= 2018]), ("all", x)):
             print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)), f" ({len(y)}, {y.cik.nunique()} companies)")
-    # How far to trust one value: the limits in loaders.fair_note
     k = np.where(fast, *(comps.KINDS[x]["Cash flow model"] / 100 for x in ("fast", "steady")))
     miss, apart = np.log((k * d.dcf + (1 - k) * d.peer) / d.mcap).abs(), np.log(d.dcf / d.peer).abs() > np.log(2)
-    print(f"\nWith the app's weights, {(miss < np.log(2.5)).mean():.0%} of values were less than 2.5 times away from the price, and {(miss < np.log(1.75)).mean():.0%} less than 1.75 times. "
-          f"Middle miss {miss[apart].median():.3f} when the methods were over 2 times apart ({apart.mean():.0%} of cases), {miss[~apart].median():.3f} otherwise")
+    print("\nWays to average the peers. Middle gap with the app's weights, in 2011-2018, 2019-2025 and all years")
+    for way, about in (("peer", "once per check passed (the app)"), ("median", "the middle one"), ("plain", "all the same"), ("harmonic", "once per check, harmonic")):
+        g = np.log((k * d.dcf + (1 - k) * d[way]) / d.mcap).abs()
+        print(f"  {about:34}", " ".join(f"{g[m].median():.3f}" for m in (d.year <= 2017, d.year >= 2018, d.year > 0)))
+    print()
+    trust(d, k, "Companies")
+    print(f"  Middle miss {miss[apart].median():.3f} when the methods were over 2 times apart ({apart.mean():.0%} of cases), {miss[~apart].median():.3f} otherwise")
     print("\nDoes a low price against the mix lead to better returns? Rank correlation with beating the index (0 = no)")
     for w in (0, .2, .4, 1):
         gap = np.log((w * d.dcf + (1 - w) * d.peer) / d.mcap)
@@ -233,20 +250,21 @@ def mix_test(p: pd.DataFrame) -> None:
     giant = d[d.mcap > 1e11]
     print(f"\nDCF as a share of the price: {(d.dcf_before / d.mcap).median():.2f} with the old return on new money, {(d.dcf / d.mcap).median():.2f} with the new one."
           f" Over $100B: {(giant.dcf_before / giant.mcap).median():.2f} and {(giant.dcf / giant.mcap).median():.2f}")
-    t = pd.DataFrame({"DCF / price": (giant.dcf / giant.mcap).groupby(giant.year + 1).median(), "companies": giant.groupby(giant.year + 1).size(),
+    t = pd.DataFrame({"DCF / price": (giant.dcf / giant.mcap).groupby(giant.year + 1).median(), "P/E": giant.pe.groupby(giant.year + 1).median(), "companies": giant.groupby(giant.year + 1).size(),
                       "10-year rate": giant.rate.groupby(giant.year + 1).median()})
     print("Over $100B, by the year of the price\n", t.round(3).T.to_string())
 
 
-def bank_test(p: pd.DataFrame) -> None:
-    b = p[p.sic.between(6020, 6099) & (p.ni > 0) & (p.equity > 0)].copy()
+def bank_test(p: pd.DataFrame, name: str, codes: tuple[int, int]) -> None:
+    """Banks, or insurers without the health plans, which the app values with a DCF."""
+    b = p[p.sic.between(*codes) & (p.sic != 6324) & (p.ni > 0) & (p.equity > 0)].copy()
     b["pe"], b["roe"] = b.mcap / b.ni, (b.ni / b.equity).clip(upper=.35)
     b = b[b.pe.between(4, 60)]
     b["dcf"] = [dcf.excess_return_value(r.equity, r.roe, .35, r.rate + r.beta * r.premium)["per_share"] for r in b.itertuples()]
-    b["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, lambda o: np.log(o.mcap / r.mcap).abs() + ((o.roe - r.roe) / .03).abs())  # noqa: B023
-                                      for r in x.itertuples()}, dtype=float) for _, x in b.groupby("year")])
-    b = b[b.peer.notna() & (b.dcf > 0)]
-    print(f"\nBanks: {len(b)} bank-years, {b.cik.nunique()} banks. 0% to 100% excess return model:\n ", " ".join(f"{m:.3f}" for m in misses(b)))
+    b["near"] = b.growth
+    b = add_peers(b, [x for _, x in b.groupby("year")], lambda r: lambda o: np.log(o.mcap / r.mcap).abs() + ((o.roe - r.roe) / .03).abs(), "roe")
+    print(f"\n{name}: {len(b)} company-years, {b.cik.nunique()} companies. 0% to 100% excess return model:\n ", " ".join(f"{m:.3f}" for m in misses(b)))
+    trust(b, comps.KINDS["bank"]["Cash flow model"] / 100, name)
 
 
 # ------------------------------------------------------------------ today's peers
@@ -260,7 +278,7 @@ CRM:ADBE NOW ORCL SAP WDAY INTU|MRK:PFE BMY ABBV AMGN GILD JNJ AZN|AMD:NVDA INTC
 ADBE:CRM INTU NOW ADSK WDAY|CSCO:ANET HPE MSI|LIN:APD ECL SHW DD|ACN:IBM CTSH INFY|MCD:YUM SBUX CMG|WFC:JPM BAC C USB PNC|ABT:MDT SYK BSX JNJ DHR
 IBM:ACN ORCL HPE CTSH CSCO|PM:MO BTI|GE:RTX HWM|QCOM:AVGO TXN AMD NXPI ADI|TXN:ADI NXPI MCHP ON QCOM|INTU:ADBE ADP PAYX CRM NOW|CAT:DE CMI PCAR
 DIS:NFLX WBD CMCSA SPOT|VZ:T TMUS CMCSA CHTR|AMGN:GILD REGN BMY ABBV VRTX MRK|NOW:CRM ADBE WDAY ORCL SAP INTU|GS:MS JPM C
-RY.TO:TD.TO BMO.TO BNS.TO CM.TO|TD.TO:RY.TO BMO.TO BNS.TO CM.TO|SHOP.TO:MELI AMZN XYZ WIX GDDY|CNR.TO:CP.TO UNP CSX NSC|ENB.TO:TRP.TO KMI WMB OKE PPL.TO"""
+RY.TO:TD.TO BMO.TO BNS.TO CM.TO|TD.TO:RY.TO BMO.TO BNS.TO CM.TO|SHOP.TO:MELI AMZN EBAY XYZ WIX GDDY|CNR.TO:CP.TO UNP CSX NSC|ENB.TO:TRP.TO KMI WMB OKE PPL.TO"""
 
 
 def todays_ratio() -> None:
@@ -296,9 +314,8 @@ def todays_ratio() -> None:
 
 
 def pick_peers() -> None:
-    """Rank each company's direct rivals by how far they are in size, growth and margin. Prices play no part."""
+    """Rank each company's direct rivals by how many of the four checks they pass. Prices play no part."""
     from stockapp import data
-    from stockapp.peers import POINTS_LIMIT, SIZE_LIMIT
     from stockapp.tickers import PEERS
     pool = {a: b.split() for a, b in (x.split(":") for x in RIVALS.replace("\n", "|").split("|"))}
     todo, co = sorted({*pool, *(q for v in pool.values() for q in v)}), {}
@@ -311,16 +328,20 @@ def pick_peers() -> None:
         time.sleep(5 + 10 * k)
     print("No data for", todo)
     usd = {c: data.get_fx(c, "USD") for c in {v["currency"] for v in co.values()}}
+    for v in co.values():
+        v["cap_common"] = v["market_cap"] * usd[v["currency"]]
+    score = lambda t, q: (comps.ticks(co[t], co[q]), "".join(k[0] for k, v in comps.alike(co[t], co[q]).items() if v), "close" if comps.is_close(co[t], co[q]) else "")  # noqa: E731
+    all_, two, none = [], [], []
     for t, rivals in pool.items():
-        got = []
-        for q in rivals:
-            if t not in co or q not in co or not co[q]["pe_fwd"] > 0:
-                continue                                                # no profit expected, so no P/E to compare
-            a, b = co[t], co[q]
-            size = abs(np.log(b["market_cap"] * usd[b["currency"]] / (a["market_cap"] * usd[a["currency"]]))) / np.log(SIZE_LIMIT)
-            gaps = [size, *(abs(a[f] - b[f]) / POINTS_LIMIT for f in ("rev_growth", "op_margin"))]
-            got.append((sum(min(x, 2) for x in gaps), sum(x <= 1 for x in gaps), q))
-        print(f"{t:8} app uses {' '.join(PEERS[t]):20} ranking (gap, checks passed): " + ", ".join(f"{q} ({g:.1f}, {n})" for g, n, q in sorted(got)))
+        if t not in co:
+            continue
+        ranked = sorted(((*score(t, q), q) for q in rivals if q in co and co[q]["pe_fwd"] > 0), reverse=True)      # no profit expected, no P/E to compare
+        used = [score(t, q) for q in PEERS[t] if q in co]
+        all_ += [n for n, _, _ in used]
+        two += [t] * (sum(n >= 2 for n, _, _ in used) < 2)
+        none += [t] * (not any(c for _, _, c in used))
+        print(f"{t:8} app uses {' '.join(PEERS[t]):16} checks passed: " + ", ".join(f"{q} {n} {b} {c}".strip() for n, b, c, q in ranked))
+    print(f"{sum(n >= 2 for n in all_)} of {len(all_)} peers pass two checks or more. Fewer than two such peers: {two}. No close match ({len(none)}): {none}")
 
 
 def main() -> None:
@@ -331,7 +352,8 @@ def main() -> None:
     p, sales, F = panel()
     lasting_return(p, sales, F)
     mix_test(p)
-    bank_test(p)
+    bank_test(p, "Banks", (6020, 6099))
+    bank_test(p, "Insurers", (6311, 6399))
 
 
 if __name__ == "__main__":

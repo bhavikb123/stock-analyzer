@@ -65,8 +65,9 @@ too wide. The textbook formula held it 80% of the time, with a range that was a 
 4. **An odd mix can't flatter a company.** Your own mix is only called a high match if at least 3 of the 6 ready-made styles agree, and the
    balanced score always shows next to it.
 
-Checked on 57 real companies in December 2026: with no limits, some mix of weights could call every one of them a high match. With these
-rules 12 can be, and none of those scores under 60 with balanced weights.
+Checked on the app's 55 companies in December 2026: with no limits, some mix of weights could call every one of them a high match. With these
+rules 10 can be, and none of those scores under 60 with balanced weights ([the script](research/scorecard_study.py)). Changing what counts as
+good can't get around the rules either: weak spots and styles are always judged on the standard scale.
 
 A stock's volatility is the same number on Summary, Financials, Scorecard and Forecast: daily moves over the last year. Beta uses another
 window, 2 years of weekly moves, and the pages say so.

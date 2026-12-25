@@ -132,6 +132,7 @@ def test_a_half_answer_from_yahoo_is_named_and_not_kept(monkeypatch):
             calls.append(tk)
             return {"op_margin": .3 if len(calls) > 1 else float("nan"), "currency": "USD", "report_currency": "USD", "eps_fwd": 1.0, "price": 10.0}
         get_statements = staticmethod(lambda tk: "reports")
+        sound_ratios = staticmethod(lambda c, s, fx: c)
         get_earnings = staticmethod(lambda tk: None)
         get_analyst = staticmethod(lambda tk: {"targets": {"mean": 1.0}, "estimates": {"eps": {}, "revenue": {"0y": {}}}})
     monkeypatch.setattr(loaders, "_api", lambda: Api)
@@ -166,3 +167,26 @@ def test_learn_starts_with_a_few_terms(app):
     assert not at.exception and at.expander[0].label.startswith("Start here") and len(at.expander[0].markdown) == 8
     at.text_input[0].set_value("beta").run()
     assert not any(e.label.startswith("Start here") for e in at.expander)
+
+
+def test_a_ratio_that_cannot_be_right_is_rebuilt_from_the_accounts():
+    from stockapp import data
+    from stockapp.synthetic import fake_universe
+    u = fake_universe(10)
+    s, c = u["statements"]["DEMO01"], u["company"]["DEMO01"]
+    fine = data.sound_ratios(c, s)
+    assert fine["fixed"] == [] and fine["pb"] == c["pb"]
+    wrong = data.sound_ratios({**c, "pb": c["pb"] / 1500}, s)               # Berkshire: a B share over the book value of an A share
+    assert wrong["pb"] == pytest.approx(c["market_cap"] / (s.loc["equity"].iloc[-1] - np.nan_to_num(s.loc["preferred"].iloc[-1])))
+    assert "price to book" in wrong["fixed"][0]
+
+
+def test_summary_says_when_settings_are_the_users_own_and_can_reset_them(app):
+    assert "using your own settings" not in words(app)
+    for k, v in {"w_Value": 0, "w_Growth": 30, "f_recent": 100, "f_year": 0, "f_typical": 0}.items():
+        app.session_state[f"keep_{k}"] = app.session_state[f"saved_{k}"] = v
+    app.run()
+    w = words(app)
+    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "Our standard gives" in w and "standard formula" in w
+    next(b for b in app.button if b.label == "Reset to standard").click().run()
+    assert not app.exception and "using your own settings" not in words(app)

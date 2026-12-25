@@ -40,6 +40,12 @@ def live_prices(tk):
     return _api().get_prices(tk)
 
 
+@st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
+def live_prices_2008(tk):
+    """The 2008 crisis is older than the ten years we normally load."""
+    return _api().get_prices_between(tk, "2007-09-01", "2009-04-30")
+
+
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
 def live_many(tks):
     return _api().get_many_prices(list(tks))
@@ -90,7 +96,9 @@ def _fetch_facts(tk) -> dict:
         out = {k: j.result() for k, j in jobs.items()}
     if out["company"] is None:
         raise LookupError(tk)          # errors aren't cached, so the next visit tries again
-    out["company"] = _one_currency(out["company"])
+    c = out["company"] = _one_currency(out["company"])
+    fx = 1.0 if c["report_currency"] == c["currency"] else maybe(live_fx, c["report_currency"], c["currency"], default=float("nan"))
+    out["company"] = d.sound_ratios(c, out["statements"], fx)
     out["missing"] = missing_parts(tk, out)
     return out
 
@@ -339,12 +347,28 @@ def formula_id(cfg: ModelConfig) -> tuple:
     return (round(cfg.w_past / t, 4) if t else 0.0, *(round(x / v, 4) if v else 0.0 for x in (cfg.v_recent, cfg.v_year)))
 
 
+def same_backtest(s: Stock) -> bool:
+    """True if the user's formula only differs from the standard one in ways that can't be tested on the past."""
+    return formula_id(formula(s)) == formula_id(ModelConfig())
+
+
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
 def _forecast(tk, day, h, cfg: ModelConfig, _s: Stock):
     return forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True)
 
 
+def crash_table(s: Stock) -> dict:
+    """{crash: (the index's fall, what the stock did)}. The second is NaN if the prices didn't load, None if it wasn't trading at the start."""
+    out = {}
+    for name, (start, end, fall) in risk.CRASHES.get(s.bench, risk.CRASHES["S&P 500"]).items():
+        px = s.prices if s.sample or s.prices.index[0] <= pd.Timestamp(start) else _quiet("2008", s.ticker, live_prices_2008)
+        move = risk.crash_move(px, start, end) if px is not None and len(px) else float("nan")
+        out[name] = fall, None if px is not None and not ok(move) else move
+    return out
+
+
 def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
+    """The forecast with the user's formula. standard=True ignores their sliders. is_custom() says whether the two differ."""
     cfg = replace(ModelConfig() if standard else formula(s), n_sims=5000)
     return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, s)
 
@@ -409,10 +433,10 @@ def dcf_defaults(base) -> dict:
     return {k: round(getattr(base, f) * m, 1) for k, (f, m) in DCF_KEYS.items()}
 
 
-def dcf_inputs(s: Stock):
+def dcf_inputs(s: Stock, standard: bool = False):
     base = dcf_setup(s)[0]
     d = dcf_defaults(base)
-    return replace(base, **{f: kept(f"dcf_{k}_{s.ticker}", d[k]) / m for k, (f, m) in DCF_KEYS.items()})
+    return replace(base, **{f: (d[k] if standard else kept(f"dcf_{k}_{s.ticker}", d[k])) / m for k, (f, m) in DCF_KEYS.items()})
 
 
 def bank_defaults(s: Stock) -> dict:
@@ -479,55 +503,72 @@ def mix(s: Stock) -> dict[str, float]:
     return {m: kept(k, start[m]) for m, k in mix_keys(s).items()}
 
 
-def fair_values(s: Stock) -> dict[str, float]:
-    """Value per share by method. NaN where a method has no answer."""
+def is_insurer(s: Stock) -> bool:
+    return s.is_bank and "insurance" in s.company["industry"].lower()
+
+
+def peer_prices(s: Stock, standard: bool = False) -> tuple[pd.DataFrame, dict[str, int], pd.Series] | None:
+    """(the peer table, how many checks each peer passes, their weighted average), or None if fewer than two loaded."""
+    ps = load_peers(s, s.peers[:3] if standard else peer_list(s)) if s.company else []
+    if len(ps) < 2:
+        return None
+    df, ticks = comps.peer_table(s.company, ps), {p["ticker"]: comps.ticks(s.company, p) for p in ps}
+    return df, ticks, comps.typical(df, ticks)
+
+
+def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
+    """Value per share by method. NaN where a method has no answer. standard=True ignores the user's own settings."""
     out = dict.fromkeys(METHODS, float("nan"))
     if can_value(s) is None:
         try:
-            v = bank_value(s)["per_share"] if s.is_bank else dcf.value(dcf_inputs(s))["per_share"]
-            out["Cash flow model"] = v if v > 0 else float("nan")      # zero means the model can't value it, not that it's free
+            if s.is_bank:
+                d = bank_defaults(s)
+                v = dcf.excess_return_value(d["book"], d["roe"] / 100, d["pay"] / 100, d["ke"] / 100) if standard else bank_value(s)
+            else:
+                v = dcf.value(dcf_inputs(s, standard))
+            out["Cash flow model"] = v["per_share"] if v["per_share"] > 0 else float("nan")     # zero means the model can't value it, not that it's free
         except ValueError:
             pass
-    if s.company:                       # Yahoo gives profit per share in the currency the stock trades in
-        ps = load_peers(s, peer_list(s))
-        if len(ps) >= 2:
-            imp = comps.implied_prices(s.company, comps.peer_medians(comps.peer_table(s.company, ps)))
-            if imp:
-                out["Peer multiples"] = imp.get("Forward P/E", next(iter(imp.values())))
+    peers = peer_prices(s, standard)    # Yahoo gives profit per share in the currency the stock trades in
+    if peers:
+        imp = comps.implied_prices(s.company, peers[2])
+        if imp:
+            out["Peer multiples"] = imp.get("Forward P/E", next(iter(imp.values())))
     t = (s.analyst.get("targets") or {}).get("mean")
     if ok(t):
         out["Analyst targets"] = float(t)
     return out
 
 
-def blended(s: Stock) -> tuple[float, dict, dict]:
-    v = fair_values(s)
-    fair, share = comps.blend(v, mix(s))
+def blended(s: Stock, standard: bool = False) -> tuple[float, dict, dict]:
+    v = fair_values(s, standard)
+    fair, share = comps.blend(v, start_mix(s) if standard else mix(s))
     return fair, share, v
 
 
-# From our test on 3,461 past values (research/README.md): 92 in 100 were closer to the share price than TOO_FAR times,
-# and 3 in 4 closer than FAR times. When the methods were over APART times from each other, the result missed by 40% more.
-TOO_FAR, FAR, APART = 2.5, 1.75, 2.0
+APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
 
 
 def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[str]]:
-    """How far to trust this fair value: ("none", "shaky" or "rough", the reasons, worst first). Summary and Valuation both use it."""
+    """How far to trust this fair value: ("opinion", "none", "shaky" or "rough", the reasons, worst first). Summary and Valuation both use it."""
+    if share.get("Analyst targets", 0) > .5:
+        return "opinion", ["Targets tend to follow the price, so this lands near it whatever the business is worth."]
     used = [values[k] for k in share if values[k] > 0]
+    far, too_far = comps.FAR["insurer" if is_insurer(s) else "bank" if s.is_bank else "company"]
     none, shaky, mild = [], [], []
-    if not 1 / TOO_FAR < fair / s.price < TOO_FAR:
+    if not 1 / too_far < fair / s.price < too_far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, which is too far apart to trust.")
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
         none.append(f"{s.ticker} lost money until recently, so there's too little history to go on.")
     if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
-        shaky.append("Yahoo didn't send enough data on its peers, so they aren't counted.")
+        shaky.append("Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
     if len(used) > 1 and max(used) / min(used) > APART:
         shaky.append("The methods disagree a lot.")
-    if not none and not 1 / FAR < fair / s.price < FAR:
-        shaky.append("In our tests, 3 in 4 fair values landed closer to the price than this.")
+    if not none and not 1 / far < fair / s.price < far:
+        shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer.")
     if "Peer multiples" in share and not has_close_peer(s):
-        mild.append("None of its peers is a close match.")
-    return "none" if none else "shaky" if shaky else "rough", none + shaky + mild
+        mild.append(comps.why_not_close(s.company, load_peers(s, peer_list(s))))
+    return "none" if none else "shaky" if shaky else "rough", [x for x in none + shaky + mild if x]
 
 
 # ------------------------------------------------------------------ scorecard
@@ -540,10 +581,46 @@ def scale() -> pd.DataFrame:
     return st.session_state.get("scale_table", scorecard.default_scale())
 
 
-def rate_stock(s: Stock) -> pd.DataFrame | None:
+def own_scale() -> bool:
+    """Has the user changed what counts as good?"""
+    ends = ["Scores 0", "Scores 100"]
+    return not np.allclose(scale()[ends].astype(float), scorecard.default_scale()[ends], equal_nan=True)
+
+
+def rate_stock(s: Stock, standard: bool = False) -> pd.DataFrame | None:
+    """Every metric with its score, on the user's scale or the standard one."""
     if not s.company:
         return None
-    return scorecard.rate(s.company, s.statements, s.prices, s.market, s.beta, s.fx, scale())
+    return scorecard.rate(s.company, s.statements, s.prices, s.market, s.beta, s.fx, None if standard else scale())
+
+
+def judge(s: Stock) -> tuple[float, str, list[str], int]:
+    """The score with the user's weights and scale. See scorecard.judge."""
+    return scorecard.judge(scorecard.factor_scores(rate_stock(s)), weights(), scorecard.factor_scores(rate_stock(s, True)) if own_scale() else None)
+
+
+# ------------------------------------------------------------------ the user's own settings
+
+OWN = ("w_", "f_", "mix_", "dcf_", "bank_", "peers_")       # saved settings that change a result
+
+
+def own_settings(s: Stock) -> list[str]:
+    """Which headline results use the user's own settings instead of ours."""
+    base = {}
+    if can_value(s) is None:
+        base = {f"bank_{k}_{s.ticker}": v for k, v in bank_defaults(s).items() if k != "book"} if s.is_bank else {f"dcf_{k}_{s.ticker}": v for k, v in dcf_defaults(dcf_setup(s)[0]).items()}
+    base[f"peers_{s.ticker}"] = ", ".join(s.peers[:3])
+    return [name for name, own in (("score", weights() != scorecard.STYLES["Balanced"] or own_scale()),
+                                   ("fair value", mix(s) != start_mix(s) or any(kept(k, v) != v for k, v in base.items())),
+                                   ("forecast", is_custom())) if own]
+
+
+def reset_own():
+    """Back to the starting settings, everywhere."""
+    for k in list(st.session_state):
+        name = str(k).removeprefix("keep_").removeprefix("saved_")
+        if (name != k and name.startswith(OWN)) or str(k).startswith("held_") or k in ("scale_table", "scale_base", "scale_edit"):
+            del st.session_state[k]
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)

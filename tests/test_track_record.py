@@ -28,13 +28,26 @@ def test_alpha_does_not_depend_on_the_weekday(pair):
     alphas = [r["alpha"] for r in runs]
 
     def one_weekday(k):
-        r = pd.concat([p, m], axis=1).iloc[:len(p) - k].iloc[::-5].iloc[::-1].pct_change().dropna() - .04 / 52
+        r = pd.concat([p, m], axis=1).iloc[:len(p) - k].iloc[::-5].iloc[::-1].pct_change().dropna() - .04 * 5 / 252
         beta, a = np.polyfit(r.iloc[:, 1], r.iloc[:, 0], 1)
-        return a * 52
+        return a * 252 / 5
     assert np.ptp(alphas) < .5 * np.ptp([one_weekday(k) for k in range(5)])
     assert runs[0]["beta"] == pytest.approx(1.2, abs=.15)
     for r in runs:
         assert r["from_cash"] + r["from_market"] + r["alpha"] == pytest.approx(r["total"])
+
+
+def test_sharpe_and_alpha_use_the_same_average_returns(pair):
+    p, m = pair
+    at, a, b = risk.attribution(p, m, .04), risk.sharpe_parts(p, .04), risk.sharpe_parts(m, .04)
+    assert at["total"] == pytest.approx(.04 + a["extra"]) and at["from_market"] == pytest.approx(at["beta"] * b["extra"])
+
+
+def test_true_rate_is_the_wilson_interval():
+    from stockapp.backtest import true_rate
+    assert true_rate(50, 61) == pytest.approx((.705, .896), abs=.002)
+    lo, hi = true_rate(10, 10)
+    assert .6 < lo < 1 and hi == pytest.approx(1)
 
 
 def test_sharpe_boxes_divide_to_the_answer(pair):

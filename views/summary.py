@@ -23,6 +23,11 @@ if what:
         st.caption(f"Source: {what['source']}")
 
 # ---- four headline answers
+own = loaders.own_settings(s)
+if own:
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="own_settings"):
+        st.markdown(f":orange[:material/tune:] **You're using your own settings** for the {' and '.join([', '.join(own[:-1]), own[-1]] if own[1:] else own)}.", width="content")
+        st.button("Reset to standard", icon=":material/restart_alt:", on_click=loaders.reset_own)
 cols = st.columns(4)
 
 
@@ -32,29 +37,33 @@ def tile(col, title, term, value, note, page, link):
         st.page_link(f"views/{page}.py", label=link, icon=":material/arrow_forward:", icon_position="right")
 
 
-m = loaders.rate_stock(s)
-factors = scorecard.factor_scores(m) if m is not None else None
-sc, word, weak, _ = scorecard.judge(factors, loaders.weights()) if m is not None else (float("nan"), "", [], 0)
+sc, word, weak, _ = loaders.judge(s) if c else (float("nan"), "", [], 0)
 note = "company data didn't load"
 if ok(sc):
-    note = f"{word} with your weights." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
+    plain = scorecard.styles(scorecard.factor_scores(loaders.rate_stock(s, True)))["Balanced"]
+    note = f"{word} with {'your own settings' if 'score' in own else 'Balanced weights'}." + (f" Our standard gives {plain:.0f}." if "score" in own else "") + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
 tile(cols[0], "Your score", "scorecard", f"{sc:.0f} / 100" if ok(sc) else "n/a", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
 big, note = money(fair, s.cur), "not enough data"
 if ok(fair):
     level, reasons = loaders.fair_note(s, fair, share, values)
-    note = f"{pct(fair / s.price - 1, 0, True)} against today's price. "
+    gap = fair / s.price - 1
+    note = f"{pct(gap, 0, True)} against today's price. "
     if level == "none":
-        big, note = "Not reliable", f"Our methods give {big}. {reasons[0]}"
+        big, note = "Not reliable", f"{'Your settings' if 'fair value' in own else 'Our methods'} give {big}. {reasons[0]}"
+    elif level == "opinion":
+        note += "Mostly analyst targets, because of your weights."
     else:
-        note += ("This one is shaky. " if level == "shaky" else "A rough guide. ") + (reasons[0] if reasons else "")
-tile(cols[1], "Our fair value", "fair_value", big, note, "valuation", "See why")
-f = loaders.get_forecast(s, 252)
+        note += {"shaky": "Shaky", "rough": "A rough guide"}[level] + (", and not proof it's overpriced: our methods are careful." if gap < -.1 else ", and not a sign to buy." if gap > .1 else ".")
+    if "fair value" in own and ok(plain := loaders.blended(s, standard=True)[0]):
+        note += f" Our standard gives {money(plain, s.cur)}."
+tile(cols[1], "Fair value, your settings" if "fair value" in own else "Our fair value", "fair_value", big, note, "valuation", "See why")
+f, f0 = loaders.get_forecast(s, 252), loaders.get_forecast(s, 252, standard=True)
 tile(cols[2], "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
-     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations", "forecast", "See the forecast")
+     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (f". The standard formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else ""), "forecast", "See the forecast")
 ev = loaders.evidence()["252"]
-tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", "one-year ranges were right in our tests. The goal is 80", "track_record", "Check the record")
+tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", ("one-year ranges were right in our tests" if "forecast" not in own else "is for the standard formula, not yours") + ". The goal is 80", "track_record", "Check the record")
 
 # ---- key numbers
 bench = s.bench if s.sample else f"the {s.bench}"
@@ -148,7 +157,7 @@ with b:
             stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now", big=True)
         if rt and sum(rt.values()):
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
-            st.caption(f"Ratings lean positive: {RATINGS_MIX['buy']:.0%} of those on S&P 500 stocks are buys and {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})). So read the target too.")
+            st.caption(f"Both lean positive: {RATINGS_MIX['buy']:.0%} of ratings on S&P 500 stocks are buys and only {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})), and targets tend to be too high.")
         st.markdown("**What they look at, and why it matters**")
         insurer = "insurance" in ((c or {}).get("industry") or "").lower()
         st.markdown("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
@@ -164,18 +173,21 @@ with b:
             ("Credit losses", "Loans that won't be paid back. They rise in a recession"),
             ("Fees and trading", "Income from cards, advice and markets, which jumps around"),
         ] if s.is_bank else [
-            ("Sales", "Units sold × price. Everything else is a share of this number"),
+            ("Sales", "Units sold × price. It's where profit starts"),
             ("Costs and margins", "They decide how much of each sale is left as profit"),
             ("The economy and interest rates", "Customers spend less in a slowdown, and debt costs more when rates rise"),
         ]),
             ("Number of shares", "Fewer shares means more profit for each one"),
         ], columns=["Factor", "Why"]).set_index("Factor"))
-        with st.expander("How that becomes a price target"):
+        if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
+            st.markdown("**How an estimate becomes a price target**")
+            equation(("EPS estimate", money(nxt["avg"], s.cur), "next financial year"), "×",
+                     ("P/E", f"{tg['mean'] / nxt['avg']:.1f}x", "what this target implies"), "=", ("Average target", money(tg["mean"], s.cur), "a year from now"))
+        with st.expander("Where these numbers come from"):
             st.markdown(("Income minus costs, losses and tax" if s.is_bank else "Sales minus costs, interest and tax") + " gives profit. Divided by the number of shares, that's the **EPS estimate**. "
                         "Many analysts then multiply it by the **P/E ratio** they think is fair, and others use a **DCF**.")
-            if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
-                equation(("EPS estimate, next financial year", money(nxt["avg"], s.cur), f"average of {nxt['numberOfAnalysts']:.0f} analysts" if ok(nxt.get("numberOfAnalysts", float("nan"))) else "average"), "×",
-                         ("P/E that fits", f"{tg['mean'] / nxt['avg']:.1f}x", "target ÷ estimate"), "=", ("Average price target", money(tg["mean"], s.cur), "a year from now"))
+            if ok(nxt.get("numberOfAnalysts", float("nan"))):
+                st.markdown(f"The EPS estimate is the average of {nxt['numberOfAnalysts']:.0f} analysts. The P/E is the target ÷ that estimate, so it's what they pay for each \\$1 of expected profit, on average.")
             if tg.get("low") and tg.get("high"):
                 st.markdown(esc(f"They don't agree: targets run from {money(tg['low'], s.cur)} to {money(tg['high'], s.cur)}. The average hides that."))
             st.caption("Averages come from Yahoo Finance. Targets are often wrong, and analysts may change them after the price has already moved.")

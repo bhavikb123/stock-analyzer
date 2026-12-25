@@ -60,8 +60,8 @@ METRICS = [
     Metric("div_yield", "Income", "Dividend yield", 0.0, 0.04, "%", "div_yield"),
 ]
 
-# Checked on 57 real companies in December 2026. With no limits, some mix of weights could call every one of them a high match.
-# The first two bring that down to 20, but one of them scored only 54 with Balanced weights. With the third it's 12, and none is under 60.
+# Checked on 55 real companies in December 2026 (research/scorecard_study.py). With no limits, some mix of weights could call every one
+# of them a high match. The first two bring that down to 19, but one scored only 54 with Balanced weights. With the third it's 10, and none is under 60.
 MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
 WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
 AGREE = 3           # a custom mix is only a high match if this many of the six styles say so too
@@ -87,6 +87,11 @@ STYLE_NOTES = {
     "Income": "Looks for companies that pay a good dividend and can afford to keep paying it. The risk: a very high dividend can be a sign that a cut is coming.",
     "Low risk": "Looks for calm stocks with strong finances that tend to fall less in bad markets. The risk: they often lag when markets rise.",
 }
+
+
+def name_in_text(label: str) -> str:
+    """A metric's name in the middle of a sentence: "Growth, last 3 years" -> "growth, last 3 years", but "ROIC" stays."""
+    return label if label[:2].isupper() else label[0].lower() + label[1:]
 
 
 def default_scale() -> pd.DataFrame:
@@ -203,11 +208,16 @@ def verdict(score: float, weak: list[str], agree: int | None = None) -> str:
     return "High match" if score >= HIGH and not weak and (agree is None or agree >= AGREE) else "Partial match" if score >= PARTIAL else "Low match"
 
 
-def judge(factors: pd.Series, weights: dict[str, float]) -> tuple[float, str, list[str], int]:
-    """(score, word, weak spots, how many of the six styles call it a high match). Every page uses this one."""
-    score, weak = total(factors, weights)[0], weak_spots(factors)
-    agree = sum(verdict(x, weak) == "High match" for x in styles(factors).values())
-    return score, verdict(score, weak, None if weights in STYLES.values() else agree), weak, agree
+def judge(factors: pd.Series, weights: dict[str, float], standard: pd.Series | None = None) -> tuple[float, str, list[str], int]:
+    """(score, word, weak spots, how many of the six styles call it a high match). Every page uses this one.
+
+    `standard`: the qualities on our own scale, when the user has changed it. Weak spots and the styles are always judged
+    on that one, or a kinder scale could hide a weakness."""
+    base = factors if standard is None else standard
+    score, weak = total(factors, weights)[0], weak_spots(base)
+    agree = sum(verdict(x, weak) == "High match" for x in styles(base).values())
+    ours = standard is None and weights in STYLES.values()
+    return score, verdict(score, weak, None if ours else agree), weak, agree
 
 
 def add_up(values: pd.Series) -> pd.Series:

@@ -3,6 +3,7 @@
 Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick
 peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
 Return on capital needs every peer's full accounts, so margin stands in for it. Banks are checked on return on equity.
+Each peer counts once for every check it passes, so the most alike ones decide the value.
 """
 from __future__ import annotations
 
@@ -35,30 +36,47 @@ def peer_table(company: dict, peers: list[dict]) -> pd.DataFrame:
     return df
 
 
-def peer_medians(df: pd.DataFrame) -> pd.Series:
-    """Median, not average: one peer on 200x earnings would wreck an average."""
-    return df.iloc[1:][list(COLUMNS)].median()
+MAX_MULTIPLE = 100      # a P/E above this says the profit is close to zero, and one of them would wreck an average
 
 
-def implied_prices(company: dict, med: pd.Series) -> dict[str, float]:
-    """The share price if this company traded at its peers' median P/E."""
+def counts(df: pd.DataFrame, ticks: dict[str, int], lab: str = "Forward P/E") -> pd.Series:
+    """How much each peer counts for, as shares of 1: once for every check it passes. Equally if none passes any."""
+    x = df[lab].iloc[1:]
+    use = x.notna() & (x <= MAX_MULTIPLE if COLUMNS[lab][2] else True)
+    w = pd.Series({t: ticks.get(t, 0) for t in x.index}, dtype=float).where(use, 0.0)
+    if not w.sum():
+        w = use.astype(float)
+    return w / w.sum() if w.sum() else w
+
+
+def typical(df: pd.DataFrame, ticks: dict[str, int]) -> pd.Series:
+    """The peers' average on every measure, weighted by how alike they are."""
+    out = {}
+    for lab in COLUMNS:
+        w = counts(df, ticks, lab)
+        out[lab] = float((df[lab].iloc[1:].fillna(0) * w).sum()) if w.sum() else float("nan")
+    return pd.Series(out)
+
+
+def implied_prices(company: dict, typ: pd.Series) -> dict[str, float]:
+    """The share price if this company traded at its peers' P/E."""
     out = {}
     for lab, eps in (("P/E", company["eps"]), ("Forward P/E", company["eps_fwd"])):
-        if math.isfinite(eps) and eps > 0 and math.isfinite(med[lab]):
-            out[lab] = float(eps * med[lab])
+        if math.isfinite(eps) and eps > 0 and math.isfinite(typ[lab]):
+            out[lab] = float(eps * typ[lab])
     return out
 
 
-def reading(df: pd.DataFrame, bank: bool = False) -> list[str]:
-    """Plain-English comparison. Describes, never recommends. Banks are read on return on equity, like the table."""
-    me, med, out = df.iloc[0], peer_medians(df), []
+def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
+    """Plain-English comparison with the peers' average. Describes, never recommends. Banks are read on return on equity, like the table."""
+    me, out = df.iloc[0], []
     lab = "Forward P/E" if np.isfinite(me["Forward P/E"]) else "P/E"
-    two = df[lab].iloc[1:].notna().sum() == 2
-    their, peer = ("the average of its two peers", "that average") if two else ("the middle one of its peers", "the middle peer")
+    their = peer = "its peers"
     if np.isfinite(me[lab]) and np.isfinite(med[lab]):
         d = me[lab] / med[lab] - 1
         out.append(f"Investors pay **\\${me[lab]:.0f}** for each \\$1 of profit {'expected over the next 12 months' if 'F' in lab else 'from the last 12 months'} ({'forward P/E' if 'F' in lab else 'P/E'}), "
-                   + (f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than for {their} (\\${med[lab]:.0f})."
+                   + (f"**{d + 1:.0f} times as much** as for {their} (\\${med[lab]:.0f})." if d > 1.5 else
+                      f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than for {their} (\\${med[lab]:.0f})."
                       if abs(d) > 0.05 else f"about the same as for {their} (\\${med[lab]:.0f})."))
     earns = "Return on equity" if bank else "Operating margin"
     gap = {c: (me[c] - med[c]) * 100 for c in ("Revenue growth", earns)
@@ -116,14 +134,35 @@ def alike(company: dict, peer: dict) -> dict[str, bool | None]:
             "Growth": near("rev_growth"), "Margin": near("roe" if is_financial(company) else "op_margin")}
 
 
+def ticks(company: dict, peer: dict) -> int:
+    return sum(map(bool, alike(company, peer).values()))
+
+
 def is_close(company: dict, peer: dict) -> bool:
-    return sum(map(bool, alike(company, peer).values())) >= CLOSE and not times_size(company, peer) > TOO_FAR
+    return ticks(company, peer) >= CLOSE and not times_size(company, peer) > TOO_FAR
+
+
+def why_not_close(company: dict, peers: list[dict]) -> str:
+    """What keeps the most alike peer from being a close match. Empty if a number is missing, because then we can't tell."""
+    p = max(peers, key=lambda q: (ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
+    size = times_size(company, p)
+    if ticks(company, p) >= CLOSE:
+        bigger = p.get("cap_common", p["market_cap"]) > company["market_cap"]
+        return f"Even its closest peer, {p['ticker']}, is about {size:.0f} times {'bigger' if bigger else 'smaller'}."
+    if None in alike(company, p).values():
+        return ""
+    names = {"Business": "industry", "Size": "size", "Growth": "growth", "Margin": "return on equity" if is_financial(company) else "profit margin"}
+    off = [names[k] for k, v in alike(company, p).items() if not v]
+    return f"Even its closest peer, {p['ticker']}, differs in {', '.join(off[:-1])}{' and ' if len(off) > 1 else ''}{off[-1]}."
 
 
 # Where the weights start, in %. Tested on SEC filings and set next to how professionals do it (research/README.md).
 # For slower growers anything from 10% to 50% for the DCF came about equally close, and for fast ones less was better,
 # so the exact numbers are judgements. Peers that don't match well add a warning, not other weights.
 FAST = 0.10
+# How far a fair value can be from the price before we call it shaky, and before we don't trust it at all, in times.
+# In the same test 3 in 4 values were closer than the first and 92 in 100 closer than the second. Each group has its own.
+FAR = {"company": (1.8, 2.55), "bank": (1.35, 1.6), "insurer": (1.5, 1.9)}
 KINDS = {
     "steady": {"Cash flow model": 40, "Peer multiples": 60, "Analyst targets": 0},
     "fast": {"Cash flow model": 20, "Peer multiples": 80, "Analyst targets": 0},

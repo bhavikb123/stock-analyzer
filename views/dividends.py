@@ -50,9 +50,9 @@ def pays():
     start, end = a["yearly"].get(a["grew_from"]), a["yearly"].get(a["grew_to"])
     stat(r[1], f"{a['span']}-year growth" if a["span"] else "Growth", "div_growth", f"{pct(a['growth'], sign=True)} a year" if a["span"] else "n/a",
          f"{per(start)} in {a['grew_from']}, {per(end)} in {a['grew_to']}" if a["span"] else "needs two full years in a row", big=True)
-    real = dv.after_inflation(a, cpi)
+    real, cut = dv.after_inflation(a, cpi), dv.before_the_cut(a, cpi, s.asof)
     stat(r[2], "Growth after inflation", "real", f"{pct(real['real'], sign=True)} a year" if real else "n/a",
-         f"prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
+         f"since {a['grew_from']}, but it's still far below {cut['year']}" if real and cut and cut["below"] > .25 else f"since {a['grew_from']}, but still below {cut['year']}" if real and cut else f"prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
     stat(r[3], "Raised in a row", "div_growth", f"{a['streak']}{'+' if a['streak_from_start'] and a['streak'] else ''} year{'s' * (a['streak'] != 1)}",
          f"at least, as the data starts in {a['since']}" if a["streak_from_start"] and a["streak"] else "years with a higher dividend" if a["streak"] else "no raise in the latest year",
          big=True)
@@ -73,8 +73,13 @@ def pays():
     if real:
         won = real["real"] > CLOSE_CALL
         same = abs(real["real"]) <= CLOSE_CALL
-        st.markdown(esc(f"**{('Just about' if real['real'] >= 0 else 'Not quite') if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
-                        f"It was {per(end)}, so it buys {'about the same' if same else 'more than before' if won else 'less than before'}."))
+        if cut:
+            st.markdown(esc(f"**Not since its cut.** To buy what {per(cut['was'])} bought in {cut['year']}, the dividend had to reach {per(cut['needed'])} by {a['grew_to']}. It was {per(end)}, so it buys {cut['below']:.0%} less."))
+            if won:
+                st.caption(f"It has grown {pct(real['real'], sign=True)} a year after inflation since {a['grew_from']}, but that starts from the low point.")
+        else:
+            st.markdown(esc(f"**{('Just about' if real['real'] >= 0 else 'Not quite') if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
+                            f"It was {per(end)}, so it buys {'about the same' if same else 'more than before' if won else 'less than before'}."))
         equation(("1 + dividend growth", f"{1 + a['growth']:.4f}", "a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", "a year"), "− 1 =",
                  ("Growth after inflation", f"{pct(real['real'], 1, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
     y = a["yearly"]

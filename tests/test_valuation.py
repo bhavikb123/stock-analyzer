@@ -70,9 +70,28 @@ def table(mine, theirs):
 
 
 def test_banks_are_described_by_return_on_equity_and_never_by_margin():
-    text = " ".join(peers.reading(table({"roe": .16, "op_margin": .45}, {"roe": .10, "op_margin": .30}), bank=True))
+    read = lambda df, bank=False: " ".join(peers.reading(df, peers.typical(df, dict.fromkeys("ABC", 1)), bank))  # noqa: E731
+    text = read(table({"roe": .16, "op_margin": .45}, {"roe": .10, "op_margin": .30}), True)
     assert "It earns **6 cents more** a year" in text and "return on equity" in text and "margin" not in text
-    assert "It keeps **15 cents more** of each" in " ".join(peers.reading(table({"op_margin": .45}, {"op_margin": .30})))
+    assert "It keeps **15 cents more** of each" in read(table({"op_margin": .45}, {"op_margin": .30}))
+
+
+def test_the_most_alike_peers_count_for_the_most():
+    df = table({}, {})
+    df.loc[["A", "B", "C"], "Forward P/E"] = [10.0, 20.0, 40.0]
+    assert peers.counts(df, {"A": 3, "B": 1, "C": 0}).tolist() == [.75, .25, 0]
+    assert peers.typical(df, {"A": 3, "B": 1, "C": 0})["Forward P/E"] == pytest.approx(12.5)
+    assert peers.typical(df, dict.fromkeys("ABC", 0))["Forward P/E"] == pytest.approx(70 / 3)          # nobody is alike, so all count the same
+    df.loc["A", "Forward P/E"] = 400.0                                                              # hardly any profit: left out
+    assert peers.typical(df, {"A": 3, "B": 1, "C": 1})["Forward P/E"] == pytest.approx(30)
+    df.loc[["B", "C"], "Forward P/E"] = np.nan
+    assert np.isnan(peers.typical(df, {"A": 3, "B": 1, "C": 1})["Forward P/E"])
+
+
+def test_it_says_what_keeps_the_closest_peer_from_matching():
+    me = company(ticker="ME")
+    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9), company(ticker="C", industry="Oil", rev_growth=.5)]) == "Even its closest peer, B, is about 9 times bigger."
+    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9, op_margin=.1)]) == "Even its closest peer, B, differs in size and profit margin."
 
 
 def test_banks_are_compared_on_return_on_equity():
@@ -197,16 +216,21 @@ def test_reverse_dcf_holds_for_any_company(g, m, w, age, k):
 
 # ---- one scale of trust, for Summary and Valuation
 
-@pytest.mark.parametrize("fair, model, peer, level", [(80, 80, 80, "rough"), (120, 100, 130, "rough"), (90, 50, 110, "shaky"), (55, 50, 58, "shaky"), (190, 185, 195, "shaky"),
-                                                      (16, 15, 17, "none"), (300, 310, 290, "none")])
-def test_how_far_to_trust_a_value(monkeypatch, fair, model, peer, level):
+@pytest.mark.parametrize("industry, fair, model, peer, level", [
+    ("Chips", 60, 60, 60, "rough"), ("Chips", 90, 50, 110, "shaky"), ("Chips", 55, 50, 58, "shaky"), ("Chips", 190, 185, 195, "shaky"), ("Chips", 16, 15, 17, "none"), ("Chips", 300, 310, 290, "none"),
+    ("Banks - Regional", 80, 80, 80, "rough"), ("Banks - Regional", 70, 70, 70, "shaky"), ("Banks - Regional", 60, 60, 60, "none"),     # banks sit closer to their price, so their limits are tighter
+    ("Insurance - Diversified", 70, 70, 70, "rough"), ("Insurance - Diversified", 60, 60, 60, "shaky"), ("Insurance - Diversified", 50, 50, 50, "none")])
+def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, level):
     from types import SimpleNamespace
 
     import loaders
     monkeypatch.setattr(loaders, "has_close_peer", lambda s: True)
     monkeypatch.setattr(loaders, "peer_list", lambda s: ["B"])
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
-    s = SimpleNamespace(price=100.0, is_bank=True, company={"x": 1}, ticker="A")
+    monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False}))
+    s = SimpleNamespace(price=100.0, is_bank=industry != "Chips", company={"industry": industry}, ticker="A")
     got, reasons = loaders.fair_note(s, fair, {"Cash flow model": .4, "Peer multiples": .6}, {"Cash flow model": model, "Peer multiples": peer})
     assert got == level and bool(reasons) == (level != "rough")
-    assert loaders.fair_note(s, 80, {"Cash flow model": 1.0}, {"Cash flow model": 80})[0] == "shaky"       # Yahoo sent no peers
+    assert loaders.fair_note(s, 90, {"Cash flow model": 1.0}, {"Cash flow model": 90})[0] == "shaky"       # Yahoo sent no peers
+    # Leaning on analysts can't make the answer look more trustworthy
+    assert loaders.fair_note(s, 100, {"Analyst targets": .6, "Peer multiples": .4}, {"Analyst targets": 100, "Peer multiples": 100})[0] == "opinion"

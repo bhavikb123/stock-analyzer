@@ -174,3 +174,12 @@ def test_descriptions_stop_at_whole_sentences():
 def test_every_listed_company_has_an_article():
     assert not [t for t in TOP_50 if t not in WIKI]
     assert all(t in WIKI for t in PEERS if t.endswith(".TO")) and all(WIKI[t] for t in CROSS_LISTED)
+
+
+def test_growth_after_a_deep_cut_is_compared_with_before_the_cut():
+    cpi = pd.Series({y: 100 * 1.03 ** (y - 2016) for y in range(2016, 2027)})
+    a = dv.analyse(pay({2016: 1, 2017: .5, 2018: .1, 2019: .02, 2020: .02, 2021: .05, 2022: .1, 2023: .2, 2024: .3, 2025: .4, 2026: .4}), 50.0, NOW)
+    cut = dv.before_the_cut(a, cpi, NOW)
+    assert dv.after_inflation(a, cpi)["real"] > .4 and cut["year"] == 2016 and cut["below"] > .6
+    back = dv.analyse(pay({2016: 1, 2017: 1, 2018: .5, 2019: 1, 2020: 1.1, 2021: 1.2, 2022: 1.3, 2023: 1.4, 2024: 1.5, 2025: 1.6, 2026: 1.6}), 50.0, NOW)
+    assert dv.before_the_cut(back, cpi, NOW) is None                                        # it has caught up, so the cut is history

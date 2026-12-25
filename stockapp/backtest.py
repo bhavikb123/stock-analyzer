@@ -93,6 +93,13 @@ def cluster_ci(values, dates, n_boot: int = 2000, seed: int = 0) -> tuple[float,
     return float(lo), float(hi)
 
 
+def true_rate(right: int, tests: int) -> tuple[float, float]:
+    """Where the true success rate probably is after a few separate tests (Wilson 95% interval)."""
+    z, p = 1.96, right / tests
+    mid, half = p + z**2 / (2 * tests), z * np.sqrt(p * (1 - p) / tests + z**2 / (4 * tests**2))
+    return float((mid - half) / (1 + z**2 / tests)), float((mid + half) / (1 + z**2 / tests))
+
+
 def interval_score(actual, lo, hi) -> np.ndarray:
     """Width of the range plus a fine for missing it (Winkler score). Lower is better, so a
     lazily wide range can't win."""

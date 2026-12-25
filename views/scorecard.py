@@ -7,7 +7,7 @@ import loaders
 from stockapp import scorecard as sc
 from stockapp.tickers import TOP_50
 from stockapp.weights import round_100
-from ui import BLUE, GREY, INK, esc, held_key, label, ok, pct, read_this, show, split_100, stat, style, times
+from ui import BLUE, GREY, INK, esc, held_key, label, ok, pct, show, split_100, stat, style, times
 
 s = loaders.current()
 if not s.company:
@@ -26,28 +26,30 @@ W = loaders.weights()
 match = next((n for n, w in sc.STYLES.items() if w == W), None)
 metrics = loaders.rate_stock(s)
 factors = sc.factor_scores(metrics)
+own = loaders.own_scale()
+standard = sc.factor_scores(loaders.rate_stock(s, True)) if own else factors        # weak spots and styles are always judged on our scale
 score, share = sc.total(factors, W)
 shown = round_100(share.to_dict())      # after anything unmeasured drops out
-others = sc.styles(factors)
+others = sc.styles(standard)
 if not ok(score):
     st.info("There isn't enough data to score this company right now.")
     st.stop()
-_, word, weak, agree = sc.judge(factors, W)
+_, word, weak, agree = loaders.judge(s)
 RULE = {"High match": f"{sc.HIGH} or more, with no weak spot", "Low match": f"Under {sc.PARTIAL}",
         "Partial match": f"Between {sc.PARTIAL} and {sc.HIGH - 1}" if round(score) < sc.HIGH else f"{sc.HIGH} or more, but it has a weak spot" if weak else
         f"{sc.HIGH} or more, but only {agree} of the 6 investing styles {'agrees' if agree == 1 else 'agree'}" if agree else f"{sc.HIGH} or more, but none of the 6 investing styles agree"}[word]
-beside = "" if match else f" <span class='sub' style='white-space:nowrap'>Balanced gives {others['Balanced']:.0f}</span>"
+beside = "" if match == "Balanced" and not own else f" <span class='sub' style='white-space:nowrap'>{'The standard scale' if own else 'Balanced'} gives {others['Balanced']:.0f}</span>"
 
 box = st.container()                    # the score stays in view on a phone for as long as this box is on screen
 with box.container(key="score_top"):
-    stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100 · {word}{beside}", f"{RULE}. Uses your {match or 'custom'} weights. Not a view on whether to buy.", big=True)
+    stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100 · {word}{beside}", f"{RULE}. Uses your {match or 'custom'} weights{' and your own scale' if own else ''}. Not a view on whether to buy.", big=True)
 if weak:
-    box.markdown(f":orange[:material/warning:] **Weak spot{'s' if len(weak) > 1 else ''}:** " + ", ".join(f"{f} scores {factors[f]:.0f}" for f in weak)
-                 + f". Anything under {sc.WEAK} is a weak spot, and your weights can't hide it.")
+    box.markdown(f":orange[:material/warning:] **Weak spot{'s' if len(weak) > 1 else ''}:** " + ", ".join(f"{f} scores {standard[f]:.0f}" for f in weak)
+                 + f". Anything under {sc.WEAK} is a weak spot, and {'neither your weights nor your scale' if own else 'your weights'} can{'' if own else "'t"} hide it.")
 left, right = box.columns([2, 3], gap="large")
 with left:
     label("What matters to you?", "scorecard", heading=True)
-    st.caption("Think of it as splitting \\$100, so it always adds up to 100%. The sliders you've already set stay put, and the others make room.")
+    st.caption("Think of it as splitting \\$100, so it always adds up to 100%. The sliders you've already set stay put, unless the rest can't reach 100% without them.")
     st.markdown("**Start from an investing style**")
     with st.container(horizontal=True, gap="xsmall"):
         for n in sc.STYLES:
@@ -65,14 +67,18 @@ with right:
     fig = style(fig, "Score by quality", 330, legend=False, ygrid=False)
     fig.update_layout(hovermode="closest")
     show(fig)
-    read_this("longer bars are stronger." + (" Grey ones don't count, because you gave them no weight." if ((share <= 0) & factors.notna()).any() else ""))
+    if ((share <= 0) & factors.notna()).any():
+        st.caption("Grey bars don't count, because you gave them no weight.")
+    zero = [x for x in metrics.itertuples() if x.score == 0 and x.factor != "Income" and x.factor not in weak]
+    if zero:
+        st.caption("**Hidden by the averages:** " + ", ".join(f"{sc.name_in_text(x.label)} scores 0, inside {x.factor.lower()}" for x in zero) + ".")
     un = [f for f in factors.index if pd.isna(factors[f])]
     if un:
         st.caption(f"Not measured for this company: {', '.join(un).lower()}. "
                    f"Its weight is shared among the others, and none goes over {sc.MAX_WEIGHT}%.")
     thin = metrics.groupby("factor")["score"].agg(["count", "size"])
     for f in thin.index[(thin["count"] == 1) & (thin["size"] > 1)]:
-        gone = [x.label[0].lower() + x.label[1:] if not x.label[:2].isupper() else x.label for x in metrics[metrics["factor"] == f].itertuples() if not ok(x.score)]
+        gone = [sc.name_in_text(x.label) for x in metrics[metrics["factor"] == f].itertuples() if not ok(x.score)]
         st.caption(f"**{f}** rests on one number here, because Yahoo doesn't have its {' or '.join(gone)}.")
     if s.is_bank:
         st.caption("**Banks and insurers** get one test of financial strength, the equity cushion. Yahoo doesn't have their bad loans or official capital ratio, so read this score as less complete.")
@@ -81,11 +87,13 @@ with right:
     says = {n: sc.verdict(v, weak) for n, v in others.items()}
     counts = [(w, list(says.values()).count(w)) for w in ("High match", "Partial match", "Low match") if w in says.values()]
     split = " and ".join(f"{k}{' of 6 styles' if i == 0 else ''} call{'s' * (k == 1)} it a {w.lower()}" for i, (w, k) in enumerate(counts))
-    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**. "
+    near = len(counts) > 1 and round(hi) - round(lo) <= 10
+    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**" + (" on our standard scale. " if own else ". ")
                 + (f"All six styles call it a **{counts[0][0].lower()}**" + (", so the weights don't change the answer much." if hi - lo < 20 else ", but the scores are far apart, so it depends on what you want from a stock.")
-                   if len(counts) == 1 else f"**{split}**, so the answer depends on what you want from a stock.")
+                   if len(counts) == 1 else f"**{split}**. The scores are close, so the styles nearly agree. It just sits near the line between the two." if near else
+                   f"**{split}**, so the answer depends on what you want from a stock.")
                 + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else ""))
-    st.dataframe(pd.DataFrame({n: [f"{v:.0f}", says[n].split()[0]] for n, v in others.items()}, index=["Score", "Match"]))
+    st.table(pd.DataFrame({"Score": [f"{v:.0f}" for v in others.values()], "Match": [says[n].split()[0] for n in others]}, index=pd.Index(others, name="Style")))
 
 t1, t2, t3 = st.tabs(["What's behind the score", "Compare companies", "What counts as good"])
 with t1:
@@ -137,7 +145,7 @@ with t2:
         rows = {}
         for tk, (nm, bank, v) in got.items():
             fs = sc.factor_scores(sc.score_metrics(v, bank, loaders.scale()))
-            total, said, bad, _ = sc.judge(fs, W)
+            total, said, bad, _ = sc.judge(fs, W, sc.factor_scores(sc.score_metrics(v, bank)) if own else None)
             rows[tk] = {"Company": nm, "Your score": total, "Match": said.split()[0] if ok(total) else "n/a", "Weak spots": ", ".join(bad) or "None", **fs.to_dict()}
         tab = pd.DataFrame(rows).T
         nums = ["Your score", *sc.FACTORS]
@@ -147,7 +155,7 @@ with t2:
         st.dataframe(tab, height=min(35 * len(tab) + 38, 560), column_config={
             "Your score": st.column_config.ProgressColumn("Your score", format="%.0f", min_value=0, max_value=100)}
             | {c: st.column_config.NumberColumn(c, format="%.0f") for c in nums[1:]})
-        st.caption(f"A company can score {sc.HIGH} or more and still be a partial match, if one of its qualities is under {sc.WEAK}" + ("." if match else f" or fewer than {sc.AGREE} of the 6 styles agree with your mix."))
+        st.caption(f"A company can score {sc.HIGH} or more and still be a partial match, if one of its qualities is under {sc.WEAK}" + ("." if match and not own else f" or fewer than {sc.AGREE} of the 6 styles agree with your mix."))
         if s.ticker in tab.index and len(tab) > 1:
             st.markdown(f"**{s.name}** ranks **{tab.loc[s.ticker, 'Rank']} of {len(tab)}** with your weights.")
         gone = [t for t in ask[1] if t not in got]
@@ -155,10 +163,19 @@ with t2:
             st.caption(f"Yahoo Finance didn't return {', '.join(gone)}. Press \"Rank them\" to try again.")
 with t3:
     st.markdown("Each metric scores 0 to 100 on a straight line between these two values. Double-click a number to change it.")
+    st.caption("Weak spots and the six styles always use the standard values, so a kinder scale can't make a company a high match by itself.")
     if "scale_edit" not in st.session_state:            # arriving on the page: start from the last edits
         st.session_state["scale_base"] = loaders.scale()
-    st.session_state["scale_table"] = st.data_editor(st.session_state["scale_base"], key="scale_edit", hide_index=True, disabled=["Quality", "Metric", "Unit"],
-                                                     height=35 * (len(sc.METRICS) + 1) + 3)
+
+    def take_scale():
+        """Runs before the page redraws, so the score at the top already uses the new numbers."""
+        t = st.session_state["scale_base"].copy()
+        for row, change in st.session_state["scale_edit"]["edited_rows"].items():
+            for col, x in change.items():
+                t.iloc[int(row), t.columns.get_loc(col)] = float("nan") if x is None else float(x)
+        st.session_state["scale_table"] = t
+    st.data_editor(st.session_state["scale_base"], key="scale_edit", hide_index=True, disabled=["Quality", "Metric", "Unit"], on_change=take_scale,
+                   height=35 * (len(sc.METRICS) + 1) + 3)
 
     def reset_scale():
         for k in ("scale_table", "scale_base", "scale_edit"):

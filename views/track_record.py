@@ -21,7 +21,7 @@ beat = new["rule"]["a_year"] > new["index"]["a_year"]
 label("Can you trust the forecasts?", "backtest", heading=True)
 answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>, and the goal is 80, because it's an 80% range. "
        + ("Our stock-picking rule has beaten the S&P 500 so far." if beat else "Our stock-picking rule came close to the S&P 500, but didn't beat it."))
-st.caption(f"So trust the range, but don't expect a formula to pick winners. Most professionals can't either: {FUNDS['behind']:.0%} of large US stock funds did worse than the S&P 500 "
+st.caption(f"So the range is a fair guide in most years, though not in a crash like 2008. And don't expect a formula to pick winners. Most professionals can't either: {FUNDS['behind']:.0%} of large US stock funds did worse than the S&P 500 "
            f"over {FUNDS['years']} years. Both of our results are for years that weren't used to choose the formulas, which is called an out-of-sample test.")
 t_acc, t_why, t_idx, t_pick = st.tabs(["Forecast accuracy", "What drives the range", "Against the index", "Can it pick winners?"])
 
@@ -32,9 +32,10 @@ with t_acc:
     names = {"21": "1 month", "63": "3 months", "126": "6 months", "252": "1 year"}
 
     def goal(fig):
-        fig.add_hline(y=.8, line=dict(color=INK, width=1.5, dash="dot"), annotation_text="Goal 80%", annotation_position="top right", annotation_font_color=INK, annotation_bgcolor="white")
+        fig.add_hline(y=.8, line=dict(color=INK, width=1.5, dash="dot"))
+        fig.add_annotation(x=1, xref="paper", y=.8, text="Goal<br>80%", showarrow=False, xanchor="left", xshift=4, font=dict(color=INK, size=11))       # beside the bars, not on them
         fig.update_yaxes(visible=False, range=[0, 1.08])
-        fig.update_layout(hovermode="closest", bargap=.3, bargroupgap=.08, margin=dict(t=64), uniformtext=dict(minsize=9, mode="show"))
+        fig.update_layout(hovermode="closest", bargap=.3, bargroupgap=.08, margin=dict(t=64, r=38), uniformtext=dict(minsize=9, mode="show"))
         return fig
     with a:
         fig = go.Figure()
@@ -45,18 +46,21 @@ with t_acc:
         show(goal(style(fig, "By how far ahead it looks (%)", 320)),
              "Share of prices inside the range: " + ", ".join(f"{n} {ev[h]['caught']:.0%}" for h, n in names.items()) + ".")
     with b:
-        y = ev["252"]["by_year"]
-        fig = go.Figure(go.Bar(x=list(y), y=list(y.values()), marker_color=BLUE, text=[f"{x * 100:.0f}" for x in y.values()], textposition="inside", insidetextanchor="start",
-                               textangle=0, hovertemplate="made in %{x}: %{y:.0%} right<extra></extra>"))
-        fig.update_xaxes(type="category")
-        worst = min(y, key=y.get)
-        show(goal(style(fig, "1-year range, by the year it was made (%)", 320, legend=False)), f"The weakest year was {worst}, at {y[worst]:.0%}.")
-    e1 = ev["252"]
-    o1 = e1["older"]
+        e1 = ev["252"]
+        o1 = e1["older"]
+        bad = sorted(sorted(o1["by_year"], key=o1["by_year"].get)[:2])
+        fig = go.Figure()
+        for y, n, c in ((o1["by_year"], "Older years", "#b7c0ca"), (e1["by_year"], "New years", BLUE)):
+            fig.add_trace(go.Bar(x=[int(k) for k in y], y=list(y.values()), name=n, marker_color=[ORANGE if k in bad else c for k in y],
+                                 hovertemplate="made in %{x}: %{y:.0%} right<extra></extra>"))
+        fig.update_layout(barmode="overlay")
+        show(goal(style(fig, "1-year range, by the year it was made (%)", 320)), f"The weakest years were {bad[0]} and {bad[1]}, at {o1['by_year'][bad[0]]:.0%} and {o1['by_year'][bad[1]]:.0%}.")
+    st.markdown(f"**It did badly when everything fell together.** One-year forecasts made in {bad[0]} and {bad[1]}, around the financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
+                f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range, so don't count on it in a crash.")
     st.markdown(f"**A simple textbook formula does nearly as well.** Over one year it was right {e1['textbook_caught']:.0%} of the time, against {e1['caught']:.0%} for ours. "
-                f"Our ranges were also a bit narrower. On a score that rewards both, ours did {e1['better_than_textbook']:.0%} better over one year, but only {ev['21']['better_than_textbook']:.0%} better over one month.")
+                f"Our ranges were also about {1 - e1['width'] / e1['textbook_width']:.0%} narrower, so they say a bit more. Over one month, the two did about the same.")
     st.caption(f"This is {e1['tests']:,} one-year forecasts made from {e1['from']} to {e1['to']}, for companies in the S&P 500 at the time. On the older years we chose the formula from, {o1['from']} to {o1['to']}, it was right "
-               f"{o1['caught']:.0%} of the time. The textbook formula assumes the average and volatility of the last 3 years continue. Some companies that later disappeared are missing from free price data, "
+               f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. Some companies that later disappeared are missing from free price data, "
                f"so the real figures could be a little lower.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
 
     label(f"Every forecast for {T}, last 5 years", "lookahead", heading=True)
@@ -68,8 +72,9 @@ with t_acc:
         st.info("There isn't enough price history to test this stock.")
     else:
         r = bt.score_range(df)
+        luck = bt.true_rate(int(df["inside"].sum()), r["n"])
         st.markdown(f"**{int(df['inside'].sum())} of {r['n']}** {each} forecasts for {T} were right, or {r['coverage']:.0%}. For all companies together it was {ev[str(hh)]['caught']:.0%}. "
-                    f"With so few tests, luck alone could put it anywhere from {r['ci'][0]:.0%} to {r['ci'][1]:.0%}.")
+                    f"With so few tests, its true rate could be anywhere from {luck[0]:.0%} to {luck[1]:.0%}.")
         d = df.sort_values("end")
         fig = go.Figure(go.Bar(x=d["end"], y=np.expm1(d["q90"]) - np.expm1(d["q10"]), base=np.expm1(d["q10"]), marker_color="#cce3fd", name="80% range",
                                hovertemplate="%{base:.1%} to %{customdata:.1%}", customdata=np.expm1(d["q90"])))
@@ -96,7 +101,7 @@ with t_acc:
                 rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.0f} to {np.expm1(x.high) * 100:+.0f}%", f"{move:+d}%",
                              *(f"**{v:+d}%**" if k == x.reason else f"{v:+d}%" if v else "0%" for k, v in share.items())])
             st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings days", "The rest"]).set_index("Ended"))
-            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s beta of {s.beta_raw:.2f}. The three parts add up to the real move."
+            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta of {s.beta_raw:.2f}. The three parts add up to the real move."
                        + (" 0% under earnings days means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
 
 # ================================================================== what makes the range wide
@@ -120,9 +125,10 @@ with t_why:
         fig.update_yaxes(autorange="reversed")
         show(style(fig, "Share of its swings", 90 + 46 * len(rows), legend=False, ygrid=False), ", ".join(f"{r[0]} {r[1]}%" for r in rows) + ".")
         k = np.sqrt(part["market"])
-        st.markdown(f"**{T} has hardly moved with the market lately.** Its swings come from its industry and the company, and owning many different companies cancels most of that out." if pc["market"] < 5 else
+        rest = "the company itself" if fund and pc["sector"] == 0 else "its industry and the company"
+        st.markdown(f"**{T} has hardly moved with the market lately.** Its swings come from {rest}, and owning many different companies cancels most of that out." if pc["market"] < 5 else
                     esc(f"**If only the market moved {T},** the range would be about {money(mid * (lo / mid) ** k, s.cur)} to {money(mid * (hi / mid) ** k, s.cur)}. "
-                        "The rest comes from its industry and the company, and owning many different companies cancels most of that out."))
+                        f"The rest comes from {rest}, and owning many different companies cancels most of that out."))
         if fund and pc["sector"] == 0:
             st.caption(f"Once the market is counted, {T} hasn't moved together with the rest of its sector lately, so the sector gets 0%.")
         with st.expander("How this is measured"):
@@ -143,17 +149,15 @@ with t_why:
     mine = "calm" if f1["vol"] <= c1 else "normal" if f1["vol"] <= c2 else "wild"
     names = {k: f"<b>{k.title()}</b><br>{v}<br>right {R[k]['80'] * 100:.0f} in 100" for k, v in (("calm", f"under {c1:.0%}"), ("normal", f"{c1:.0%} to {c2:.0%}"), ("wild", f"over {c2:.0%}"))}
     st.markdown(f"**Yes, but the range says less.** We split the {ev['252']['tests']:,} one-year forecasts into three groups by expected volatility, and the range was right about as often in each. "
-                f"That's because wilder stocks get wider ranges: typically {R['wild']['width'] * 100:.0f} percentage points wide, against {R['calm']['width'] * 100:.0f} for calm ones. "
+                f"That's because wilder stocks get wider ranges, typically {R['wild']['width'] / R['calm']['width']:.1f} times as wide as for calm ones. "
                 f"At {f1['vol']:.0%}, {T} is in the **{mine}** group.")
     fig = go.Figure(go.Bar(x=list(names.values()), y=[R[k]["80"] for k in names], marker_color=[BLUE if k == mine else "#b7c0ca" for k in names], width=.5, hoverinfo="skip"))
-    fig.add_hline(y=.8, line=dict(color=INK, width=1.5, dash="dot"), annotation_text="Goal 80%", annotation_position="top right", annotation_font_color=INK, annotation_bgcolor="white")
-    fig.update_yaxes(visible=False, range=[0, 1])
-    show(style(fig, "One-year ranges, by volatility", 270, legend=False), "Right " + ", ".join(f"{R[k]['80']:.0%} for {k} stocks" for k in names) + ".")
+    show(goal(style(fig, "One-year ranges, by volatility", 270, legend=False)), "Right " + ", ".join(f"{R[k]['80']:.0%} for {k} stocks" for k in names) + ".")
 
     X = R["very_wild"]
     if f1["vol"] > X["from"]:
         st.markdown(f"**{T} is one of the wildest, so be careful.** Only {X['tests']} of those forecasts were for stocks above {X['from']:.0%}. The range was right {X['80'] * 100:.0f} times in 100, "
-                    f"but it was typically {X['width'] * 100:.0f} percentage points wide. When it missed, the price nearly always rose above it: {X['above'] * 100:.0f} times in 100, against {X['below'] * 100:.0f} below.")
+                    f"but it was typically {X['width'] / R['calm']['width']:.1f} times as wide as for a calm stock. When it missed, the price nearly always rose above it: {X['above'] * 100:.0f} times in 100, against {X['below'] * 100:.0f} below.")
 
     label("What it can't know", None, heading=True)
     st.markdown("- **News that hasn't happened.** Lawsuits, takeovers and new products only show up as a miss.\n"
@@ -192,13 +196,15 @@ with t_idx:
 
     at = risk.attribution(p, m, safe)
     label("Alpha: how much came from the stock itself?", "alpha", heading=True)
-    st.caption(f"Attribution splits {T}'s average yearly return into three parts: what a safe bond paid, what came from moving with the market, and what's left over. The leftover is alpha.")
-    equation(("Safe bond", pct(at["from_cash"], sign=True), "no risk needed"), "+", ("Moving with the market", pct(at["from_market"], sign=True), f"{yrs:.0f}-year beta of {at['beta']:.2f} × the index's extra return"),
-             "+", ("Alpha", pct(at["alpha"], sign=True), "the stock itself"), "=", ("Average return", pct(at["total"], sign=True), "a year"))
-    st.markdown("**This alpha is bigger than luck usually explains.** That still doesn't mean it will continue." if abs(at["alpha_t"]) >= 2 else
-                "**This alpha could easily be luck.** The price jumps around too much to tell it apart from zero.")
-    st.caption(f"We check with a t-stat, which compares alpha with how much luck could cause. Beyond 2 either way, luck is unlikely. Here it's {at['alpha_t']:.1f}. "
-               "These are simple yearly averages, so they come out a bit higher than compounded growth.")
+    luck = abs(at["alpha_t"]) < 2
+    st.markdown(f"**{T} returned {abs(at['alpha']):.1%} a year {'more' if at['alpha'] > 0 else 'less'} than its beta explains, " + ("but that could easily be luck.** The price jumps around too much to tell it apart from zero." if luck else
+                "which is more than luck usually explains.** That still doesn't mean it will continue."))
+    with st.expander("How this is calculated"):
+        st.markdown(f"Attribution splits {T}'s average yearly return into three parts: what a safe bond paid, what came from moving with the market, and what's left over. The leftover is alpha.")
+        equation(("Safe bond", pct(at["from_cash"], sign=True), "no risk needed"), "+", ("Moving with the market", pct(at["from_market"], sign=True), f"{yrs:.0f}-year beta of {at['beta']:.2f} × the index's extra return"),
+                 "+", ("Alpha", pct(at["alpha"], sign=True), "the stock itself"), "=", ("Average return", pct(at["total"], sign=True), "a year"))
+        st.markdown(f"To check for luck, we divide alpha by its usual error. The answer is called a **t-stat**. Beyond 2 either way, luck is unlikely. Here it's {at['alpha_t']:.1f}.")
+        st.caption("These are simple yearly averages, the same ones the Sharpe ratio uses, so they come out a bit higher than compounded growth.")
 
 # ================================================================== can it pick winners?
 with t_pick:

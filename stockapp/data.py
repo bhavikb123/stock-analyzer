@@ -41,6 +41,12 @@ def get_prices(ticker: str) -> pd.Series:
     return _clean(df["Close"], ticker)
 
 
+def get_prices_between(ticker: str, start: str, end: str) -> pd.Series:
+    """The same, for a few old months. Empty if the stock wasn't trading yet."""
+    df = yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
+    return pd.Series(dtype=float) if df is None or df.empty else _clean(df["Close"], ticker)
+
+
 def get_many_prices(tickers: list[str]) -> dict[str, pd.Series]:
     """All tickers in one bulk request, which is much kinder to Yahoo's rate limit."""
     out: dict[str, pd.Series] = {}
@@ -158,6 +164,27 @@ def one_currency(company: dict, fx: float) -> dict:
     ebitda = company["ebitda"] * fx
     ev = company["market_cap"] + (company["total_debt"] - company["total_cash"]) * fx
     return {**company, "ev_ebitda": ev / ebitda if ebitda else float("nan"), "ps": float("nan"), "pb": float("nan")}
+
+
+RATIO_LIMIT = 3.0           # accounts are a few months older than Yahoo's figures, so only a gap this many times over means an error
+
+
+def sound_ratios(company: dict, s: pd.DataFrame | None, fx: float = 1.0) -> dict:
+    """Check two of Yahoo's ratios against the accounts and replace the ones that can't be right. Yahoo divides Berkshire's
+    B share by the book value of an A share, which gives a price to book of 0.001. `fx`: accounts -> trading currency."""
+    if s is None or not s.shape[1]:
+        return company
+    y = s.iloc[:, -1].fillna({"preferred": 0, "minority": 0, "cash_inv": 0, "debt": 0})
+    cap, book = company["market_cap"], float(y["equity"] - y["preferred"]) * fx
+    ev, ebitda = cap + float(y["debt"] + y["minority"] - y["cash_inv"]) * fx, float(y["ebitda"]) * fx
+    out, fixed = dict(company), []
+    for key, name, top, bottom in (("pb", "price to book", cap, book), ("ev_ebitda", "EV/EBITDA", ev, ebitda)):
+        ours, theirs = top / bottom if top > 0 and bottom > 0 else float("nan"), company[key]
+        if math.isfinite(ours) and (math.isnan(theirs) or theirs > 0 and abs(math.log(theirs / ours)) > math.log(RATIO_LIMIT)):
+            out[key] = ours
+            if math.isfinite(theirs):
+                fixed.append(f"{name} was {theirs:.2g}x at Yahoo, but its accounts give {ours:.1f}x")
+    return {**out, "fixed": fixed}
 
 
 def get_company(ticker: str) -> dict | None:
@@ -423,4 +450,7 @@ def quality_checks(prices: pd.Series, market: pd.Series, company: dict | None, t
         if math.isfinite(p):
             off = abs(p / prices.iloc[-1] - 1)
             out.append((off < 0.1, "Two price sources agree", f"quote and history differ by {off:.1%}"))
+        if "fixed" in company:
+            out.append((not company["fixed"], "Yahoo's ratios fit the accounts", "price to book and EV/EBITDA are close to what the accounts give" if not company["fixed"] else
+                        "; ".join(company["fixed"]) + ", so the app uses that"))
     return out

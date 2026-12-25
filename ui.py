@@ -22,6 +22,9 @@ CSS = """<style>
 [class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: 1rem;}
 [class*="st-key-info"] button > div > div:last-child:not(:first-child) {display: none;}
 [class*="st-key-head"] {margin-top: .6rem;}
+/* a long name wraps, so its info circle is never pushed off a narrow column */
+[class*="st-key-head"], [class*="st-key-name"] {max-width: 100%;}
+[class*="st-key-head"] > :not(:last-child), [class*="st-key-name"] > :not(:last-child) {flex: 0 1 auto !important; min-width: 0 !important; width: auto !important;}
 .val {font-size: 1.3rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums;}
 .big {font-size: 1.7rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums;}
 .note {font-size: .82rem; color: #5b6774; line-height: 1.4; margin-bottom: .5rem;}
@@ -119,7 +122,7 @@ def info(term: str, live: str | None = None):
 
 
 def label(text: str, term: str | None = None, live: str | None = None, heading: bool = False):
-    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False, key=f"head{_next_id()}" if heading else None):
+    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall", wrap=False, key=f"{'head' if heading else 'name'}{_next_id()}"):
         if heading:
             st.subheader(text, anchor=False, width="content")
         else:

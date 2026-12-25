@@ -117,3 +117,11 @@ def test_the_page_keeps_100_percent_and_names_weak_spots():
     assert [mine()[q] for q in three] == [30, 30, 30] and sum(mine().values()) == 100
     next(b for b in at.button if b.label == "Reset the weights").click().run()
     assert mine() == sc.STYLES["Balanced"]
+
+
+def test_a_kinder_scale_cannot_hide_a_weak_spot_or_win_the_styles_over():
+    ours, kinder = factors([20, 51, 94, 97, 95, 65, 8]), factors([60, 51, 94, 97, 95, 65, 8])
+    score, word, weak, _ = sc.judge(kinder, sc.STYLES["Balanced"], ours)
+    assert score > sc.HIGH and weak == ["Value"] and word == "Partial match"
+    plain = factors([30, 45, 60, 60, 60, 60, 40])
+    assert sc.judge(plain + 25, sc.STYLES["Balanced"], plain)[1] == "Partial match"         # no style agrees on the standard scale

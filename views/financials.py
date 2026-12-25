@@ -73,7 +73,8 @@ if not fin:
     label("The three ratios to start with", None, heading=True)
     needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
     KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
-           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat what its investors need, the cost of capital" + (f". That's about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%.")),
+           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat what its investors need, the cost of capital" + (f". That's about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%.")
+                    + (" It's this high partly because buying back shares leaves little of the owners' money on the books." if r.loc["ROIC"].iloc[-1] > .5 and s.loc["buybacks"].iloc[-1] < 0 else "")),
            "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
 
     def row(n, term, why):
@@ -108,7 +109,7 @@ if b and ok(mine) and ok(index):
     st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
     label("**How volatility makes beta**", "beta")
     st.markdown("Beta is how much the stock tends to move when the market moves.")
-    st.caption(f"It's usually measured on weekly moves over 2 years. That's a longer period than above, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}.")
+    st.caption(f"It's usually measured on weekly moves over 2 years. Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}.")
     # Rounded numbers don't always multiply out exactly
     exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
     equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",

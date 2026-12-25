@@ -105,9 +105,37 @@ def test_what_a_stock_did_in_a_past_crash():
     days = pd.bdate_range("2019-01-01", "2021-01-01")
     p = pd.Series(100.0, days)
     p.loc["2020-03-23":] = 70.0
-    assert risk.crash_move(p, "COVID crash (Feb-Mar 2020)") == pytest.approx(-.30)
-    assert np.isnan(risk.crash_move(p, "2008 financial crisis (2007-09)")) and np.isnan(risk.crash_move(p, "2022 rate-hike bear market"))
-    assert set(risk.CRASH_DATES) == set(risk.STRESS)
+    for falls in risk.CRASHES.values():
+        a, b, c = (risk.crash_move(p, start, end) for start, end, _ in falls.values())
+        assert np.isnan(a) and b == pytest.approx(-.30) and np.isnan(c)
+    us, ca = (list(x) for x in risk.CRASHES.values())
+    assert us == ca
+
+
+def test_crash_table_tells_a_young_stock_from_a_failed_download(monkeypatch):
+    from types import SimpleNamespace
+
+    import loaders
+    days = pd.bdate_range("2016-01-01", "2023-01-01")
+    s = SimpleNamespace(ticker="X", bench="S&P/TSX Composite", sample=False, prices=pd.Series(100.0, days))
+    old = pd.bdate_range("2007-09-03", "2009-04-30")
+    for got, want in ((None, "nan"), (pd.Series(dtype=float), "None"), (pd.Series(np.linspace(100, 50, len(old)), old), "fell")):
+        monkeypatch.setattr(loaders, "_quiet", lambda *a, got=got: got)
+        t = loaders.crash_table(s)
+        fall, move = t["2008 financial crisis"]
+        assert fall == -.50 and (move is None if want == "None" else np.isnan(move) if want == "nan" else -.5 < move < -.2)
+        assert t["COVID crash, 2020"] == (-.37, 0)
+
+
+def test_only_changes_that_can_be_tested_are_tested():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=300)
+    at.session_state["keep_sample"] = True
+    at.run()
+    at.switch_page("views/forecast.py").run()
+    next(x for x in at.slider if x.label == "Analyst price target").set_value(100).run()
+    said = " ".join(m.value for m in at.markdown)
+    assert not at.exception and "We can't test this one" in said and "Too close to call" not in said
 
 
 def test_your_formula_always_adds_up_to_100():
@@ -135,7 +163,7 @@ def test_the_pages_show_it():
     assert not at.exception and "80% is the middle ground" in said and "80% range" in said
     at.switch_page("views/track_record.py").run()
     said = " ".join(m.value for m in at.markdown)
-    assert not at.exception and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
+    assert not at.exception and "right only **62 and 68 times in 100**" in said and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
     table = next(t.value for t in at.table if "Earnings days" in t.value.columns)
     pts = table[["Real move", "Market", "Earnings days", "The rest"]].map(lambda v: int(re.sub(r"[*%+]", "", v)))
     assert (pts.iloc[:, 1:].sum(axis=1) == pts.iloc[:, 0]).all()
