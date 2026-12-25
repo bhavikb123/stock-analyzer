@@ -1,0 +1,277 @@
+"""How much should a DCF count next to a peer comparison, and what do companies earn on new money?
+
+    python research/weights_study.py            values past companies both ways and compares with the share price
+    python research/weights_study.py --peers    picks the two or three closest rivals for every company, from live data
+
+Needs research/data/premiums.json, which forecast_study.py saves. Company figures come from the SEC, prices from Yahoo.
+The first run downloads about 400 small files. Everything is kept in research/data, which stays off GitHub.
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
+import valuation_study as vs                                        # noqa: E402
+from stockapp import dcf                                            # noqa: E402
+
+DATA, YEARS, START = vs.DATA.parent, vs.YEARS, range(2010, 2025)
+SHARES = "WeightedAverageNumberOfDilutedSharesOutstanding"
+FLOWS = {"ni": ["NetIncomeLoss"], "ocf": ["NetCashProvidedByUsedInOperatingActivities"], "sbc": ["ShareBasedCompensation"],
+         "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"],
+         "bought": ["PaymentsToAcquireBusinessesNetOfCashAcquired"], "tax": ["IncomeTaxExpenseBenefit"]}
+STOCKS = {"equity": ["StockholdersEquity"], "debt": ["LongTermDebtNoncurrent", "LongTermDebt"], "goodwill": ["Goodwill"],
+          "cash": ["CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalentsAtCarryingValue"]}
+
+
+# ------------------------------------------------------------------ data
+
+def get(url: str) -> dict | None:
+    for k in range(5):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "research script"}), timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:                       # nobody used that label that year
+                return None
+        except OSError:
+            pass
+        time.sleep(1 + 2 * k)
+    raise RuntimeError(url)
+
+
+def frame(tag: str, period: str, unit: str = "USD") -> dict:
+    """One line of every company's filings for one period: {company: [name, value, period end, year it was filed]}."""
+    f = vs.DATA / f"{tag}_{period}{'_filed' if unit == 'shares' else ''}.json"
+    if not f.exists():
+        rows = (get(f"https://data.sec.gov/api/xbrl/frames/us-gaap/{tag}/{unit}/{period}.json") or {"data": []})["data"]
+        f.write_text(json.dumps({x["cik"]: [x["entityName"], x["val"], x.get("end"), 2000 + int(x["accn"].split("-")[1])] for x in rows}))
+        time.sleep(.3)
+    return {int(k): v for k, v in json.loads(f.read_text()).items()}
+
+
+def table(tags: list[str], quarters: tuple = ("",)) -> pd.DataFrame:
+    """Companies down, years across. Later tags and earlier quarters only fill gaps."""
+    out = None
+    for tag in tags:
+        for q in quarters:
+            t = pd.DataFrame({y: pd.Series({k: float(v[1]) for k, v in frame(tag, f"CY{y}{q}").items()}, dtype=float) for y in YEARS})
+            out = t if out is None else out.combine_first(t)
+    return out
+
+
+def companies(big: list[int]) -> dict:
+    """{company: its tickers and industry code}."""
+    f = DATA / "tickers.json"
+    if not f.exists():
+        def one(c):
+            d = get(f"https://data.sec.gov/submissions/CIK{c:010d}.json") or {}
+            time.sleep(.35)
+            return c, {"tickers": d.get("tickers"), "sic": d.get("sic")}
+        with ThreadPoolExecutor(5) as pool:
+            f.write_text(json.dumps(dict(pool.map(one, big))))
+    return {int(k): v for k, v in json.loads(f.read_text()).items() if v and v["tickers"]}
+
+
+def monthly(tickers: list[str]) -> tuple[pd.DataFrame, ...]:
+    """Month-start closes, closes with dividends, and splits."""
+    f = DATA / "monthly.pkl"
+    if not f.exists():
+        import yfinance as yf
+        got = [yf.download(tickers[i:i + 150], start="2009-01-01", interval="1mo", auto_adjust=False, actions=True, progress=False)
+               for i in range(0, len(tickers), 150)]
+        pd.concat(got, axis=1)[["Close", "Adj Close", "Stock Splits"]].to_pickle(f)
+    d = pd.read_pickle(f)
+    close, adj, split = (d[k].loc[:, ~d[k].columns.duplicated()] for k in ("Close", "Adj Close", "Stock Splits"))
+    return close, adj, split.fillna(0).replace(0, 1.0)
+
+
+def panel() -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """One row per company and fiscal year, priced on March 1 of the next year, when annual reports are out."""
+    import yfinance as yf
+    sales, margins = vs.tables()
+    big = sales.index[(sales[list(range(2011, 2026))] > 3e9).any(axis=1)]
+    info = companies(list(big))
+    F = {k: table(v) for k, v in FLOWS.items()} | {k: table(v, ("Q4I", "Q3I", "Q2I")) for k, v in STOCKS.items()}
+    shares = {(c, y): (float(v[1]), v[3]) for y in START for c, v in frame(SHARES, f"CY{y}", "shares").items()}
+    close, adj, split = monthly(sorted({v["tickers"][0] for v in info.values()}))
+    by_year = split.groupby(split.index.year).prod()
+    ix = {k: yf.Ticker(k).history(start="2009-01-01", interval="1mo")["Close"].tz_localize(None) for k in ("^SP500TR", "^TNX")}
+    premium = {int(k): v for k, v in json.loads((DATA / "premiums.json").read_text()).items()}
+    moves, market = np.log(adj).diff(), np.log(ix["^SP500TR"]).diff()
+    rows = []
+    for c, v in info.items():
+        t = v["tickers"][0]
+        if t not in close or c not in sales.index:
+            continue
+        for y in START:
+            day, s = pd.Timestamp(y + 1, 3, 1), sales.at[c, y]
+            n, filed = shares.get((c, y), (0, 0))
+            if not s > 3e9 or not n > 1e6 or not close.at[day, t] > 0 or by_year[t].get(filed, 1) != 1:
+                continue                                                # in a split year the share count could be either kind
+            # Yahoo's prices are in today's shares. The filing's count is in the shares of the year it was filed.
+            later = by_year[t][by_year.index > filed].prod()
+            before = sales.at[c, y - 3] if y - 3 in sales else np.nan
+            r = pd.concat([moves[t], market], axis=1).loc[:day].iloc[-60:].dropna()
+            beta = np.cov(r.values.T)[0, 1] / r.iloc[:, 1].var() if len(r) > 24 else 1.0
+            at = lambda k: day + pd.DateOffset(years=k)  # noqa: E731,B023
+            beat = {f"beat{k}": (adj.at[at(k), t] / adj.at[day, t]) / (ix["^SP500TR"].asof(at(k)) / ix["^SP500TR"].asof(day)) - 1
+                    if at(k) in adj.index else np.nan for k in (1, 3, 5)}
+            rows.append({"cik": c, "year": y, "sic": int(v["sic"] or 0), "sales": s, "shares": n, "mcap": close.at[day, t] * n * later,
+                         "margin": margins.at[c, y], "margin3": margins.loc[c, [y - 2, y - 1, y]].mean(),
+                         "growth": (s / before) ** (1 / 3) - 1 if before > 0 else np.nan,
+                         "beta": .67 * beta + .33, "rate": ix["^TNX"].asof(day) / 100, "premium": premium.get(y + 1, .0423), **beat,
+                         **{k: d.at[c, y] if c in d.index else np.nan for k, d in F.items()}})
+    return pd.DataFrame(rows), sales, F
+
+
+# ------------------------------------------------------------------ tests
+
+def lasting_return(p: pd.DataFrame, sales: pd.DataFrame, F: dict) -> None:
+    """Growth in years 6 to 10, divided by the share of profit reinvested to get it (takeovers included).
+
+    Many companies leave the takeover line out. Counting that as zero flatters the return, and skipping them leaves
+    mostly companies that buy a lot of others, which lowers it. The truth is somewhere between the two.
+    """
+    f = lambda k, c, y: F[k].loc[c, list(range(y + 6, y + 11))].sum(min_count=5) if c in F[k].index else np.nan  # noqa: E731
+    rows = []
+    for r in p[(p.year <= 2014) & p.margin3.notna()].itertuples():
+        ni, ocf, capex, stock_pay, bought = (f(k, r.cik, r.year) for k in ("ni", "ocf", "capex", "sbc", "bought"))
+        a, b = sales.at[r.cik, r.year + 5], sales.at[r.cik, r.year + 10]
+        if ni > 0 and np.isfinite(ocf + capex) and a > 0 and b > 0:
+            rows.append((r.cik, r.margin3, 1 - (ocf - capex - np.nan_to_num(stock_pay) - np.nan_to_num(bought)) / ni, (b / a) ** .2 - 1, np.isfinite(stock_pay + bought)))
+    z = pd.DataFrame(rows, columns=["cik", "margin", "reinvested", "growth", "complete"])
+    z["group"] = pd.cut(z.margin, [-1, .1, .2, .9], labels=["under 10%", "10% to 20%", "over 20%"])
+    for name, x in (("Missing takeovers count as zero", z), ("Only companies that reported every line", z[z.complete])):
+        g = x.groupby("group", observed=True).agg(company_years=("cik", "size"), firms=("cik", "nunique"), reinvested=("reinvested", "median"), growth=("growth", "median"))
+        g["return"] = g.growth / g.reinvested
+        print(f"\nReturn on new money in years 6 to 10, by profit margin. {name}\n", g.round(3).to_string())
+
+
+def dcf_value(r, new: bool) -> float:
+    """The app's own DCF, with past sales growth standing in for the analysts' forecast."""
+    invested = r.equity + r.debt - r.cash - r.goodwill
+    s2c = float(np.clip(r.sales / invested, 1, 4)) if invested > 0 else 4.0
+    w = dcf.wacc(r.rate + r.beta * r.premium, r.rate, r.mcap, r.debt, float("nan"), r.taxrate)["wacc"]
+    tg = float(np.clip(min(dcf.ECONOMY_GROWTH, r.rate, w - dcf.MIN_GAP), 0, dcf.ECONOMY_GROWTH))
+    roic = max(w + .03, dcf.LASTING_RETURN["high" if r.margin3 >= dcf.HIGH_MARGIN else "other"] if new else .10)
+    g = dcf.NEAR_WEIGHT * r.near + (1 - dcf.NEAR_WEIGHT) * dcf.TYPICAL_GROWTH
+    try:
+        return dcf.value(dcf.DCFInputs(r.sales, g, r.margin, r.margin3, w, tg, r.taxrate, s2c, roic, r.debt, r.cash, 0, r.shares))["equity"]
+    except ValueError:
+        return np.nan
+
+
+def closest_pe(x: pd.DataFrame, r, distance) -> float:
+    """The middle P/E of the three most alike companies in the group."""
+    o = x[x.cik != r.cik]
+    return o.pe.loc[distance(o).nsmallest(3).index].median() if len(o) >= 3 else np.nan
+
+
+WEIGHTS = np.arange(0, 1.01, .1)
+
+
+def misses(x: pd.DataFrame) -> list[float]:
+    """The middle gap between each mix and the share price (as a log ratio), for 0%, 10% ... 100% DCF."""
+    return [float(np.log((w * x.dcf + (1 - w) * x.peer) / x.mcap).abs().median()) for w in WEIGHTS]
+
+
+def mix_test(p: pd.DataFrame) -> None:
+    d = p[~p.sic.between(6000, 6799) & (p.margin.abs() < .7) & (p.ni > 0) & (p.margin3 > .01) & (p.mcap > 1e9) & p.growth.notna()].copy()
+    d["near"], d["pe"] = d.growth.clip(-.2, .6), d.mcap / d.ni
+    d["taxrate"] = (d.tax / (d.ni + d.tax)).clip(.12, .30).fillna(.21)
+    d[["debt", "cash", "goodwill"]] = d[["debt", "cash", "goodwill"]].fillna(0)
+    d["dcf"], d["dcf_before"] = [dcf_value(r, True) for r in d.itertuples()], [dcf_value(r, False) for r in d.itertuples()]
+    d = d[d.pe.between(4, 100)]
+    d["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, lambda o: ((o.margin3 - r.margin3) / .10).abs() + ((o.near - r.near) / .08).abs()  # noqa: B023
+                                                                 + (np.log(o.mcap / r.mcap) / 2).abs()) for r in x.itertuples()}, dtype=float)
+                           for _, x in d.groupby(["year", d.sic // 100])])
+    d = d[d.peer.notna() & (d.dcf > 0)]
+    fast = (d.near > .10) | (d.margin3 > .20)
+    print(f"\n{len(d):,} company-years, {d.cik.nunique()} companies. Middle gap to the share price for 0%, 10% ... 100% DCF, the rest peers")
+    for name, x in (("steady", d[~fast]), ("fast-growing or high-margin", d[fast])):
+        for when, y in (("2011-2018", x[x.year <= 2017]), ("2019-2025", x[x.year >= 2018]), ("all", x)):
+            print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)))
+    print("\nDoes a low price against the mix lead to better returns? Rank correlation with beating the index (0 = no)")
+    for w in (0, .2, .4, 1):
+        gap = np.log((w * d.dcf + (1 - w) * d.peer) / d.mcap)
+        print(f"  {w:4.0%} DCF:", {f"{k} years": round(float(np.nanmean([gap[i].corr(d.loc[i, f"beat{k}"], method="spearman") for i in d.groupby("year").groups.values()
+                                                                             if d.loc[i, f"beat{k}"].notna().sum() > 30])), 3) for k in (1, 3, 5)})
+    giant = d[d.mcap > 1e11]
+    print(f"\nDCF as a share of the price: {(d.dcf_before / d.mcap).median():.2f} with the old return on new money, {(d.dcf / d.mcap).median():.2f} with the new one."
+          f" Over $100B: {(giant.dcf_before / giant.mcap).median():.2f} and {(giant.dcf / giant.mcap).median():.2f}")
+    t = pd.DataFrame({"DCF / price": (giant.dcf / giant.mcap).groupby(giant.year + 1).median(), "companies": giant.groupby(giant.year + 1).size(),
+                      "10-year rate": giant.rate.groupby(giant.year + 1).median()})
+    print("Over $100B, by the year of the price\n", t.round(3).T.to_string())
+
+
+def bank_test(p: pd.DataFrame) -> None:
+    b = p[p.sic.between(6020, 6099) & (p.ni > 0) & (p.equity > 0)].copy()
+    b["pe"], b["roe"] = b.mcap / b.ni, (b.ni / b.equity).clip(upper=.35)
+    b = b[b.pe.between(4, 60)]
+    b["dcf"] = [dcf.excess_return_value(r.equity, r.roe, .35, r.rate + r.beta * r.premium)["per_share"] for r in b.itertuples()]
+    b["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, lambda o: np.log(o.mcap / r.mcap).abs() + ((o.roe - r.roe) / .03).abs())  # noqa: B023
+                                      for r in x.itertuples()}, dtype=float) for _, x in b.groupby("year")])
+    b = b[b.peer.notna() & (b.dcf > 0)]
+    print(f"\nBanks: {len(b)} bank-years, {b.cik.nunique()} banks. 0% to 100% excess return model:\n ", " ".join(f"{m:.3f}" for m in misses(b)))
+
+
+# ------------------------------------------------------------------ today's peers
+
+RIVALS = """AAPL:MSFT GOOGL AMZN META DELL HPQ|MSFT:GOOGL AMZN ORCL AAPL META CRM|NVDA:AMD AVGO TSM QCOM INTC MRVL|GOOGL:META MSFT AMZN AAPL
+AMZN:WMT COST MSFT GOOGL MELI|META:GOOGL MSFT NFLX SPOT AAPL|BRK-B:PGR CB TRV ALL AIG|AVGO:NVDA AMD QCOM TXN MRVL TSM|TSLA:GM F TM RACE
+LLY:NVO ABBV MRK JNJ AZN AMGN|JPM:BAC WFC C GS MS|V:MA AXP PYPL|MA:V AXP PYPL|WMT:COST TGT KR BJ AMZN|COST:WMT TGT BJ KR
+XOM:CVX SHEL TTE BP COP|CVX:XOM SHEL TTE BP COP|UNH:ELV CI CVS HUM|ORCL:MSFT SAP CRM NOW IBM|HD:LOW TJX COST|PG:CL KMB UL CHD EL
+JNJ:ABBV MRK ABT PFE AMGN NVO AZN MDT|NFLX:DIS SPOT WBD CMCSA|ABBV:AMGN MRK BMY JNJ GILD PFE|BAC:JPM WFC C USB PNC|KO:PEP KDP MNST
+CRM:ADBE NOW ORCL SAP WDAY INTU|MRK:PFE BMY ABBV AMGN GILD JNJ AZN|AMD:NVDA INTC QCOM AVGO MRVL|PEP:KO KDP MDLZ KHC GIS|TMO:DHR A IQV WAT
+ADBE:CRM INTU NOW ADSK WDAY|CSCO:ANET HPE MSI|LIN:APD ECL SHW DD|ACN:IBM CTSH INFY|MCD:YUM SBUX CMG|WFC:JPM BAC C USB PNC|ABT:MDT SYK BSX JNJ DHR
+IBM:ACN ORCL HPE CTSH CSCO|PM:MO BTI|GE:RTX HON HWM|QCOM:AVGO TXN AMD NXPI ADI|TXN:ADI NXPI MCHP ON QCOM|INTU:ADBE ADP PAYX CRM NOW|CAT:DE CMI PCAR
+DIS:NFLX WBD CMCSA SPOT|VZ:T TMUS CMCSA CHTR|AMGN:GILD REGN BMY ABBV VRTX MRK|NOW:CRM ADBE WDAY ORCL SAP INTU|GS:MS JPM C
+RY.TO:TD.TO BMO.TO BNS.TO CM.TO|TD.TO:RY.TO BMO.TO BNS.TO CM.TO|SHOP.TO:MELI AMZN XYZ WIX GDDY|CNR.TO:CP.TO UNP CSX NSC|ENB.TO:TRP.TO KMI WMB OKE PPL.TO"""
+
+
+def pick_peers() -> None:
+    """Rank each company's direct rivals by how far they are in size, growth and margin. Prices play no part."""
+    from stockapp import data
+    from stockapp.peers import POINTS_LIMIT, SIZE_LIMIT
+    from stockapp.tickers import PEERS
+    pool = {a: b.split() for a, b in (x.split(":") for x in RIVALS.replace("\n", "|").split("|"))}
+    todo, co = sorted({*pool, *(q for v in pool.values() for q in v)}), {}
+    for k in range(6):                                                  # Yahoo turns some requests away, so ask again
+        with ThreadPoolExecutor(4) as ex:
+            co |= {a: b for a, b in zip(todo, ex.map(data.get_company, todo)) if b and np.isfinite(b["market_cap"])}
+        todo = [t for t in todo if t not in co]
+        if not todo:
+            break
+        time.sleep(5 + 10 * k)
+    print("No data for", todo)
+    usd = {c: data.get_fx(c, "USD") for c in {v["currency"] for v in co.values()}}
+    for t, rivals in pool.items():
+        got = []
+        for q in rivals:
+            if t not in co or q not in co or not co[q]["pe_fwd"] > 0:
+                continue                                                # no profit expected, so no P/E to compare
+            a, b = co[t], co[q]
+            size = abs(np.log(b["market_cap"] * usd[b["currency"]] / (a["market_cap"] * usd[a["currency"]]))) / np.log(SIZE_LIMIT)
+            gaps = [size, *(abs(a[f] - b[f]) / POINTS_LIMIT for f in ("rev_growth", "op_margin"))]
+            got.append((sum(min(x, 2) for x in gaps), sum(x <= 1 for x in gaps), q))
+        print(f"{t:8} app uses {' '.join(PEERS[t]):20} ranking (gap, checks passed): " + ", ".join(f"{q} ({g:.1f}, {n})" for g, n, q in sorted(got)))
+
+
+def main() -> None:
+    if "--peers" in sys.argv:
+        return pick_peers()
+    p, sales, F = panel()
+    lasting_return(p, sales, F)
+    mix_test(p)
+    bank_test(p)
+
+
+if __name__ == "__main__":
+    main()

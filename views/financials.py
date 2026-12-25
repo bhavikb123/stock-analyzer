@@ -1,40 +1,57 @@
-"""Financials: do the three statements agree, and is the profit real?"""
+"""Financials: is the company healthy, how that has changed, and how risky the stock is next to it."""
 import plotly.graph_objects as go
 import streamlit as st
 
 import loaders
 from stockapp import fundamentals
-from ui import AQUA, BLUE, ORANGE, answer, esc, label, money, ok, pct, read_this, show, style, terms, times
+from stockapp.data import quality_checks
+from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, money, ok, pct, read_this, show, style, terms, times
 
 stock = loaders.current()
 if stock.statements is None:
     st.info(loaders.NO_FACTS)
     st.stop()
-s, fin = stock.statements, stock.is_bank
+s, fin, T = stock.statements, stock.is_bank, stock.ticker
 rc = (stock.company or {}).get("report_currency") or stock.cur
-label("Do the statements hold up?", "checks", heading=True)
-st.caption(f"Fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}.")
-if fin:
-    st.info("This is a bank or insurer. Debt and cash flow work differently there, so only the tie-out checks apply.")
-res = fundamentals.statement_checks(s, fin)
+ICON = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
+every = fundamentals.statement_checks(s, fin, stock.cost_equity)
+res = [r for r in every if r["kind"] == fundamentals.MATTERS]
 known = [r for r in res if r["status"] != "na"]
-answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks on its latest accounts.")
-if len(known) < len(res):
-    st.caption(f"{len(res) - len(known)} more couldn't be checked, because Yahoo Finance doesn't have the numbers.")
-explain = {"Profit turns into cash": "cash_conv", "Can pay its interest": "interest_cov", "Debt is manageable": "net_debt"}
-icon = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
-for kind in dict.fromkeys(r["kind"] for r in res):
-    st.markdown(f"**{kind}**")
-    group = [r for r in res if r["kind"] == kind]
-    for k in range(0, len(group), 2):                # row by row, so both columns always line up
-        for r, col in zip(group[k:k + 2], st.columns(2, gap="large")):
-            with col.container(gap="xxsmall"):
-                label(f"{icon[r['status']]} **{r['name']}**", explain.get(r["name"]))
-                st.caption(esc(r["text"]))
+
+# ================================================================== the answer
+label("Is the company in good shape?", "checks", heading=True)
+answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks that matter to an owner.")
+st.caption(f"From its accounts for the fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}."
+           + (" Banks run on deposits and loans, so the usual cash flow and debt checks don't apply." if fin else ""))
+EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "book"}
+for k in range(0, len(res), 2):                # row by row, so both columns always line up
+    for r, col in zip(res[k:k + 2], st.columns(2, gap="large")):
+        with col.container(gap="xxsmall"):
+            label(f"{ICON[r['status']]} **{r['name']}**", EXPLAIN.get(r["name"]))
+            st.markdown(esc(r["text"]))
+            st.caption(esc(r["why"]))
+
+# ================================================================== the numbers over time
 r = fundamentals.ratios(s)
 yrs = [f"{d:%Y}" for d in s.columns]
+
+
+def fmt(name, v):
+    if not ok(float(v)):
+        return "n/a"
+    return (money(v, rc) if name == "Free cash flow" else f"{v / 1e9:.2f}B" if name == "Diluted shares"
+            else times(v) if name in ("Cash conversion", "Interest coverage", "Net debt / EBITDA") else pct(v))
+
+
+def short(name, v):
+    """The same number with fewer digits, so four years fit across a phone."""
+    if name != "Free cash flow" or not ok(float(v)):
+        return fmt(name, v)
+    x = abs(v)
+    return "-" * (v < 0) + money(0, rc).replace("0.00", "") + (f"{x / 1e9:.0f}B" if x >= 1e10 else f"{x / 1e9:.1f}B" if x >= 1e9 else f"{x / 1e6:.0f}M")
+
+
 if not fin:
-    st.divider()
     c1, c2 = st.columns(2, gap="large")
     with c1:
         fig = go.Figure()
@@ -47,18 +64,60 @@ if not fin:
         fig = go.Figure()
         for key, col in zip(("Gross margin", "Operating margin", "Net margin"), (BLUE, ORANGE, AQUA)):
             if r.loc[key].notna().any():
-                fig.add_trace(go.Scatter(x=yrs, y=r.loc[key], name=key, mode="lines+markers",
+                fig.add_trace(go.Scatter(x=yrs, y=r.loc[key], name=key.split()[0], mode="lines+markers",
                                          line=dict(color=col, width=2), marker=dict(size=8), hovertemplate="%{y:.1%}"))
-        show(style(fig, "What's left of each $1 of sales", 320, ".0%"))
+        show(style(fig, "Margins: what's left of each $1 of sales", 320, ".0%"))
         read_this("steady or rising lines suggest the company can hold its prices and control its costs.")
-    st.divider()
-    label("Ratios by year", None, heading=True)
-    terms(("Free cash flow", "fcf"), ("Cash conversion", "cash_conv"), ("ROIC", "roic"), ("Interest coverage", "interest_cov"),
-          ("Net debt / EBITDA", "net_debt"), ("Stock pay", "sbc"))
-    show_r = r.copy().astype(object)
-    for n in r.index:
-        f = ((lambda v: money(v, rc)) if n == "Free cash flow" else (lambda v: f"{v / 1e9:.2f}B") if n == "Diluted shares"
-             else times if n in ("Cash conversion", "Interest coverage", "Net debt / EBITDA") else pct)
-        show_r.loc[n] = [f(float(v)) if ok(float(v)) else "n/a" for v in r.loc[n]]
-    show_r.columns = yrs
-    st.dataframe(show_r.astype(str), width="stretch", height="content")
+
+    label("The three ratios to start with", None, heading=True)
+    KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
+           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat the cost of capital, often 8% to 10%."),
+           "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
+    for n, (term, why) in KEY.items():
+        a, b = st.columns([2, 3], gap="medium", vertical_alignment="center")
+        with a:
+            label(f"**{n}**", term)
+            st.caption(esc(why))
+        cells = "".join(f"<div style='min-width:0;padding:6px 9px'><span>{y}</span><b style='font-size:1rem'>{short(n, v)}</b></div>" for y, v in zip(yrs, r.loc[n]))
+        b.html(f"<div class='eq' style='display:grid;grid-template-columns:repeat({len(yrs)},minmax(0,1fr))'>{cells}</div>")
+    with st.expander("More ratios"):
+        terms(("Cash conversion", "cash_conv"), ("Interest coverage", "interest_cov"), ("Net debt / EBITDA", "net_debt"), ("Stock pay", "sbc"))
+        rest = [n for n in r.index if n not in KEY and r.loc[n].notna().any()]
+        tb = r.loc[rest].astype(object)
+        for n in rest:
+            tb.loc[n] = [fmt(n, v) for v in r.loc[n]]
+        tb.columns = yrs
+        st.dataframe(tb.astype(str), width="stretch", height="content")
+
+# ================================================================== the stock's own risk
+b = fundamentals.beta_parts(stock.prices, stock.market)
+if b:
+    name = "the index" if stock.sample else f"the {stock.bench}"
+    label("How risky is the stock?", "volatility", heading=True)
+    ratio = b["stock"] / b["market"]
+    st.markdown(f"**{T}'s volatility is {b['stock']:.0%} a year, against {b['market']:.0%} for {name}.** "
+                f"That means its price swings {f'{ratio:.1f} times as much' if ratio >= 1.05 else 'about as much' if ratio > .95 else f'only {ratio:.1f} times as much'}. "
+                "Accounts show how risky the business is. Volatility shows how risky it feels to own the shares.")
+    st.markdown("**Beta** is how much the stock tends to move when the market moves. It's built from volatility:")
+    # Two decimals, or three where two wouldn't multiply out to the beta shown.
+    adds_up = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
+    equation(("Correlation", f"{b['correlation']:.{2 if adds_up else 3}f}", "how closely they move together"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "last 2 years"), "÷", ("Market's volatility", f"{b['market']:.1%}", "last 2 years"), "=",
+             ("Measured beta", f"{b['beta']:.2f}", "it barely follows the market" if abs(b["beta"]) < .1 else f"when the market moves 1%, it moves about {b['beta']:.2f}%"))
+    terms(("Correlation", "correlation"), ("Beta", "beta"))
+    st.caption(f"These use weekly moves over 2 years. The forecast nudges beta toward 1, to {stock.beta:.2f}, and mixes volatility over several periods, so its volatility differs a little.")
+
+# ================================================================== the plumbing
+tie = [r for r in every if r["kind"] == fundamentals.TIE]
+data = quality_checks(stock.prices, stock.market, stock.company, today=stock.asof if stock.sample else None)
+bad = sum(r["status"] == "watch" for r in tie) + sum(not x[0] for x in data)
+with st.expander("Is the data sound? " + ("Everything checked out" if not bad else f"{bad} thing{'s' * (bad > 1)} to know")):
+    st.caption("Free data has gaps. These checks catch missing days, stale prices and accounts that don't add up. They say nothing about whether the company is good.")
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.markdown("**Prices and quotes**")
+        for good, t, d in data:
+            st.markdown(esc(f"{ICON['ok' if good else 'watch']} **{t}:** {d}."))
+    with c2:
+        st.markdown("**Do the three statements tie together?**")
+        for x in tie:
+            st.markdown(esc(f"{ICON[x['status']]} **{x['name']}:** {x['text'][0].lower() + x['text'][1:]}"))

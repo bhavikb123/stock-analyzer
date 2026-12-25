@@ -67,3 +67,60 @@ def attribution(prices: pd.Series, market: pd.Series, rate: float) -> dict:
                      "alpha": fit.intercept * 52, "alpha_t": fit.intercept / fit.intercept_stderr if fit.intercept_stderr else 0.0})
     out = {n: float(v) for n, v in pd.DataFrame(each).mean().items()}
     return out | {"from_cash": rate, "total": rate + out["from_market"] + out["alpha"], "weeks": (len(df) - 1) // 5}
+
+
+# ------------------------------------------------------------------ why is the range this wide, and why did it miss?
+
+# One low-cost fund per sector, by Yahoo's sector names. Toronto has no suitable fund for the sectors left out.
+SECTOR_FUNDS = {"Technology": ("XLK", "XIT.TO"), "Financial Services": ("XLF", "XFN.TO"), "Healthcare": ("XLV", None),
+                "Consumer Cyclical": ("XLY", None), "Consumer Defensive": ("XLP", "XST.TO"), "Energy": ("XLE", "XEG.TO"),
+                "Industrials": ("XLI", None), "Basic Materials": ("XLB", "XMA.TO"), "Utilities": ("XLU", "XUT.TO"),
+                "Real Estate": ("XLRE", "XRE.TO"), "Communication Services": ("XLC", None)}
+
+
+def swing_sources(prices: pd.Series, market: pd.Series, sector: pd.Series | None = None, weeks: int = 104) -> dict[str, float]:
+    """Split a stock's variance into the market's part, its sector's part and its own. The parts add up to 1.
+
+    Uses the same two years of weekly returns as beta. The market comes first: its part is
+    beta² x the market's variance. The sector only gets what the market doesn't already explain.
+    """
+    df = pd.concat([prices, market] + ([sector] if sector is not None else []), axis=1, join="inner").dropna().iloc[-(weeks * 5 + 1):]
+    r = np.log(df)
+    r = (r - r.shift(5)).dropna().to_numpy()
+    if len(r) < 200:
+        return {}
+    y, x = r[:, 0] - r[:, 0].mean(), r[:, 1] - r[:, 1].mean()
+    rest = y - (x @ y) / (x @ x) * x
+    out = {"market": 1 - float(rest @ rest / (y @ y)), "sector": 0.0}
+    if sector is not None:
+        z = r[:, 2] - r[:, 2].mean()
+        z = z - (x @ z) / (x @ x) * x                       # the sector's moves beyond the market's
+        if z @ z > 1e-12:
+            left = rest - (z @ rest) / (z @ z) * z
+            out["sector"] = float((rest @ rest - left @ left) / (y @ y))
+    return out | {"own": 1 - out["market"] - out["sector"]}
+
+
+def report_day_share(days: int, times_bigger: float, horizon: int) -> float:
+    """Share of the simulated variance that falls on earnings days."""
+    big = days * times_bigger**2
+    return big / (horizon - days + big)
+
+
+def explain_misses(tests: pd.DataFrame, prices: pd.Series, market: pd.Series, earnings: pd.DataFrame | None, beta: float) -> pd.DataFrame:
+    """For each past forecast that missed, split what the price did into market + earnings days + everything else.
+
+    The market's part is beta x the index's move. Earnings days get the stock's own move on those days,
+    beyond the market's. The log moves add up exactly. `reason` is the part that pushed hardest in the direction of the miss.
+    """
+    r = np.log(pd.concat([prices, market], axis=1, join="inner").dropna()).diff()
+    own = r.iloc[:, 0] - beta * r.iloc[:, 1]
+    rows = []
+    for t in tests[tests["inside"] == 0].rename(columns={"index": "index_move"}).itertuples():
+        days = earnings.index[(earnings.index > t.asof) & (earnings.index <= t.end)] if earnings is not None else []
+        part = {"market": beta * t.index_move, "earnings": float(own.reindex(days).fillna(0).sum()) if len(days) else 0.0}
+        part["other"] = t.actual - part["market"] - part["earnings"]
+        way = 1 if t.actual > t.q50 else -1
+        rows.append({"asof": t.asof, "end": t.end, "low": t.q10, "high": t.q90, "actual": t.actual, **part,
+                     "reason": max(part, key=lambda k: way * part[k])})
+    return pd.DataFrame(rows)

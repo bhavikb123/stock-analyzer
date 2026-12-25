@@ -352,10 +352,29 @@ def get_analyst(ticker: str) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ consumer prices
+
+def parse_cpi(text: str) -> pd.Series:
+    """Yearly average consumer prices from a FRED or Bank of Canada CSV. A missing month (October 2025 in the US) is skipped."""
+    rows = [x.replace('"', "").split(",") for x in text.splitlines()]
+    v = {pd.Timestamp(r[0]): float(r[1]) for r in rows if len(r) == 2 and re.fullmatch(r"\d{4}-\d\d-\d\d", r[0]) and re.fullmatch(r"\d+(\.\d+)?", r[1])}
+    if len(v) < 24:
+        raise LookupError("no consumer prices")
+    s = pd.Series(v).sort_index()
+    return s.groupby(s.index.year).mean()
+
+
+def get_cpi(cur: str) -> pd.Series:
+    url = {"USD": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL&cosd=1990-01-01",
+           "CAD": "https://www.bankofcanada.ca/valet/observations/V41690973/csv?start_date=1995-01-01"}[cur]
+    with urllib.request.urlopen(url, timeout=10) as r:        # FRED drops client names it doesn't know, so keep Python's own
+        return parse_cpi(r.read().decode("utf-8", "replace"))
+
+
 # ------------------------------------------------------------------ data hygiene
 
 def quality_checks(prices: pd.Series, market: pd.Series, company: dict | None, today=None) -> list[tuple]:
-    """(ok, what was checked, detail). Shown on the Method page."""
+    """(ok, what was checked, detail). Shown at the bottom of the Financials page."""
     today = pd.Timestamp(today or pd.Timestamp.now()).normalize()
     out = []
     age = int(np.busday_count(prices.index[-1].date(), today.date()))

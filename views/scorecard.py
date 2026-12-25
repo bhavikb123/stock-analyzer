@@ -6,7 +6,8 @@ import streamlit as st
 import loaders
 from stockapp import scorecard as sc
 from stockapp.tickers import TOP_50
-from ui import BLUE, GREY, INK, esc, info, keep, kept, label, ok, pct, read_this, show, stat, style, times
+from stockapp.weights import round_100
+from ui import BLUE, GREY, INK, esc, label, ok, pct, read_this, show, split_100, stat, style, times
 
 s = loaders.current()
 if not s.company:
@@ -23,30 +24,36 @@ W = loaders.weights()
 left, right = st.columns([2, 3], gap="large")
 with left:
     label("What matters to you?", "scorecard", heading=True)
-    st.caption("0 ignores a quality. 10 makes it count the most.")
+    st.caption("Think of it as splitting \\$100. Giving more to one quality takes from the others, so it always adds up to 100%.")
     match = next((n for n, w in sc.STYLES.items() if w == W), None)
     st.markdown("**Start from an investing style**")
     with st.container(horizontal=True, gap="xsmall"):
         for n in sc.STYLES:
             st.button(n, key=f"style_{n}", help=sc.STYLE_NOTES[n], on_click=apply_style, args=(n,), type="primary" if n == match else "secondary", width="content")
     st.caption(f"**{match}:** {sc.STYLE_NOTES[match]}" if match else "**Custom:** your own mix of weights.")
-    for f, d in sc.STYLES["Balanced"].items():
-        st.slider(f, 0, 10, key=keep(f"w_{f}", d), help=sc.FACTORS[f])
+    split_100({f: f"w_{f}" for f in sc.FACTORS}, sc.STYLES["Balanced"], sc.FACTORS, cap=sc.MAX_WEIGHT)
+    st.caption(f"**Why stop at {sc.MAX_WEIGHT}%?** So one or two good qualities can't carry a weak company.")
 W = loaders.weights()
 metrics = loaders.rate_stock(s)
 factors = sc.factor_scores(metrics)
 score, share = sc.total(factors, W)
+shown = round_100(share.to_dict())      # after anything unmeasured drops out
+others = {n: sc.total(factors, w)[0] for n, w in sc.STYLES.items()}
 with right:
     if not ok(score):
         st.info("Give at least one quality some weight to get a score.")
         st.stop()
-    word = "High match" if score >= 65 else "Partial match" if score >= 45 else "Low match"
+    weak = sc.weak_spots(factors)
+    word = sc.verdict(score, weak)
     stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100", f"{word} with your {match or 'custom'} weights. Not a view on whether to buy.", big=True)
+    if weak:
+        st.markdown(f":orange[:material/warning:] **Weak spot{'s' if len(weak) > 1 else ''}:** " + ", ".join(f"{f} scores {factors[f]:.0f}" for f in weak)
+                    + ". Your weights can't hide this." + (" So it isn't called a high match." if round(score) >= 65 else ""))
     d = pd.DataFrame({"score": factors, "share": share}).iloc[::-1]
     fig = go.Figure(go.Bar(y=d.index, x=d["score"].fillna(0), orientation="h", width=0.55,
                            marker_color=[BLUE if w > 0 else GREY for w in d["share"]],
                            text=["not measured" if pd.isna(v) else f"{v:.0f}" for v in d["score"]], textposition="outside", cliponaxis=False,
-                           customdata=[f"{w:.0%} of your score" for w in d["share"]], hovertemplate="%{x:.0f} out of 100<br>%{customdata}<extra></extra>"))
+                           customdata=[f"counts for {shown[f]}%" for f in d.index], hovertemplate="%{x:.0f} out of 100<br>%{customdata}<extra></extra>"))
     fig.update_xaxes(range=[0, 112], tickvals=[0, 25, 50, 75, 100], showgrid=True)
     fig = style(fig, "Score by quality", 330, legend=False, ygrid=False)
     fig.update_layout(hovermode="closest")
@@ -56,8 +63,11 @@ with right:
     if un:
         st.caption(f"Not measured for this company: {', '.join(un).lower()}. "
                    + ("Debt ratios don't apply to banks and insurers. " if s.is_bank else "") + "Its weight is shared among the others.")
-    others = {n: sc.total(factors, w)[0] for n, w in sc.STYLES.items()}
-    st.markdown("**The same company through other investors' eyes**")
+    lo, hi = min(others.values()), max(others.values())
+    label("**How much does the score depend on your weights?**", "scorecard")
+    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**."
+                + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else
+                   " That's a wide gap, so the answer depends on what you want from a stock." if hi - lo >= 20 else " That's a narrow gap, so the weights don't change the answer much."))
     st.dataframe(pd.DataFrame({n: [f"{v:.0f}"] for n, v in others.items()}, index=["Score"]))
 
 t1, t2, t3 = st.tabs(["What's behind the score", "Compare companies", "What counts as good"])
@@ -84,12 +94,13 @@ with t1:
             fig.update_yaxes(title="Score", range=[-8, 108])
             show(style(fig, f"Example: {one.label.lower()}", 270, None, ".0%", legend=False))
         st.markdown("**2. Average the numbers in each quality, then use your weights.**")
-        d = pd.DataFrame({"s": factors, "w": share}).query("w > 0").iloc[::-1]
-        pts = d["s"] * d["w"]
-        fig = go.Figure(go.Bar(y=d.index, x=pts, orientation="h", width=.55, marker_color=BLUE, text=[f"{a:.0f} × {b:.0%} = {c:.0f} points" for a, b, c in zip(d["s"], d["w"], pts)],
+        pts = sc.points(factors, share).iloc[::-1]
+        fig = go.Figure(go.Bar(y=pts.index, x=pts["points"], orientation="h", width=.55, marker_color=BLUE, text=[f"{r.score:.0f} × {r.weight:g}% = {r.points:.1f}" for r in pts.itertuples()],
                                textposition="outside", cliponaxis=False, hoverinfo="skip"))
-        fig.update_xaxes(visible=False, range=[0, max(pts.max(), 1) * 1.7])
-        show(style(fig, f"Score × weight, adding up to {score:.0f} out of 100", 90 + 34 * len(d), legend=False, ygrid=False))
+        fig.update_xaxes(visible=False, range=[0, max(pts["points"].max(), 1) * 1.7])
+        show(style(fig, f"Score × weight = points, adding up to {pts['points'].sum():.1f}", 90 + 34 * len(pts), legend=False, ygrid=False))
+        st.markdown(f"**3. Give it a word.** 65 or more is a high match, and 45 to 64 is a partial match. A quality scoring under {sc.WEAK} is a weak spot, and a company with one is never called a high match. "
+                    "A low dividend isn't a weak spot, because many strong companies choose not to pay one.")
         st.caption("Anything that can't be measured drops out and its weight is shared. Banks and insurers use return on equity and price to book in place of ROIC, cash flow and debt ratios.")
 with t2:
     st.markdown("Rank other companies with the same weights.")

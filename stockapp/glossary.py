@@ -60,6 +60,13 @@ TERMS = {
         'why': 'The lower it is, the more room there is to keep paying if profit falls.',
         'watch': 'Pipelines, property and telecom companies often look high because depreciation lowers profit but takes no cash. Check free cash flow too.',
     },
+    'real': {
+        'term': 'Growth after inflation (real growth)',
+        'group': 'Company basics',
+        'what': 'Growth with rising prices taken out: (1 + growth) ÷ (1 + inflation) - 1.',
+        'why': 'If your dividend grows 3% while prices rise 4%, it buys less than before.',
+        'watch': 'Official inflation is an average. Your own costs may rise faster or slower.',
+    },
     'div_growth': {
         'term': 'Dividend growth',
         'group': 'Company basics',
@@ -99,14 +106,14 @@ TERMS = {
     'estimate': {
         'term': 'Earnings estimate (consensus)',
         'group': 'Earnings',
-        'what': "The average of analysts' forecasts for a company's upcoming earnings.",
+        'what': "The average of analysts' forecasts for a company's profit per share. Each analyst builds one from expected sales, costs, interest, tax and the number of shares.",
         'why': "It's the bar investors judge the actual results against.",
         'watch': "It's an average of guesses, so it can hide big disagreements and is regularly wrong.",
     },
     'surprise': {
         'term': 'Earnings surprise',
         'group': 'Earnings',
-        'what': 'The gap between actual earnings and what analysts expected.',
+        'what': 'How far the real profit per share landed from the average estimate: actual ÷ estimate - 1.',
         'why': 'Expectations are already built into the price, so a surprise can move the stock quickly.',
         'watch': "A beat doesn't guarantee a gain, and some companies set low expectations to make beating them easier.",
     },
@@ -119,11 +126,11 @@ TERMS = {
     },
     # Financial statements
     'checks': {
-        'term': 'Three-statement check',
+        'term': 'Financial statements',
         'group': 'Financial statements',
-        'what': 'Testing whether the income statement, balance sheet and cash flow statement agree with each other.',
-        'why': 'The three are linked, so a mismatch points to bad data or something unusual.',
-        'watch': 'Statements that tie together can still describe a weak business.',
+        'what': 'Three reports every listed company publishes: the income statement (sales and profit), the balance sheet (what it owns and owes) and the cash flow statement.',
+        'why': 'They are linked, so reading them together shows whether profit is real and debt is safe.',
+        'watch': 'They describe the past, and every industry looks different. Compare a company with its own history and its rivals.',
     },
     'cash_conv': {
         'term': 'Cash conversion',
@@ -194,7 +201,7 @@ TERMS = {
         'group': 'Valuation',
         'what': 'A 0 to 100 score built from the qualities you say matter, weighted the way you choose.',
         'why': 'It makes your priorities explicit, so you judge every company by the same rules.',
-        'watch': "It describes how a company looks today. It doesn't predict the share price, and the same company can score well for one investor and badly for another.",
+        'watch': "The answer depends on your weights, so check how much it changes for other investors. It describes how a company looks today and doesn't predict the share price.",
     },
     'fair_value': {
         'term': 'Blended fair value',
@@ -263,9 +270,9 @@ TERMS = {
     'reverse_dcf': {
         'term': 'Reverse DCF',
         'group': 'DCF',
-        'what': "Working backwards from today's price to the growth you'd have to believe in.",
+        'what': "Working backwards from today's price to the growth, margin and discount rate you'd have to believe in.",
         'why': "It turns 'what is it worth?' into an easier question: 'is this growth realistic?'",
-        'watch': 'It still depends on the margin and discount rate you choose.',
+        'watch': 'Many different mixes fit the same price. This shows one of them, not the one investors have in mind.',
     },
     'base_rate': {
         'term': 'Base rate',
@@ -306,7 +313,7 @@ TERMS = {
     'target': {
         'term': 'Analyst price target',
         'group': 'Analyst views',
-        'what': "An analyst's estimate of where a stock will trade, usually in 12 months.",
+        'what': "An analyst's estimate of where a stock will trade in about 12 months. Most multiply expected profit per share by the P/E they think is fair, or use a DCF.",
         'why': 'It shows how much upside or downside they see.',
         'watch': 'Targets are often wrong, and analysts may change them after the price has already moved.',
     },
@@ -317,6 +324,13 @@ TERMS = {
         'what': "How much a stock's price bounces around, like the bumpiness of its chart.",
         'why': 'The bumpier it is, the more likely you are to face a big drop when you need to sell.',
         'watch': "It counts upward swings too, and a calm past doesn't guarantee a calm future.",
+    },
+    'correlation': {
+        'term': 'Correlation',
+        'group': 'Risk and Monte Carlo',
+        'what': 'How closely two things move together. 1 means always in step, 0 means no link.',
+        'why': 'With volatility it makes beta: beta = correlation × stock volatility ÷ market volatility.',
+        'watch': 'A stock can be very volatile and still have a low beta, if its swings have little to do with the market.',
     },
     'capm': {
         'term': 'CAPM (capital asset pricing model)',
@@ -345,6 +359,20 @@ TERMS = {
         'what': 'The spread of simulated results. From the 10th to the 90th percentile covers the middle 80%.',
         'why': 'It shows how uncertain the outcome is. A wider range means more uncertainty.',
         'watch': 'One in five simulations still lands outside it, and real results can be more extreme.',
+    },
+    'conf_level': {
+        'term': 'Confidence level',
+        'group': 'Risk and Monte Carlo',
+        'what': 'How often a range is meant to be right. An 80% range should catch the real price about 80 times in 100.',
+        'why': 'It lets you check a forecast: if an 80% range is only right half the time, it was overconfident.',
+        'watch': "A higher level isn't a better forecast. It's a wider range from the same forecast.",
+    },
+    'market_risk': {
+        'term': 'Market risk and company risk',
+        'group': 'Risk and Monte Carlo',
+        'what': "Market risk is the swings a stock shares with the whole market. Company risk, also called specific risk, is the swings that are its own.",
+        'why': 'Owning many different companies cancels out most company risk. Market risk stays however many you own.',
+        'watch': 'The split is measured from the past two years and changes over time.',
     },
     'median': {
         'term': 'Median outcome',

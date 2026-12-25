@@ -8,6 +8,7 @@ import loaders
 from stockapp import backtest as bt
 from stockapp import risk
 from stockapp.market import FUNDS
+from stockapp.weights import round_100
 from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, hundred, keep, label, money, pct, read_this, show, style
 
 s = loaders.current()
@@ -17,11 +18,11 @@ old, new, rule = pick["old"], pick["new"], pick["rule"]
 beat = new["rule"]["a_year"] > new["index"]["a_year"]
 
 label("Can you trust the forecasts?", "backtest", heading=True)
-answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>, and the goal is 80. "
+answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>, and the goal is 80, because it's an 80% range. "
        + ("Our stock-picking rule has beaten the S&P 500 so far." if beat else "Our stock-picking rule came close to the S&P 500, but didn't beat it."))
 st.caption(f"So trust the range, but don't expect a formula to pick winners. Most professionals can't either: {FUNDS['behind']:.0%} of large US stock funds did worse than the S&P 500 "
            f"over {FUNDS['years']} years. Both of our results are for years that weren't used to choose the formulas, which is called an out-of-sample test.")
-t_acc, t_idx, t_pick = st.tabs(["Forecast accuracy", "Against the index", "Can it pick winners?"])
+t_acc, t_why, t_idx, t_pick = st.tabs(["Forecast accuracy", "What drives the range", "Against the index", "Can it pick winners?"])
 
 # ================================================================== forecast accuracy
 with t_acc:
@@ -76,6 +77,24 @@ with t_acc:
         read_this("each bar is the range we would have given, and the mark is what the price really did."
                   + (" This uses your own formula from the Forecast page." if loaders.is_custom() else ""))
 
+        why = risk.explain_misses(df, s.prices, s.market, s.earnings, s.beta_raw)
+        if len(why):
+            label("Why did it miss?", "market_risk", heading=True)
+            n = why["reason"].value_counts()
+            words = {"market": "the whole market", "earnings": "an earnings report", "other": f"{T} itself or its industry"}
+            said = [f"{words[k]} **{v} time{'s' if v > 1 else ''}**" for k, v in n.items()]
+            st.markdown("The main cause was " + (", ".join(said[:-1]) + " and " if len(said) > 1 else "") + said[-1] + ".")
+            last = why.sort_values("end", ascending=False).head(6)
+            rows = []
+            for x in last.itertuples():
+                move = round(np.expm1(x.actual) * 100)
+                share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100) for k in ("market", "earnings")}
+                share["other"] = move - sum(share.values())                       # so the row adds up
+                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.0f} to {np.expm1(x.high) * 100:+.0f}%", f"{move:+d}%",
+                             *(f"**{v:+d}%**" if k == x.reason else f"{v:+d}%" if v else "0%" for k, v in share.items())])
+            st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings days", "The rest"]).set_index("Ended"))
+            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s beta of {s.beta_raw:.2f}. The three parts add up to the real move.")
+
     label("What it would have said about today", None, heading=True)
     tm = bt.time_machine(s.prices, s.market, s.rates, s.earnings, cfg=loaders.formula(s))
     if tm.empty:
@@ -97,6 +116,57 @@ with t_acc:
         show(fig, f"Today's price is inside {int(tm['Inside range'].sum())} of {len(tm)} past ranges.")
         read_this(f"each blue bar is where the formula thought {T} would be today. The orange diamond is today's price. "
                   "Older prices are adjusted for splits and dividends, so they can look lower than you remember.")
+
+# ================================================================== what makes the range wide
+with t_why:
+    f1 = loaders.get_forecast(s, 252)
+    lo, mid, hi = (s.price * np.exp(f1[k]) for k in ("q10", "q50", "q90"))
+    label(f"Where do {T}'s swings come from?", "market_risk", heading=True)
+    fund = loaders.sector_prices(s)
+    part = risk.swing_sources(s.prices, s.market, fund[1] if fund else None)
+    if not part:
+        st.info("There isn't enough price history for this.")
+    else:
+        pc = round_100(part)
+        sector = (s.company or {}).get("sector", "")
+        st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because {T}'s price swings about **{f1['vol']:.0%} a year**, and those swings have different causes:"))
+        rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its sector, {sector.lower()}", pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
+        fig = go.Figure(go.Bar(y=[r[0] for r in rows], x=[r[1] for r in rows], orientation="h", marker_color=[r[2] for r in rows], width=.55, text=[f"{r[1]}%" for r in rows],
+                               textposition="outside", cliponaxis=False, hoverinfo="skip"))
+        fig.update_xaxes(visible=False, range=[0, max(r[1] for r in rows) * 1.18])
+        fig.update_yaxes(autorange="reversed")
+        show(style(fig, "Share of its swings", 90 + 46 * len(rows), legend=False, ygrid=False), ", ".join(f"{r[0]} {r[1]}%" for r in rows) + ".")
+        k = np.sqrt(part["market"])
+        st.markdown(f"**{T} has hardly moved with the market lately.** Its swings come from its industry and the company, and owning many different companies cancels most of that out." if pc["market"] < 5 else
+                    esc(f"**If only the market moved {T},** the range would be about {money(mid * (lo / mid) ** k, s.cur)} to {money(mid * (hi / mid) ** k, s.cur)}. "
+                        "The rest comes from its industry and the company, and owning many different companies cancels most of that out."))
+        bits = [f"The market's part is beta² × the {s.bench}'s variance, from 2 years of weekly moves. Variance is volatility squared, and it's used because the parts add up to 100%."]
+        if fund:
+            bits.append(f"The sector is measured with the fund {fund[0]}, after taking out the market" + (f". Big companies like {T} are part of that fund, so its share is a bit high." if (s.company or {}).get("market_cap", 0) > 3e11 else "."))
+        st.caption(" ".join(bits))
+        days, big = len(f1["earnings_steps"]), f1["earnings_mult"]
+        if days and big > 1.05:
+            label("Earnings days", None, heading=True)
+            st.markdown(f"{T} has moved about **{big:.1f} times as much** on earnings days as on a normal day. So {days} of the 252 trading days ahead carry about "
+                        f"**{risk.report_day_share(days, big, 252):.0%}** of the swings in our forecast.")
+
+    label("Does it work for risky stocks too?", "volatility", heading=True)
+    R = ev["252"]["by_risk"]
+    c1, c2 = R["cuts"]
+    mine = "calm" if f1["vol"] <= c1 else "normal" if f1["vol"] <= c2 else "wild"
+    names = {k: f"<b>{k.title()}</b><br>{v}<br>right {R[k]['80'] * 100:.0f} in 100" for k, v in (("calm", f"under {c1:.0%}"), ("normal", f"{c1:.0%} to {c2:.0%}"), ("wild", f"over {c2:.0%}"))}
+    st.markdown(f"**Yes.** We split the {ev['252']['tests']:,} one-year forecasts into three groups by expected volatility, and the range was right about as often in each. "
+                f"It works because wilder stocks get wider ranges. At {f1['vol']:.0%}, {T} is in the **{mine}** group.")
+    fig = go.Figure(go.Bar(x=list(names.values()), y=[R[k]["80"] for k in names], marker_color=[BLUE if k == mine else "#b7c0ca" for k in names], width=.5, hoverinfo="skip"))
+    fig.add_hline(y=.8, line=dict(color=INK, width=1.5, dash="dot"), annotation_text="Goal 80%", annotation_position="top right", annotation_font_color=INK)
+    fig.update_yaxes(visible=False, range=[0, 1])
+    show(style(fig, "One-year ranges, by volatility", 270, legend=False), "Right " + ", ".join(f"{R[k]['80']:.0%} for {k} stocks" for k in names) + ".")
+
+    label("What it can't know", None, heading=True)
+    st.markdown("- **News that hasn't happened.** Lawsuits, takeovers and new products only show up as a miss.\n"
+                f"- **A crash worse than the recent past.** The shape of the range comes from {T}'s last 3 years.\n"
+                "- **A company that has changed.** Beta and volatility describe the business it used to be.\n"
+                "- **Your costs.** Returns are before tax and trading fees.")
 
 # ================================================================== against the index
 with t_idx:

@@ -3,6 +3,7 @@
     python research/forecast_study.py download    about 1,200 price histories from Yahoo, once
     python research/forecast_study.py race        compares weight mixes on 1996-2011 only
     python research/forecast_study.py             tests the app's formula on 2013 onward
+    python research/forecast_study.py levels      the 50, 80 and 95% ranges on 1996-2011
 
 Each forecast is for a company that was in the S&P 500 on that date, and only sees data up to that date.
 Downloaded data stays in research/data, which git ignores.
@@ -23,13 +24,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from stockapp import backtest as bt  # noqa: E402
 from stockapp import market  # noqa: E402
-from stockapp.model import ModelConfig, forecast  # noqa: E402
+from stockapp.model import RANGES, ModelConfig, forecast  # noqa: E402
 
 DATA = HERE / "data"
 MEMBERS = "https://raw.githubusercontent.com/fja05680/sp500/master/"
 PREMIUMS = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/histimpl.html"
 HORIZONS = (21, 63, 126, 252)
 PER_MONTH = 22                  # companies drawn at random each month
+ENDS = ("q2", "q25", "q75", "q97")
 MIXES = {"the app's (5, 2, 3)": (5, 2, 3), "last 3 months only": (1, 0, 0), "last year only": (0, 1, 0),
          "typical stock only": (0, 0, 1), "equal parts": (1, 1, 1), "no typical stock": (5, 2, 0)}
 
@@ -125,7 +127,7 @@ def _one(job) -> list:
             f = forecast(p, INDEX, day, h, ModelConfig(n_sims=1500, **v), BOND, seed=n % 1000)
         except ValueError:                                          # not enough history
             continue
-        out.append((ticker, day, cal[j + h], h, *(f[k] for k in ("q10", "q50", "q90", "tb10", "tb50", "tb90", "prob_up")),
+        out.append((ticker, day, cal[j + h], h, *(f[k] for k in ("q10", "q50", "q90", "tb10", "tb50", "tb90", "prob_up", *ENDS, "vol")),
                     float(np.log(path.iloc[j + h] / path.iloc[j]))))
     return out
 
@@ -134,7 +136,7 @@ def run(picks: list, horizons, weights=None) -> pd.DataFrame:
     jobs = [(n, t, d, horizons, weights) for n, (t, d) in enumerate(picks)]
     with Pool(initializer=_start) as pool:
         rows = [r for part in pool.imap_unordered(_one, jobs, chunksize=25) for r in part]
-    cols = "ticker asof end h q10 q50 q90 tb10 tb50 tb90 prob_up actual".split()
+    cols = ["ticker", "asof", "end", "h", "q10", "q50", "q90", "tb10", "tb50", "tb90", "prob_up", *ENDS, "vol", "actual"]
     return pd.DataFrame(rows, columns=cols).sort_values(["h", "asof", "ticker"], ignore_index=True)
 
 
@@ -146,6 +148,27 @@ def race() -> None:
         print(f"{name:22s} {len(d):,} forecasts  caught {s['coverage']:.1%}  better than the textbook by {c['gain']:.1%}", flush=True)
 
 
+def by_level(x: pd.DataFrame) -> dict:
+    """How often each range was right. A range of n% should be right n% of the time."""
+    return {str(k): float(((x.actual >= x[a]) & (x.actual <= x[b])).mean()) for k, (a, b) in RANGES.items()}
+
+
+def by_risk(x: pd.DataFrame) -> dict:
+    """The same forecasts in three equal groups, by the volatility the formula expected on the day."""
+    cuts = [float(v) for v in x.vol.quantile([1 / 3, 2 / 3])]
+    group = pd.cut(x.vol, [0, *cuts, np.inf], labels=["calm", "normal", "wild"])
+    out = {"cuts": cuts}
+    for name, g in x.groupby(group, observed=True):
+        out[name] = {"tests": len(g), "vol": float(g.vol.median()), "width": float((np.expm1(g.q90) - np.expm1(g.q10)).median()), **by_level(g)}
+    return out
+
+
+def levels() -> None:
+    d = run(sample(load()[0], "1996-01", "2010-12"), (252,))
+    print(f"1996-2010, one year, {len(d):,} forecasts:", by_level(d))
+    print(json.dumps(by_risk(d), indent=1))
+
+
 def test() -> None:
     d, out = run(sample(load()[0], "2013-01", "2026-12"), HORIZONS), {}
     for h, x in d.groupby("h"):
@@ -154,12 +177,13 @@ def test() -> None:
         r = {"caught": s["coverage"], "caught_ci": s["ci"], "below": s["below"], "above": s["above"],
              "textbook_caught": bt.score_range(x, "tb")["coverage"], "better_than_textbook": c["gain"],
              "middle_miss": float(np.expm1(x.actual - x.q50).abs().median()), "said_up": u["said"], "rose": u["rose"],
+             "levels": by_level(x), "by_risk": by_risk(x),
              "by_year": {str(y): float(g.mean()) for y, g in caught.groupby(x["asof"].dt.year)}}
         r = json.loads(json.dumps(r), parse_float=lambda v: round(float(v), 3))
         out[str(h)] = {"tests": len(x), "from": int(x["asof"].dt.year.min()), "to": int(x["asof"].dt.year.max()), **r}
-        print(h, {k: v for k, v in out[str(h)].items() if k != "by_year"}, flush=True)
+        print(h, {k: v for k, v in out[str(h)].items() if k not in ("by_year", "by_risk")}, flush=True)
     (HERE / "results.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
 if __name__ == "__main__":
-    {"download": download, "race": race, "test": test}[sys.argv[1] if len(sys.argv) > 1 else "test"]()
+    {"download": download, "race": race, "levels": levels, "test": test}[sys.argv[1] if len(sys.argv) > 1 else "test"]()

@@ -40,11 +40,15 @@ for k in list(st.session_state):
         st.session_state[f"saved_{k[5:]}"] = st.session_state[k]
 
 PAGES = [("summary", "Summary"), ("scorecard", "Scorecard"), ("financials", "Financials"), ("valuation", "Valuation"),
-         ("dividends", "Dividends"), ("forecast", "Forecast"), ("track_record", "Track record"), ("method", "Method"), ("learn", "Learn")]
+         ("dividends", "Dividends"), ("forecast", "Forecast"), ("track_record", "Track record"), ("learn", "Learn")]
+# The Method page became part of Forecast and Financials. Its old address stays, out of the menu, and leads to Forecast.
+old_method = st.Page(lambda: None, title="Method", url_path="method", visibility="hidden")
 page = st.navigation([st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary")
-                      for f, t in PAGES], position="top")
+                      for f, t in PAGES] + [old_method], position="top")
 if _updated:
     st.rerun()              # only now, or Streamlit forgets which page a link asked for
+if page is old_method:
+    st.switch_page("views/forecast.py", query_params=dict(st.query_params))
 
 
 def find_ticker(text) -> str:
@@ -122,4 +126,4 @@ elif s.ticker in CROSS_LISTED:
 
 page.run()
 st.divider()
-st.caption("For learning, not financial advice. Data: Yahoo Finance and the Bank of Canada, delayed and sometimes incomplete.")
+st.caption("For learning, not financial advice. Data: Yahoo Finance, the Bank of Canada and FRED, delayed and sometimes incomplete.")

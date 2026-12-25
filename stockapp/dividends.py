@@ -129,34 +129,41 @@ def buybacks(s: pd.DataFrame | None) -> float:
     return abs(x)
 
 
-def safety(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> list[dict]:
-    """Plain checks: {name, status: ok / watch / na, text, term}."""
-    out = []
-
-    def add(name, value, ok, text, term):
-        good = isinstance(value, (int, float)) and math.isfinite(value)
-        out.append({"name": name, "status": "na" if not good else "ok" if ok else "watch", "text": text if good else "Not enough data.", "term": term})
+def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[str, str, list[str]]:
+    """Can it keep paying? (status: ok / watch / na, one sentence, at most two facts behind it)."""
     if m is None:
-        add("Profit covers it", float("nan"), False, "", "payout")
+        status, say = "na", "Yahoo Finance didn't return the accounts, so we can't tell if it can afford the dividend."
     elif m["profit"] <= 0:
-        add("Profit covers it", 0.0, False, "The company lost money last year, so the dividend wasn't paid from profit.", "payout")
+        status, say = "watch", "The company lost money last year, so the dividend wasn't paid from profit."
     else:
-        p = m["of_profit"]
-        add("Profit covers it", p, p <= .75, f"The payout ratio is {p:.0%}: {p * 100:.0f} cents of each $1 of profit goes to dividends. "
-            + ("That leaves room if profit falls." if p <= .75 else "That leaves little room if profit falls." if p <= 1 else "That's more than it earned."), "payout")
-    if not bank:
-        if m is not None and m["fcf"] <= 0:
-            add("Cash covers it", 0.0, False, "Free cash flow was below zero last year, so the money came from savings or borrowing.", "fcf")
+        p, c = m["of_profit"], math.inf if m["fcf"] <= 0 else m["of_cash"]
+        say = f"Dividends took {p * 100:.0f} cents of each $1 of profit"
+        if bank or math.isnan(c):
+            status = "ok" if p <= .75 else "watch"
+            say += ", which leaves room if profit falls." if p <= .75 else ", which leaves little room if profit falls." if p <= 1 else ". That's more than it earned."
+        elif c <= 1:
+            status = "ok" if p <= .75 and c <= .8 else "watch"
+            say += f" and {c * 100:.0f} cents of each $1 of free cash flow. " + ("That leaves room if business gets worse." if status == "ok" else "That leaves little room if business gets worse.")
         else:
-            p = m["of_cash"] if m else float("nan")
-            add("Cash covers it", p, p <= .8, f"Dividends used {p:.0%} of free cash flow" + (", so real cash covers them." if p <= .8 else
-                ", which is tight." if p <= 1 else ", so the rest came from savings or borrowing."), "fcf")
-        nd = m["net_debt"] if m else float("nan")
-        add("Debt is manageable", nd, nd < 3, "It has more cash than debt." if nd < 0 else f"Net debt is {nd:.1f} years of EBITDA. " +
-            ("Under 3 is usually comfortable." if nd < 3 else "Lenders get paid before shareholders, so high debt puts a dividend at risk."), "net_debt")
+            status = "watch"
+            say += ", but " + ("free cash flow was below zero" if c == math.inf else f"{c:.0%} of its free cash flow") + ". So last year's cash didn't cover them, and the rest came from savings or borrowing."
+    facts = []
     recent = [c for c in a["cuts"] if c > asof.year - 10]
     years = asof.year - max(a["since"], asof.year - 10)
-    add("No recent cuts", float(years) if years >= 3 else float("nan"), not recent,
-        (f"The yearly dividend fell in {', '.join(map(str, recent))}." if recent else f"The yearly dividend hasn't fallen in the last {years} years.")
-        + (" It moves with exchange rates or profits, so small drops aren't counted." if a["varies"] else ""), "div_growth")
-    return out
+    if recent:
+        facts.append(f"It fell in {', '.join(map(str, recent))}." + (" Some of that can be the exchange rate." if a["varies"] else ""))
+        status = "watch" if status == "ok" and recent[-1] > asof.year - 5 else status
+    elif years >= 3:
+        facts.append(f"It hasn't been cut in the last {years} years.")
+    if m and not bank and m["net_debt"] >= 3:
+        facts.append(f"Net debt is {m['net_debt']:.1f} years of EBITDA, and lenders get paid first.")
+        status = "watch" if status == "ok" else status
+    return status, say, facts
+
+
+def after_inflation(a: dict, cpi: pd.Series | None) -> dict | None:
+    """Did the dividend keep up with prices? Yearly averages against yearly averages."""
+    if cpi is None or not a["span"] or a["grew_from"] not in cpi.index or a["grew_to"] not in cpi.index or not a["yearly"][a["grew_from"]] > 0:
+        return None
+    prices = float((cpi[a["grew_to"]] / cpi[a["grew_from"]]) ** (1 / a["span"]) - 1)
+    return {"prices": prices, "real": (1 + a["growth"]) / (1 + prices) - 1, "needed": float(a["yearly"][a["grew_from"]] * cpi[a["grew_to"]] / cpi[a["grew_from"]])}

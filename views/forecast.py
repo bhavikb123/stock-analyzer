@@ -8,7 +8,8 @@ import loaders
 from stockapp import backtest as bt
 from stockapp import risk
 from stockapp.data import RATINGS, consensus
-from stockapp.model import WIDTH
+from stockapp.model import RANGES, WIDTH
+from stockapp.tickers import is_canadian
 from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, exact, hundred, keep, kept, label, money, ok, pct, read_this, show,
                 stat, style, terms)
 
@@ -64,11 +65,34 @@ with t_main:
     with a:
         hundred(ev["caught"], f"{ev['caught']:.0%} of past forecasts were right")
     with b:
-        st.markdown(f"**The range was right {ev['caught'] * 100:.0f} times out of 100.** The goal is 80.")
+        st.markdown(f"**The range was right {ev['caught'] * 100:.0f} times out of 100.** The goal is 80, because this is an 80% range.")
         st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
                    "and hid what happened next. This is called a backtest. The formula was chosen on earlier years, so it had never seen these. Some companies that later disappeared are missing, because free price history leaves them out.")
     st.markdown(f"**Trust the range more than the median.** The median was typically {ev['middle_miss']:.0%} away from the real price, "
                 "because nobody can predict exact prices." + (" These results are for the standard formula, not yours." if custom else ""))
+
+    # ---- why 80%
+    label("Why 80%, and not 100%?", "conf_level", heading=True)
+    st.markdown("**No useful range is always right.** To never miss, it would have to run from $0 to almost any price, and that tells you nothing. "
+                "So we leave out the most extreme 1 in 10 futures at each end. About 20 misses in 100 are built in.")
+    ends = {n: tuple(price * np.exp(f[k]) for k in RANGES[n]) for n in RANGES}
+    fig = go.Figure()
+    for (n, (a_, b_)), c in zip(ends.items(), ("#9dc8f7", BLUE, "#9dc8f7")):
+        nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b><br>was right {ev['levels'][str(n)] * 100:.0f} times in 100"
+        fig.add_trace(go.Bar(y=[nm], x=[b_ - a_], base=[a_], orientation="h", marker_color=c, width=.5, text=[f"{n}%"], textposition="inside", insidetextanchor="middle", textangle=0,
+                             textfont=dict(color="white" if n == 80 else INK, size=13), showlegend=False, hoverinfo="skip"))
+    fig.add_vline(x=price, line=dict(color=INK, width=1.5, dash="dash"), annotation_text=f"Price {money(price, cur)}", annotation_position="top", layer="below")
+    fig = style(fig, "", 230, legend=False, ygrid=False)
+    fig.update_layout(margin=dict(t=30))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_xaxes(showticklabels=False, range=[ends[95][0] - .05 * (ends[95][1] - ends[95][0]), ends[95][1] + .05 * (ends[95][1] - ends[95][0])])
+    show(fig, "The 50% range is narrow and often wrong. The 95% range is rarely wrong, and too wide to say much.")
+    st.markdown(f"**The 50% range is a coin flip. The 95% range is rarely wrong, but it's so wide that it says little.** We show 80% as the middle ground. What matters is that each one "
+                "was right about as often as it promised, so none of them was overconfident.")
+    st.caption("Others pick their own level too. The [US Federal Reserve](https://www.federalreserve.gov/monetarypolicy/2026-07-mpr-part3-accessible.htm) uses about 70% for its economic projections, the "
+               "[Bank of England](https://www.bankofengland.co.uk/inflation-report/2018/november-2018/prospects-for-inflation) drew 90% fan charts, and a "
+               "[standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
+               + (" The success rates are for the standard formula, not yours." if custom else ""))
 
     # ---- how it works, with this stock's numbers
     label("How this is calculated", None, heading=True)
@@ -131,6 +155,17 @@ with t_main:
         show(fig, "Forty of the simulated futures, with the 80% range.")
         read_this(f"each blue line is one possible future, and 40 of the {len(f['endings']):,} are drawn. 1 in 10 end above the top orange line and 1 in 10 end below the bottom one.")
         exact(r"P_t=P_{t-1}\,e^{\,\mu_d-\sigma_d^2/2+\sigma_d z_t}\qquad z_t\sim\text{this stock's own past surprises}")
+    with st.expander("Where each number comes from"):
+        bond = ("Sample value" if s.sample else "A standard value, because the live yield didn't load" if s.rates is None else
+                "Canada's government bond yield, from the Bank of Canada" if is_canadian(T) else "The 10-year US Treasury yield, from Yahoo Finance")
+        st.table(pd.DataFrame([
+            ("Risk-free rate", bond),
+            ("Equity risk premium", "Aswath Damodaran, NYU Stern. We update it each January"),
+            ("Beta", f"Weekly returns against the {s.bench} over 2 years"),
+            ("Volatility", f"{T}'s daily prices. The 32% for a typical stock is the middle S&P 500 stock from 1996 to 2011"),
+            ("Past surprises", f"{T}'s daily prices from {f['window_start']:%b %Y} to {f['asof']:%b %Y}, adjusted for splits and dividends"),
+            ("Earnings days", "How much it moved on past report days"),
+        ], columns=["Number", "Source"]).set_index("Number"))
     terms(("Risk-free rate", "rf"), ("Beta", "beta"), ("Equity risk premium", "erp"), ("Volatility", "volatility"))
     st.caption("How the formula was chosen and tested: [the forecast study](https://github.com/bhavikb123/stock-analyzer/blob/version-4/research/README.md).")
 

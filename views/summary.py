@@ -7,10 +7,13 @@ import streamlit as st
 import loaders
 from stockapp import scorecard
 from stockapp.data import consensus
-from ui import BLUE, ORANGE, esc, info, label, money, ok, pct, read_this, show, stat, style, times
+from stockapp.fundamentals import after_reports, beta_parts
+from stockapp.market import BEATS
+from ui import BLUE, ORANGE, equation, esc, info, label, money, ok, pct, read_this, show, stat, style, times
 
 s = loaders.current()
 c = s.company
+eps_cur = (c or {}).get("report_currency") or s.cur       # Yahoo gives EPS in the currency of the accounts
 
 # ---- what it does
 what = loaders.about(s)
@@ -43,6 +46,7 @@ ev = loaders.evidence()["252"]
 tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", "one-year ranges were right in our tests. The goal is 80", "track_record", "Check the record")
 
 # ---- key numbers
+bench = s.bench if s.sample else f"the {s.bench}"
 label("Key numbers", None, heading=True)
 if c:
     r = st.columns(4)
@@ -52,21 +56,22 @@ if c:
     stat(r[1], "P/E ratio", "pe", times(c["pe"]), "last 12 months",
          f"You'd pay about ${c['pe']:.0f} for each $1 {s.name} earned last year." if ok(c["pe"]) else "No P/E usually means the company lost money.")
     stat(r[2], "Forward P/E", "fwd_pe", times(c["pe_fwd"]), "next 12 months, forecast")
-    stat(r[3], "EPS", "eps", money(c["eps"], s.cur), "last 12 months")
+    pays = loaders.dividend_yield(s)
+    stat(r[3], "Dividend yield", "div_yield", pct(pays) if pays else "None", "a year, paid in cash" if pays else "it doesn't pay a dividend")
     r = st.columns(4)
     stat(r[0], "Revenue growth", "rev_growth", pct(c["rev_growth"], sign=True), "latest quarter, year over year")
     stat(r[1], "Net profit margin", "margin", pct(c["net_margin"]), "of sales",
          f"{s.name} keeps about {c['net_margin'] * 100:.0f} cents of each $1 in sales." if ok(c["net_margin"]) else None)
-    pays = loaders.dividend_yield(s)
-    stat(r[2], "Dividend yield", "div_yield", pct(pays) if pays else "None", "a year, paid in cash" if pays else "it doesn't pay a dividend")
-    stat(r[3], "52-week range", "price", f"{money(c['low52'], s.cur)} – {money(c['high52'], s.cur)}" if ok(c["low52"]) else "n/a", "")
+    swings = beta_parts(s.prices, s.market)
+    stat(r[2], "Volatility", "volatility", pct(swings["stock"], 0) if swings else "n/a", f"a year, against {pct(swings['market'], 0)} for {bench}" if swings else "")
+    stat(r[3], "Beta", "beta", f"{s.beta:.2f}", f"if the market falls 10%, it usually falls about {abs(s.beta) * 10:.0f}%")
 else:
     st.info(loaders.NO_FACTS)
 
 # ---- against the index
 with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
     with st.container(width="content"):
-        label(f"Against {s.bench if s.sample else 'the ' + s.bench}", "benchmark", heading=True)
+        label(f"Against {bench}", "benchmark", heading=True)
     span = st.segmented_control("Period", ["1 year", "2 years", "5 years"], default="5 years", required=True,
                                 label_visibility="collapsed")
 w = pd.concat([s.prices, s.market], axis=1, join="inner").dropna().iloc[-({"1 year": 252, "2 years": 504, "5 years": 1260}[span] + 1):]
@@ -80,24 +85,41 @@ read_this(f"both start at $10,000. {s.ticker} ended at ${x:,.0f} and the index a
           f"{'in the stock' if x > y else 'in the index'}'s favour.")
 
 # ---- earnings and analysts
+st.divider()
 a, b = st.columns(2, gap="large")
 with a:
     label("Earnings against estimates", "surprise", heading=True)
-    past = s.earnings.dropna(subset=["surprise_pct"]).tail(8) if s.earnings is not None and "surprise_pct" in s.earnings else None
-    if past is None or past.empty:
+    past = after_reports(s.earnings, s.prices)
+    if past.empty:
         st.caption("No earnings history available.")
     else:
-        q = [d.strftime("%b %Y") for d in past["report_date"]]
-        fig = go.Figure(go.Bar(x=q, y=past["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in past["surprise_pct"]],
-                               text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in past["surprise_pct"]], textposition="outside", cliponaxis=False,
+        now, recent = past.iloc[-1], past.tail(8)
+        st.markdown("Before each report, analysts guess the profit per share (**EPS**). The chart shows how far the real number landed from their average guess.")
+        q = [d.strftime("%b %Y") for d in recent["report_date"]]
+        fig = go.Figure(go.Bar(x=q, y=recent["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in recent["surprise_pct"]],
+                               text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in recent["surprise_pct"]], textposition="outside", cliponaxis=False,
                                hovertemplate="%{y:+.1f}% vs estimate<extra></extra>"))
         fig.update_yaxes(ticksuffix="%")
-        show(style(fig, f"Beat the estimate in {int((past['surprise_pct'] > 0).sum())} of the last {len(past)} reports", 270, legend=False))
-        with st.expander("Estimates and results"):
-            tb = past[["eps_estimate", "eps_reported", "surprise_pct"]].iloc[::-1]
-            tb.index = q[::-1]
-            st.dataframe(tb.rename(columns={"eps_estimate": "Estimate", "eps_reported": "Actual", "surprise_pct": "Surprise %"}).style.format("{:.2f}"))
-            label("Estimate", "estimate")
+        show(style(fig, f"Beat the estimate in {int((recent['surprise_pct'] > 0).sum())} of the last {len(recent)} reports", 270, legend=False))
+        if now["eps_estimate"] > 0:
+            equation((f"Real EPS, {now['report_date']:%b %Y}", money(now["eps_reported"], eps_cur)), "÷", ("Average estimate", money(now["eps_estimate"], eps_cur)), "− 1 =",
+                     ("Surprise", f"{now['surprise_pct']:+.0f}%"))
+            if eps_cur != s.cur:
+                st.caption(f"EPS is in {eps_cur}, the currency of its accounts.")
+        moves = past.dropna(subset=["move"])
+        with st.expander("Why does this matter?"):
+            st.markdown("The share price already includes the estimate. So what moves it is the **surprise**, and what the company says about the months ahead, called **guidance**.")
+            if len(moves) >= 8:
+                beat = moves[moves["surprise_pct"] > 0]
+                usual = s.prices.pct_change().iloc[-252 * 5:].abs().median()
+                rose = int((beat["move"] > 0).sum())
+                st.markdown(f"{s.ticker} beat the estimate in {len(beat)} of its last {len(moves)} reports, {'and' if rose > .6 * len(beat) else 'but'} its price rose after {'' if rose > .6 * len(beat) else 'only '}**{rose}** of those {len(beat)}. "
+                            f"It usually moved about **{moves['move'].abs().median():.1%}** that day, against {usual:.1%} on a normal day.")
+                st.caption(f"{len(moves)} reports is a small sample, so treat this as history and not a pattern.")
+            st.caption(f"Beating is normal: over the last {BEATS['years']} years, {BEATS['share']:.0%} of S&P 500 companies did ([FactSet, {BEATS['asof']}]({BEATS['url']})).")
+            st.table(pd.DataFrame([(d, f"{x['eps_estimate']:.2f}", f"{x['eps_reported']:.2f}", f"{x['surprise_pct']:+.1f}%", pct(x["move"], 1, True))
+                                   for d, (_, x) in zip(q[::-1], recent.iloc[::-1].iterrows())], columns=["Report", "Estimate", "Real", "Surprise", "Price"]).set_index("Report"))
+            st.caption("Price is the move that day, or the next day if the report came out after the market closed.")
         if s.next_earnings is not None:
             with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
                 st.caption(f"Next report around {s.earnings.loc[s.next_earnings, 'report_date']:%b %d, %Y}. Watch for guidance.", width="content")
@@ -105,11 +127,31 @@ with a:
 with b:
     label("What analysts expect", "target", heading=True)
     tg, rt = s.analyst.get("targets") or {}, s.analyst.get("ratings")
-    if tg.get("mean"):
-        stat(st.container(), "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price", big=True)
-    if rt and sum(rt.values()):
-        stat(st.container(), "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
+    nxt = ((s.analyst.get("estimates") or {}).get("eps") or {}).get("+1y") or {}
     if tg.get("mean") or rt:
+        st.markdown("**Analysts** work at banks and research firms. Each one studies a few companies, builds a forecast, and publishes a price target and a rating.")
+        r = st.columns(2)
+        if tg.get("mean"):
+            stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now", big=True)
+        if rt and sum(rt.values()):
+            stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
+        st.markdown("**What they look at, and why it matters**")
+        st.table(pd.DataFrame([
+            ("What the company says", "Its own forecast (guidance) is the starting point"),
+            ("Sales", "How many it sells × the price, for each product"),
+            ("Costs and margins", "How much of each sale is left as profit"),
+            ("The economy and interest rates", "Customers spend less in a slowdown, and debt costs more when rates rise"),
+            ("Number of shares", "Fewer shares means more profit for each one"),
+        ], columns=["Factor", "Why"]).set_index("Factor"))
+        with st.expander("How that becomes a price target"):
+            st.markdown("Sales minus costs, interest and tax gives profit. Divided by the number of shares, that's the **EPS estimate**. "
+                        "Many analysts then multiply it by the **P/E ratio** they think is fair, and others use a **DCF**.")
+            if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
+                equation(("EPS estimate, next year", money(nxt["avg"], s.cur), f"average of {nxt['numberOfAnalysts']:.0f} analysts" if ok(nxt.get("numberOfAnalysts", float("nan"))) else "average"), "×",
+                         ("P/E that fits", f"{tg['mean'] / nxt['avg']:.2f}x", "we worked this out"), "=", ("Average price target", money(tg["mean"], s.cur), "a year from now"))
+            if tg.get("low") and tg.get("high"):
+                st.markdown(esc(f"They don't agree: targets run from {money(tg['low'], s.cur)} to {money(tg['high'], s.cur)}. The average hides that."))
+            st.caption("Averages come from Yahoo Finance. Targets are often wrong, and analysts may change them after the price has already moved.")
         st.page_link("views/forecast.py", label="See every target and rating", icon=":material/arrow_forward:", icon_position="right")
     else:
         st.caption("No analyst data available.")

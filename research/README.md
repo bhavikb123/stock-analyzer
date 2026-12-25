@@ -8,6 +8,7 @@ All use free data, and you can rerun them.
 ```bash
 python research/forecast_study.py download   # price histories, once (several minutes)
 python research/forecast_study.py race       # chooses the formula, 1996-2011 only
+python research/forecast_study.py levels     # checks the 50, 80 and 95% ranges, 1996-2011 only
 python research/forecast_study.py            # tests it on 2013 onward, writes results.json
 ```
 
@@ -45,6 +46,32 @@ better on the older years and tied it on the newer ones (0.3% worse). It replace
 | 6 months | 3,538 | 82.8% | 80.9 to 84.8% | 80.4% | 10.1% |
 | **1 year** | 3,407 | **82.4%** | 80.7 to 84.0% | 74.8% | 18.9% |
 
+**Why 80%.** A range that never missed would have to run from zero to almost any price. The app shows 80% as the middle ground between
+a 50% range (a coin flip) and a 95% range (rarely wrong, but very wide). Each level was right about as often as it promised:
+
+| Range | Goal 50% | Goal 80% | Goal 95% |
+|---|---|---|---|
+| 1 month | 49.9% | 78.9% | 94.2% |
+| 3 months | 51.4% | 82.3% | 95.3% |
+| 6 months | 53.8% | 82.8% | 95.3% |
+| **1 year** | **49.9%** | **82.4%** | **95.1%** |
+| 1 year, older years 1996-2010 | 48.4% | 78.7% | 92.7% |
+
+**Risky stocks.** The one-year forecasts were split into three equal groups by the volatility the formula expected.
+
+| Group | Expected volatility | Held the real price (goal 80%) | Older years | Typical width |
+|---|---|---|---|---|
+| Calm | under 22.8% | 82.7% | 79.7% | 54.5 points |
+| Normal | 22.8 to 28.2% | 82.6% | 75.1% | 68.5 points |
+| Wild | over 28.2% | 81.8% | 81.3% | 89.4 points |
+
+The cut points are for 2013 onward. The older years are split into thirds at their own cut points.
+Nothing here gave a reason to change the formula, so it stayed the same.
+
+**What drives the range.** `stockapp/risk.py` splits a stock's variance into the market (beta² × the market's variance), its sector (a sector fund,
+after taking out the market) and the company itself, using 2 years of 5-day moves. The parts add up to 100%. It explains the range after the fact
+and doesn't change it. Each past miss is split the same way into the market, earnings days and the rest.
+
 The middle of the one-year range was typically 17% away from the real price. The range is useful. The middle is a rough guide.
 
 **Limits.** Free price data leaves out some companies that went bust or were bought, so the real result would be a little worse.
@@ -53,10 +80,14 @@ One-year forecasts made a month apart overlap, so there's less independent evide
 ## 2. The valuation
 
 ```bash
-python research/valuation_study.py
+python research/valuation_study.py          # growth and margins
+python research/weights_study.py            # weights and the return on new money (run forecast_study.py first)
+python research/weights_study.py --peers    # how today's peers were picked
 ```
 
-It uses SEC filings from US companies with sales of at least $5 billion, starting in 2011 to 2020, each followed for five years.
+### Growth and margins
+
+This uses SEC filings from US companies with sales of at least $5 billion, starting in 2011 to 2020, each followed for five years.
 
 | Guess for the next five years of sales growth | Miss, 2011-2015 starts | Miss, 2016-2020 starts |
 |---|---|---|
@@ -68,6 +99,61 @@ It uses SEC filings from US companies with sales of at least $5 billion, startin
 The study uses what growth turned out to be next year, because free data has no old analyst forecasts. Real forecasts would miss by more.
 The rule also holds for fast growers. Of the companies that had grown over 15% a year for three years and again the next year, no weight missed by less.
 A 3-year average profit margin also predicted later margins slightly better than the latest year (7.0 against 7.2 points).
+
+### How much each method counts
+
+There's no official formula. We read what professionals do, then tested mixes ourselves.
+
+| Source | What it says |
+|---|---|
+| [Pinto, Robinson and Stowe, 2019](https://econpapers.repec.org/RePEc:wly:revfec:v:37:y:2019:i:2:p:219-233), 1,980 CFA Institute members | 92.8% use market multiples and 78.8% use present value methods like a DCF |
+| [Asquith, Mikhail and Au](https://www.nber.org/papers/w9246.pdf), US analyst reports | 99.1% mention an earnings multiple and 12.8% a DCF. About 54% of targets were reached. The method made no difference |
+| [Liu, Nissim and Thomas](https://business.columbia.edu/sites/default/files-efs/pubfiles/318/Equity_Valuation_Using_Multiples.pdf) | Multiples of forecast profit explain prices best, and peers from the same industry help |
+| [Kaplan and Ruback](https://nber.org/papers/w4724) | In 51 large buyouts, a DCF was at least as accurate as comparing companies |
+| [Brownen-Trinh and others, 2023](https://www.bayes.city.ac.uk/__data/assets/pdf_file/0010/729694/Brownen-Trinh-et-al-2023-How-equity-research-analysts-value-banks.pdf), bank analysts | 1,704 reports relied on multiples alone, against 80 on residual income and 94 on dividends |
+| [McKinsey](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) | Pick peers with similar growth and return on capital, even if few, and use forward multiples. It prefers a DCF as the main method |
+| [OTP Bank's method](https://www.otpbank.hu/static/elemzesikozpont/other/elemzesek/12826_equityvaluationmethodology.pdf) | A target can be a weighted average, and the reason for the weights must be explained |
+| [Henry Fund, University of Iowa, on Apple, Nov 2025](https://henryfund.tippie.uiowa.edu/sites/henryfund.tippie.uiowa.edu/files/2025-11/f25_AAPL.pdf) | 50% DCF, 30% dividends, 20% peers. Its DCF gave $206 when the price was about $270 |
+
+Our test valued 542 US companies (3,360 company-years, priced in March 2011 to 2025) with the app's DCF and with the P/E of the three most alike companies in their industry.
+The table shows the middle gap to the share price. Lower is closer.
+
+| Weight on the DCF | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 80% | 100% |
+|---|---|---|---|---|---|---|---|---|---|
+| Steady companies | .338 | .317 | .310 | .309 | **.304** | .310 | .314 | .323 | .362 |
+| Growing over 10% a year, or margin over 20% | .347 | .345 | **.343** | .341 | .349 | .350 | .348 | .373 | .424 |
+
+So steady companies start at 40% DCF and the others at 20%. The differences between nearby mixes are small. For the second group the best mix was 30% to 50% in the older half and 10% in the newer half.
+For banks (15 of them, 164 bank-years) nearly every mix did about equally well, so 30% is a judgement that leans on what bank analysts do.
+Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
+
+**Close to the price isn't the same as right.** No mix could tell which stocks would beat the index over the next 1, 3 or 5 years (rank correlations between -0.03 and 0.04).
+
+### What changed in the DCF for version 5
+
+| Change | Why | Middle value ÷ price, 45 non-banks |
+|---|---|---|
+| Before | | 0.56 |
+| Return on new money after year 10 starts at 15%, or 20% with margins above 20% (before: 3 points above the discount rate, at least 10%) | Six to ten years on, big companies earned 13% to 23%, and 19% to 36% with high margins. The ranges depend on how missing takeover figures are treated. We start near the low end, because failed companies are missing | 0.61 |
+| Time since the last annual report now counts | A report can be a year old, and the old version discounted as if it came out today | 0.58 |
+| Both | | **0.64** |
+
+We checked growth and margins against the filings too, and found no reason to raise them. The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $160 with a price of $346, so it's still far below.
+That gap is normal: over the same test, the DCF of the typical US company worth over $100 billion went from 1.56 times the price in March 2012 to 0.65 times in March 2025, while 10-year rates went from about 2% to 4% and prices climbed.
+Buybacks aren't added, because they split the same value over fewer shares after spending the cash.
+
+### Peers
+
+For each company we list its direct rivals and rank them by the gap in size, revenue growth and operating margin. Share prices play no part.
+The closest two or three are used. A third is left out if it isn't a real rival or has little in common.
+In a few cases a slightly less similar company is a more direct rival and was used instead: Meta over Amazon for Apple (a near tie, and Meta's margin is closer), NVIDIA and Intel for AMD, AMD for Broadcom,
+and BJ's for Costco.
+
+### Limits
+
+- Most companies that failed or were bought are missing, which flatters the results.
+- Past sales growth stands in for the analyst forecasts the app uses, and trailing P/E for forward P/E.
+- Filings can include later corrections, and only 11 to 48 companies a year were worth over $100 billion.
 
 ## 3. Beating the index
 

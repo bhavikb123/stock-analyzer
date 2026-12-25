@@ -28,14 +28,13 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 
 | Page | What it answers |
 |---|---|
-| Summary | The main answers and key numbers on one screen |
+| Summary | The main answers and key numbers on one screen, how earnings compare with estimates, and how analysts make them |
 | Scorecard | How well does this company fit **your** priorities? Set seven weights, pick a style, rank all 50 companies |
-| Financials | Do the three statements agree, and does profit turn into cash? |
+| Financials | Is the company healthy? Four checks that matter to an owner, three ratios to start with, volatility and how it makes beta, and data checks |
 | Valuation | What is a share worth? Three methods blended with **your** weights, a reason for every starting number, and what today's price assumes |
-| Dividends | What does it pay, has the payment grown, and can the company afford it? |
+| Dividends | What does it pay, can the company afford it, and has it grown faster than inflation? |
 | Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
 | Track record | Did past ranges hold? Did the stock beat the index, and how much of that was the stock itself? Could a rule have picked winners? |
-| Method | What goes into the forecast, its limits, and data checks. The formulas are on the pages that use them, under *How this is calculated* |
 | Learn | The glossary: every finance term in the app, in plain words |
 
 Share a stock with a link: add `?ticker=AAPL` to the address.
@@ -77,7 +76,7 @@ held it 75% of the time.** [How it was tested, the limits, and the code](researc
 - **The scorecard isn't backtested**, for the same reason. It organises your thinking and doesn't predict prices.
 - **Growth history is dated.** It covers 1950 to 2015 (The Base Rate Book, Credit Suisse, 2016), and buying other companies
   counts as growth.
-- **Yahoo's data is unofficial** and sometimes missing or wrong. The Method page runs basic checks.
+- **Yahoo's data is unofficial** and sometimes missing or wrong. *Is the data sound?* on the Financials page runs basic checks.
 - **Update `stockapp/market.py`** each January with the new equity risk premium, and each March and September with the fund manager figures.
 
 ## Code map
@@ -93,12 +92,12 @@ research/                 how the formulas were chosen and tested
 stockapp/backtest.py      accuracy score, index comparison, portfolio test
 stockapp/learn.py         learning from mistakes, weak spots
 stockapp/baserates.py     how often companies of each size grew that fast
-stockapp/dividends.py     dividend history, growth and safety checks
+stockapp/dividends.py     dividend history, growth, inflation and whether it's affordable
 stockapp/dcf.py           DCF, scenarios, reverse DCF, bank model
-stockapp/fundamentals.py  three-statement checks and ratios
+stockapp/fundamentals.py  health checks, ratios, how volatility makes beta, report-day moves
 stockapp/peers.py         comparable companies
 stockapp/risk.py          VaR, drawdown, Sharpe, alpha and beta
-stockapp/market.py        equity risk premium table
-stockapp/data.py          Yahoo and Bank of Canada, currency handling, data checks
+stockapp/market.py        yearly figures: equity risk premium, inflation, fund managers
+stockapp/data.py          Yahoo, Bank of Canada and FRED (inflation), currency handling, data checks
 stockapp/glossary.py      the text behind every info circle
 ```

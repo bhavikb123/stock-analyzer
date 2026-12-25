@@ -1,10 +1,16 @@
-"""Comparable companies: how does the price tag look next to competitors'?"""
+"""Comparable companies: how does the price tag look next to competitors'?
+
+Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick
+peers with similar growth and returns, even if that leaves very few (research/README.md has the sources).
+"""
 from __future__ import annotations
 
 import math
 
 import numpy as np
 import pandas as pd
+
+from stockapp.dcf import HIGH_MARGIN
 
 COLUMNS = {  # label -> (company field, format, is a multiple?)
     "P/E": ("pe", "x", True), "Forward P/E": ("pe_fwd", "x", True),
@@ -65,6 +71,47 @@ def reading(df: pd.DataFrame) -> list[str]:
                     (False, 0): "A lower price alongside weaker growth and margins, which is what you'd expect."}
                    .get((bool(dear), better), "Better on one measure and worse on the other, so look at which matters more here."))
     return out
+
+
+# What makes two companies alike. The same limits for every company.
+SIZE_LIMIT, POINTS_LIMIT = 5, 0.10
+ALIKE = {
+    "Business": "The same industry, so similar customers, costs and risks. A rival that Yahoo files under another industry gets no tick.",
+    "Size": f"Worth no more than {SIZE_LIMIT} times as much, or as little. Giants are safer but have less room to grow.",
+    "Growth": f"Revenue growth within {POINTS_LIMIT * 100:.0f} points. Faster growth earns a higher P/E.",
+    "Margin": f"Operating margin within {POINTS_LIMIT * 100:.0f} points. Companies that keep more of each sale earn a higher P/E.",
+}
+
+
+def alike(company: dict, peer: dict) -> dict[str, bool | None]:
+    """Does this peer match on each of the four? None if a number is missing."""
+    a, b = (c.get("cap_common", c["market_cap"]) for c in (company, peer))
+    near = lambda f: abs(company[f] - peer[f]) <= POINTS_LIMIT if math.isfinite(company[f]) and math.isfinite(peer[f]) else None  # noqa: E731
+    return {"Business": bool(company["industry"]) and company["industry"] == peer["industry"],
+            "Size": max(a, b) <= SIZE_LIMIT * min(a, b) if math.isfinite(a) and math.isfinite(b) else None,
+            "Growth": near("rev_growth"), "Margin": near("op_margin")}
+
+
+# Where the weights start, in %. Tested on SEC filings and set next to how professionals do it (research/README.md).
+FAST = 0.10
+KINDS = {
+    "steady": ("a steady company", {"Cash flow model": 40, "Peer multiples": 60, "Analyst targets": 0}),
+    "fast": ("a fast-growing or high-margin company", {"Cash flow model": 20, "Peer multiples": 80, "Analyst targets": 0}),
+    "bank": ("a bank or insurer", {"Cash flow model": 30, "Peer multiples": 70, "Analyst targets": 0}),
+}
+
+
+def kind(is_bank: bool, statements: pd.DataFrame | None) -> tuple[str, float, float]:
+    """(kind of company, yearly sales growth, average operating margin), from its last few annual reports."""
+    growth = margin = float("nan")
+    if statements is not None:
+        rev = statements.loc["revenue"].dropna()
+        if len(rev) > 1 and rev.iloc[0] > 0 and rev.iloc[-1] > 0:
+            growth = float((rev.iloc[-1] / rev.iloc[0]) ** (1 / (len(rev) - 1)) - 1)
+        margin = float((statements.loc["op_income"] / statements.loc["revenue"]).dropna().iloc[-3:].mean())
+    if is_bank:
+        return "bank", growth, margin
+    return ("fast" if growth > FAST or margin > HIGH_MARGIN else "steady"), growth, margin
 
 
 def blend(values: dict[str, float], weights: dict[str, float]) -> tuple[float, dict[str, float]]:

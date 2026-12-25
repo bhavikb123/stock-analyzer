@@ -1,10 +1,11 @@
-"""Dividends: what the company pays, how it has changed and whether it can keep paying."""
+"""Dividends: what the company pays, whether it can keep paying and whether it beats inflation."""
 import plotly.graph_objects as go
 import streamlit as st
 
 import loaders
 from stockapp import dividends as dv
-from ui import AQUA, BLUE, GREY, ORANGE, answer, equation, esc, info, keep, label, money, ok, pct, read_this, show, stat, style
+from stockapp.market import CPI_SOURCE
+from ui import AQUA, BLUE, GREY, INK, ORANGE, answer, equation, esc, info, keep, label, money, ok, pct, read_this, show, stat, style
 
 s = loaders.current()
 history = loaders.dividends(s)
@@ -48,51 +49,61 @@ def pays():
     start, end = a["yearly"].get(a["grew_from"]), a["yearly"].get(a["grew_to"])
     stat(r[1], f"{a['span']}-year growth" if a["span"] else "Growth", "div_growth", f"{pct(a['growth'], sign=True)} a year" if a["span"] else "n/a",
          f"{per(start)} in {a['grew_from']}, {per(end)} in {a['grew_to']}" if a["span"] else "needs two full years in a row", big=True)
-    stat(r[2], "Raised in a row", "div_growth", f"{a['streak']}{'+' if a['streak_from_start'] and a['streak'] else ''} year{'s' * (a['streak'] != 1)}",
+    real = dv.after_inflation(a, cpi)
+    stat(r[2], "Growth after inflation", "real", f"{pct(real['real'], sign=True)} a year" if real else "n/a",
+         f"prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
+    stat(r[3], "Raised in a row", "div_growth", f"{a['streak']}{'+' if a['streak_from_start'] and a['streak'] else ''} year{'s' * (a['streak'] != 1)}",
          f"at least, as the data starts in {a['since']}" if a["streak_from_start"] and a["streak"] else "years with a higher dividend" if a["streak"] else "no raise in the latest year",
          big=True)
-    stat(r[3], "Next ex-dividend date", "ex_div", f"{a['next_ex']:%b %d, %Y}" if a["next_known"] else f"~ {a['next_ex']:%b %Y}",
-         f"{'buy before this day to get the next one' if a['next_known'] else 'our estimate from past dates'}. Last: {a['last_ex']:%b %d, %Y}", big=True)
+    with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
+        st.caption(f"To get the next payment, buy before the ex-dividend date: **{a['next_ex']:%b %d, %Y}**." if a["next_known"] else
+                   f"The next ex-dividend date is around **{a['next_ex']:%B %Y}**, our estimate from past dates. You'd have to buy before it to get that payment.", width="content")
+        info("ex_div")
 
-    # ================================================================== history
-    label("Dividends per share by year", "div_growth", heading=True)
+    # ================================================================== can it keep paying?
+    status, sentence, facts = dv.verdict(a, m, s.is_bank, s.asof)
+    label("Can it keep paying?", "payout", heading=True)
+    ICON = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
+    st.markdown(esc(f"{ICON[status]} **{sentence}**"))
+    st.caption(esc(" ".join(facts + ["The board can change the dividend at any time."])))
+
+    # ================================================================== history, as paid and in today's dollars
+    label("Did it keep up with prices?", "real", heading=True)
+    if real:
+        won = real["real"] > .001
+        same = abs(real["real"]) <= .001
+        st.markdown(esc(f"**{'About the same as prices' if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
+                        f"It was {per(end)}, so it buys {'about the same' if same else 'more than before' if won else 'less than before'}."))
+        equation((f"1 + dividend growth", f"{1 + a['growth']:.4f}", f"{pct(a['growth'], 2, True)} a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", f"{pct(real['prices'], 2, True)} a year"), "− 1 =",
+                 ("Growth after inflation", f"{pct(real['real'], 2, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
     y = a["yearly"]
     y = y.reindex(range(max(y.index[0], s.asof.year - 14), y.index[-1] + 1), fill_value=0.0)
     paid_now = int((dv.split_special(history)[0].index.year == s.asof.year).sum())
     part = y.index[-1] == s.asof.year and paid_now < n
     special = a["special"].reindex(y.index, fill_value=0.0)
-    fig = go.Figure(go.Bar(x=y.index, y=y, name="Regular", marker_color=[BLUE] * (len(y) - part) + ["#9cc4f2"] * part, text=[money(v, s.cur) if v else "none" for v in y],
-                           textposition="outside" if not special.any() else "none", cliponaxis=False, hovertemplate="%{y:,.3f}"))
+    today = y * cpi.iloc[-1] / cpi.reindex(y.index) if cpi is not None else y * float("nan")
+    lined = bool(today.notna().sum() > 1)
+    fig = go.Figure(go.Bar(x=y.index, y=y, name="As paid", marker_color=[BLUE] * (len(y) - part) + ["#9cc4f2"] * part, hovertemplate="%{y:,.3f}"))
     if special.any():
         fig.add_trace(go.Bar(x=y.index, y=special, name="One-time special", marker_color=ORANGE, hovertemplate="%{y:,.3f}"))
+    if lined:
+        fig.add_trace(go.Scatter(x=today.index, y=today.where(today > 0), name=f"In {cpi.index[-1]} dollars", mode="lines+markers", line=dict(color=INK, width=2), marker=dict(size=6),
+                                 hovertemplate="%{y:,.3f}"))
     fig.update_layout(barmode="stack")
-    fig.update_yaxes(range=[0, float((y + special).max()) * 1.1])
+    fig.update_yaxes(range=[0, max(float((y + special).max()), float(today.max()) if lined else 0) * 1.08])
     fig.update_xaxes(dtick=1 if len(y) <= 8 else 2)
-    show(style(fig, "", 320, ",.2f", legend=bool(special.any())), f"Yearly dividend per share of {s.name}, {y.index[0]} to {y.index[-1]}")
-    read_this("each bar is the regular dividend for one year: that year's average payment × payments a year."
+    show(style(fig, "Regular dividend per share each year", 330, ",.2f", legend=True), f"Yearly dividend per share of {s.name}, {y.index[0]} to {y.index[-1]}, as paid and in today's dollars")
+    read_this((f"the line shows what each year's dividend is worth in {cpi.index[-1]} dollars. If it rises, the dividend beat inflation. If it's flat, it only kept up. " if lined else "")
+              + "Each bar is that year's average payment × payments a year."
               + (f" The pale bar is {s.asof.year}, worked out from {paid_now} of {n} payments." if part else "")
-              + (f" The {per(rate)} at the top uses the latest payment, so it's a little higher than the last bar." if rate > y.iloc[-1] * 1.004 else "")
-              + (" Payments are set in another currency or follow profits, so small ups and downs are normal." if a["varies"] else ""))
-
-    # ================================================================== can it keep paying?
-    checks = dv.safety(a, m, s.is_bank, s.asof)
-    known = [c for c in checks if c["status"] != "na"]
-    good = sum(c["status"] == "ok" for c in known)
-    label("Is the dividend safe?", "payout", heading=True)
-    if known:
-        st.markdown(f"**{good} of {len(known)} checks look fine.** These describe the past. The board can change a dividend at any time.")
-    ICON = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
-    for k, c in enumerate(checks):
-        if k % 2 == 0:
-            cols = st.columns(2, gap="medium")
-        with cols[k % 2].container(border=True, height="stretch"):
-            label(f"{ICON[c['status']]} **{c['name']}**", c["term"])
-            st.markdown(esc(c["text"]))
-    if s.is_bank:
-        st.caption("Free cash flow and debt aren't checked for banks, because taking deposits and lending is their business.")
+              + (f" The {per(rate)} at the top uses the latest payment, so it's a little higher than the last bar." if rate > y.iloc[-1] * 1.004 else ""))
+    if lined:
+        who, url = CPI_SOURCE[s.cur]
+        st.caption((f"This dividend changes a little each time, because it's set in another currency or follows profits. So part of its growth can be the exchange rate. " if a["varies"] else "")
+                   + f"Prices: {'Canadian' if s.cur == 'CAD' else 'US'} consumer price index, yearly averages, from [{who}]({url}).")
     if ok(back) and back > 0:
         with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
-            st.caption(esc(f"It also spent {money(back, rep)} buying back its own shares in its {s.statements.columns[-1].year} year."), width="content")
+            st.caption(esc(f"Besides the dividend, it spent {money(back, rep)} buying back its own shares in its {s.statements.columns[-1].year} year."), width="content")
             info("buyback")
 
     # ================================================================== compare, and try it
@@ -120,6 +131,7 @@ def pays():
 
 rep = (s.company or {}).get("report_currency") or s.cur
 back = dv.buybacks(s.statements)
+cpi = loaders.consumer_prices(s)
 if history is None:
     st.info("Yahoo Finance didn't return dividend data just now. Try again in a few minutes.")
 else:

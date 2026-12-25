@@ -1,6 +1,6 @@
 """The stock list, each stock's comparison peers, and which index to judge it against.
 
-Peers are hand-picked competitors. Edit them freely: choosing good peers is a judgement call.
+Edit the peers freely: choosing good ones is a judgement call.
 """
 
 TOP_50 = [
@@ -24,36 +24,29 @@ NAMES = dict(zip(TOP_50, [
     "Disney", "Verizon", "Amgen", "ServiceNow", "Goldman Sachs",
 ]))
 
+# The two or three direct rivals most like each company in size, growth and margin (Dec 2026).
+# research/weights_study.py --peers lists the rivals and picks them the same way for all.
 PEERS = {
-    "AAPL": ["MSFT", "GOOGL", "DELL", "HPQ"], "MSFT": ["GOOGL", "AMZN", "ORCL", "CRM"],
-    "NVDA": ["AMD", "AVGO", "QCOM", "INTC"], "GOOGL": ["META", "MSFT", "AMZN", "PINS"],
-    "AMZN": ["WMT", "COST", "MSFT", "GOOGL"], "META": ["GOOGL", "PINS", "SNAP", "NFLX"],
-    "BRK-B": ["PGR", "CB", "TRV", "AIG"], "AVGO": ["NVDA", "QCOM", "TXN", "MRVL"],
-    "TSLA": ["GM", "F", "TM", "RIVN"], "LLY": ["NVO", "MRK", "ABBV", "PFE"],
-    "JPM": ["BAC", "WFC", "C", "GS"], "V": ["MA", "AXP", "PYPL", "FISV"],
-    "WMT": ["COST", "TGT", "KR", "AMZN"], "XOM": ["CVX", "COP", "SHEL", "BP"],
-    "UNH": ["ELV", "CI", "CVS", "HUM"], "MA": ["V", "AXP", "PYPL", "FISV"],
-    "ORCL": ["MSFT", "SAP", "CRM", "NOW"], "COST": ["WMT", "TGT", "BJ", "KR"],
-    "HD": ["LOW", "FND", "TSCO", "WMT"], "PG": ["CL", "KMB", "UL", "CHD"],
-    "JNJ": ["PFE", "MRK", "ABT", "MDT"], "NFLX": ["DIS", "WBD", "ROKU", "SPOT"],
-    "ABBV": ["BMY", "AMGN", "MRK", "PFE"], "BAC": ["JPM", "WFC", "C", "USB"],
-    "KO": ["PEP", "KDP", "MNST", "KHC"], "CRM": ["ADBE", "NOW", "ORCL", "MSFT"],
-    "CVX": ["XOM", "COP", "SHEL", "BP"], "MRK": ["PFE", "BMY", "LLY", "ABBV"],
-    "AMD": ["NVDA", "INTC", "QCOM", "AVGO"], "PEP": ["KO", "KDP", "MDLZ", "GIS"],
-    "TMO": ["DHR", "A", "IQV", "WAT"], "ADBE": ["CRM", "INTU", "NOW", "ADSK"],
-    "CSCO": ["ANET", "HPE", "MSI", "NOK"], "LIN": ["APD", "ECL", "SHW", "DD"],
-    "ACN": ["IBM", "CTSH", "INFY", "EPAM"], "MCD": ["YUM", "SBUX", "CMG", "QSR"],
-    "WFC": ["JPM", "BAC", "C", "USB"], "ABT": ["MDT", "SYK", "BSX", "JNJ"],
-    "IBM": ["ACN", "ORCL", "HPE", "CTSH"], "PM": ["MO", "BTI", "KO", "PG"],
-    "GE": ["RTX", "HON", "SAFRY", "HWM"], "QCOM": ["AVGO", "TXN", "AMD", "NXPI"],
-    "TXN": ["ADI", "NXPI", "MCHP", "ON"], "INTU": ["ADBE", "ADP", "PAYX", "CRM"],
-    "CAT": ["DE", "CMI", "PCAR", "AGCO"], "DIS": ["NFLX", "WBD", "CMCSA", "SONY"],
-    "VZ": ["T", "TMUS", "CMCSA", "CHTR"], "AMGN": ["GILD", "BIIB", "REGN", "ABBV"],
-    "NOW": ["CRM", "ADBE", "WDAY", "ORCL"], "GS": ["MS", "JPM", "SCHW", "C"],
+    "AAPL": ["MSFT", "GOOGL", "META"], "MSFT": ["GOOGL", "META", "AAPL"], "NVDA": ["AVGO", "TSM", "AMD"],
+    "GOOGL": ["META", "AAPL", "MSFT"], "AMZN": ["WMT", "COST", "MSFT"], "META": ["GOOGL", "MSFT", "AAPL"],
+    "BRK-B": ["CB", "PGR", "TRV"], "AVGO": ["NVDA", "TSM", "AMD"], "TSLA": ["TM", "F", "GM"],
+    "LLY": ["NVO", "ABBV", "MRK"], "JPM": ["BAC", "C", "MS"], "V": ["MA", "AXP"],
+    "WMT": ["COST", "TGT", "AMZN"], "XOM": ["CVX", "SHEL", "TTE"], "UNH": ["ELV", "CVS", "CI"],
+    "MA": ["V", "AXP"], "ORCL": ["SAP", "IBM", "CRM"], "COST": ["WMT", "TGT", "BJ"],
+    "HD": ["LOW", "TJX"], "PG": ["UL", "CL", "KMB"], "JNJ": ["AZN", "MRK", "ABBV"],
+    "NFLX": ["DIS", "SPOT"], "ABBV": ["AMGN", "MRK", "GILD"], "BAC": ["WFC", "C", "USB"],
+    "KO": ["PEP", "MNST"], "CRM": ["SAP", "INTU", "WDAY"], "CVX": ["SHEL", "XOM", "TTE"],
+    "MRK": ["AMGN", "GILD", "ABBV"], "AMD": ["NVDA", "INTC", "MRVL"], "PEP": ["KO", "MDLZ", "KHC"],
+    "TMO": ["DHR", "IQV", "A"], "ADBE": ["INTU", "ADSK", "CRM"], "CSCO": ["MSI", "ANET"],
+    "LIN": ["APD", "ECL", "SHW"], "ACN": ["IBM", "CTSH", "INFY"], "MCD": ["YUM", "SBUX", "CMG"],
+    "WFC": ["BAC", "C", "USB"], "ABT": ["DHR", "MDT", "SYK"], "IBM": ["ACN", "CTSH", "CSCO"],
+    "PM": ["BTI", "MO"], "GE": ["RTX", "HON", "HWM"], "QCOM": ["AMD", "ADI", "NXPI"],
+    "TXN": ["ADI", "NXPI"], "INTU": ["ADBE", "ADP", "CRM"], "CAT": ["DE", "CMI", "PCAR"],
+    "DIS": ["NFLX", "CMCSA", "SPOT"], "VZ": ["T", "TMUS"], "AMGN": ["MRK", "GILD", "BMY"],
+    "NOW": ["WDAY", "CRM", "INTU"], "GS": ["MS", "JPM", "C"],
     # A few Canadian names, which you can type into the search box
-    "RY.TO": ["TD.TO", "BNS.TO", "BMO.TO", "CM.TO"], "TD.TO": ["RY.TO", "BNS.TO", "BMO.TO", "CM.TO"],
-    "SHOP.TO": ["WIX", "GDDY", "XYZ", "AMZN"], "CNR.TO": ["CP.TO", "UNP", "CSX", "NSC"],
-    "ENB.TO": ["TRP.TO", "PPL.TO", "KMI", "WMB"],
+    "RY.TO": ["TD.TO", "CM.TO", "BNS.TO"], "TD.TO": ["BNS.TO", "BMO.TO", "CM.TO"], "SHOP.TO": ["MELI", "AMZN"],
+    "CNR.TO": ["CP.TO", "UNP", "CSX"], "ENB.TO": ["OKE", "KMI", "WMB"],
 }
 
 # Same company, two listings: the prices differ because the currencies differ.

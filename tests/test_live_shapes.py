@@ -129,7 +129,7 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
     at.query_params["ticker"] = ticker           # the same way a shared link works
     at.run()
-    for page in ("summary", "scorecard", "financials", "valuation", "dividends", "forecast", "track_record", "method", "learn"):
+    for page in ("summary", "scorecard", "financials", "valuation", "dividends", "forecast", "track_record", "learn"):
         at.switch_page(f"views/{page}.py").run()
         assert not at.exception, (page, at.exception[0].message, at.exception[0].stack_trace[-6:])
         assert not at.error, (page, at.error[0].value)
@@ -168,8 +168,6 @@ def test_each_page_explains_its_own_formula(yahoo, ticker):
         titles = [e.label for e in at.expander] + [m.value for m in at.subheader] + [m.value for m in at.markdown]
         assert any("How this is calculated" in x for x in titles), page
         assert len(at.latex) == formulas, page
-    at.switch_page("views/method.py").run()
-    assert [t.label for t in at.tabs] == ["Inputs", "Limits", "Data checks"] and not at.latex
 
 
 def test_a_style_sets_the_weights_and_explains_itself(yahoo):
@@ -183,7 +181,7 @@ def test_a_style_sets_the_weights_and_explains_itself(yahoo):
     button = next(b for b in at.button if b.label == "Income")
     assert button.help == scorecard.STYLE_NOTES["Income"]
     button.click().run()
-    assert next(x for x in at.slider if x.label == "Income").value == 10
+    assert next(x for x in at.slider if x.label == "Income").value == 30
     assert any(scorecard.STYLE_NOTES["Income"] in c.value for c in at.caption)
 
 
@@ -195,8 +193,11 @@ def test_moving_a_method_slider_moves_the_fair_value(yahoo):
     at.switch_page("views/valuation.py").run()
     headline = lambda: next(x.proto.body for x in at.get("html") if "fair value is about" in x.proto.body)  # noqa: E731
     before = headline()
-    next(x for x in at.slider if x.label == "Analyst targets").set_value(0).run()
+    weight = lambda: {x.label: x.value for x in at.slider if x.label in ("DCF", "Peer comparison", "Analyst targets")}  # noqa: E731
+    assert sum(weight().values()) == 100 and weight()["Analyst targets"] == 0
+    next(x for x in at.slider if x.label == "Analyst targets").set_value(50).run()
     assert not at.exception and headline() != before
+    assert sum(weight().values()) == 100 and weight()["Analyst targets"] == 50
 
 
 def test_user_settings_survive_changing_pages(yahoo):

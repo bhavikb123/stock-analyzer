@@ -25,6 +25,7 @@ TRADING_DAYS = 252
 MIN_HISTORY = 504
 TYPICAL_VOL = 0.32        # the middle S&P 500 stock, 1996-2011
 WIDTH = 0.95              # small trim, so an 80% range caught 80% of prices in 1996-2011
+RANGES = {50: ("q25", "q75"), 80: ("q10", "q90"), 95: ("q2", "q97")}     # range -> its two ends in a forecast
 Z10 = 1.2815515655446004  # normal score for the 10th / 90th percentile
 
 
@@ -197,10 +198,12 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
                  cfg.range_scale)
     end = sims[:, -1] if keep_paths else sims
     q10, q50, q90 = np.percentile(end, [10, 50, 90])
+    q2, q25, q75, q97 = np.percentile(end, [2.5, 25, 75, 97.5])       # the ends of the 95% and 50% ranges
     tb = textbook_range(r.to_numpy(), horizon)
     out = {
         "asof": p.index[-1], "price": float(p.iloc[-1]),
         "q10": float(q10), "q50": float(q50), "q90": float(q90),
+        "q2": float(q2), "q25": float(q25), "q75": float(q75), "q97": float(q97),
         "tb10": tb[0], "tb50": tb[1], "tb90": tb[2],
         "prob_up": float((end > 0).mean()),
         "rate": rate, "erp": erp, "beta_raw": b_raw, "beta": beta, "expected_return": exp_ret,

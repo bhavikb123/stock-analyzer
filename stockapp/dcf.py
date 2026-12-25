@@ -34,6 +34,7 @@ class DCFInputs:
     minority: float
     shares: float
     fx: float = 1.0           # reporting currency -> trading currency
+    age: float = 0.0          # how much of year 1 is already over (0 to 1)
 
 
 def project(i: DCFInputs) -> pd.DataFrame:
@@ -44,11 +45,14 @@ def project(i: DCFInputs) -> pd.DataFrame:
         new = rev * (1 + g)
         nopat = new * m * (1 - i.tax)
         reinvest = (new - rev) / i.sales_to_capital
-        df = (1 + i.wacc) ** -(t - 0.5)   # cash arrives through the year, so mid-year
+        # Cash arrives through the year, so on average halfway. Year 1 started on the date of the last
+        # annual report, so only what's left of it counts.
+        left = 1 - i.age if t == 1 else 1.0
+        df = (1 + i.wacc) ** -(left / 2 if t == 1 else t - 0.5 - i.age)
         fcf = nopat - reinvest
         rows.append({"Year": t, "Growth": g, "Revenue": new, "Operating margin": m,
                      "After-tax profit": nopat, "Reinvestment": reinvest, "Free cash flow": fcf,
-                     "Discount factor": df, "Present value": fcf * df})
+                     "Discount factor": df, "Present value": fcf * left * df})
         rev = new
     return pd.DataFrame(rows).set_index("Year")
 
@@ -63,7 +67,7 @@ def value(i: DCFInputs) -> dict:
     # Growing forever takes investment forever: growth / return on that investment
     fcf = nopat * (1 - i.terminal_growth / i.terminal_roic)
     tv = fcf / (i.wacc - i.terminal_growth)
-    pv_tv = tv * (1 + i.wacc) ** -9.5
+    pv_tv = tv * (1 + i.wacc) ** -(9.5 - i.age)
     pv = float(p["Present value"].sum())
     ev = pv + pv_tv
     equity = ev - i.debt - i.minority + i.cash
@@ -125,14 +129,42 @@ def biggest_driver(i: DCFInputs) -> str | None:
     return max(gap, key=gap.get) if gap and max(gap.values()) > 0 else None
 
 
-def implied_growth(i: DCFInputs, price: float) -> float | None:
-    """Reverse DCF: what growth would you have to believe to pay today's price?"""
-    def gap(g):
-        return value(replace(i, growth=g))["per_share"] - price
+def _solve(change, price: float, lo: float, hi: float) -> float | None:
+    """The x between lo and hi where value(change(x)) equals the price, or None if there isn't one."""
+    def gap(x):
+        j = change(x)
+        return value(j)["enterprise"] - (price / j.fx * j.shares + j.debt + j.minority - j.cash)
     try:
-        return float(brentq(gap, -0.30, 0.80))
+        return float(brentq(gap, lo, hi)) if lo < hi else None
     except ValueError:
         return None
+
+
+def implied_growth(i: DCFInputs, price: float) -> float | None:
+    """Reverse DCF: what growth would you have to believe to pay today's price?"""
+    return _solve(lambda x: replace(i, growth=x), price, -0.30, 0.80)
+
+
+# The three assumptions, and how far each moves for one step of "a bit better on everything".
+# One step is the same as going from the base case to the bull case.
+def _together(i: DCFInputs, k: float) -> DCFInputs:
+    return replace(i, growth=i.growth + 0.04 * k, margin_target=i.margin_target * (1 + 0.10 * k), wacc=i.wacc - 0.005 * k)
+
+
+def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]]:
+    """What today's price assumes about growth, margin and WACC: changing one alone, or all three together."""
+    floor = i.terminal_growth + 0.006
+    alone = {"growth": implied_growth(i, price),
+             "margin_target": _solve(lambda x: replace(i, margin_target=x), price, 0.0, 0.95),
+             "wacc": _solve(lambda x: replace(i, wacc=x), price, floor, 0.40)}
+    both = dict.fromkeys(alone)
+    if i.margin_target > 0:
+        k = _solve(lambda x: _together(i, x), price, max(-9.9, (-0.30 - i.growth) / 0.04),
+                   min((i.wacc - floor) / 0.005, (0.80 - i.growth) / 0.04, (0.95 / i.margin_target - 1) / 0.10))
+        if k is not None:
+            j = _together(i, k)
+            both = {f: getattr(j, f) for f in alone}
+    return {"alone": alone, "together": both}
 
 
 # ------------------------------------------------------------------ sensible starting points
@@ -140,8 +172,13 @@ def implied_growth(i: DCFInputs, price: float) -> float | None:
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.57      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 23, 2026
+TYPICAL_RATIO = 0.64      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
+HIGH_MARGIN = 0.20
+# What big US companies earned on new money 6 to 10 years later, near the low end of what the filings show:
+# 19% to 36% with margins above 20%, and 13% to 23% with lower ones (research/README.md).
+LASTING_RETURN = {"high": 0.20, "other": 0.15}
+
 
 def wacc(cost_equity, rate, equity_value, debt, interest, tax) -> dict:
     kd = interest / debt if debt > 0 and math.isfinite(interest) else rate + 0.015
@@ -156,7 +193,7 @@ def _f(x, default=0.0):
 
 
 def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: float,
-                   analyst_growth: float, fx: float) -> tuple[DCFInputs, dict, dict]:
+                   analyst_growth: float, fx: float, asof: pd.Timestamp | None = None) -> tuple[DCFInputs, dict, dict]:
     """Starting assumptions from the company's own numbers. Returns (inputs, wacc parts, notes)."""
     y = s.iloc[:, -1]
     rev = float(y["revenue"])
@@ -182,8 +219,11 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     # The economy grows about 4% a year before inflation is taken out, and nothing outgrows it forever.
     # The gap to the discount rate is at least the market's own (its premium), or low-risk companies explode.
     tg = float(np.clip(min(ECONOMY_GROWTH, rate, w["wacc"] - MIN_GAP), 0.0, ECONOMY_GROWTH))
-    i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, max(w["wacc"] + 0.03, 0.10),
-                  debt, cash, _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx)
+    roic = max(w["wacc"] + 0.03, LASTING_RETURN["high" if target >= HIGH_MARGIN else "other"])
+    year_end = s.columns[-1]
+    age = (asof - year_end).days / 365.25 if asof is not None and isinstance(year_end, pd.Timestamp) else 0.0
+    i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, roic, debt, cash,
+                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)))
     notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1}
     return i, w, notes
 

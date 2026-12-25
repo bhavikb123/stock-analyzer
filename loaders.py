@@ -11,9 +11,9 @@ import pandas as pd
 import streamlit as st
 
 from stockapp import backtest as bt
-from stockapp import dcf, peers as comps, scorecard
+from stockapp import dcf, peers as comps, risk, scorecard
 from stockapp.dividends import analyse
-from stockapp.market import erp_asof, rate_asof
+from stockapp.market import CPI, erp_asof, rate_asof
 from stockapp.model import ModelConfig, adjusted_beta, capm, forecast, raw_beta
 from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
 from ui import kept, ok
@@ -194,6 +194,19 @@ def dividends(s: Stock) -> pd.Series | None:
     return sample_data()["dividends"][s.ticker] if s.sample else _quiet("dividends", s.ticker, live_dividends)
 
 
+@st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
+def live_cpi(cur):
+    return _api().get_cpi(cur)
+
+
+def consumer_prices(s: Stock) -> pd.Series | None:
+    """Yearly average consumer prices where the stock trades. None if its currency isn't covered."""
+    if s.cur not in CPI:
+        return None
+    live = None if s.sample else _quiet(f"cpi{s.cur}", s.cur, live_cpi)
+    return CPI[s.cur] if live is None else live
+
+
 def dividend_yield(s: Stock) -> float:
     """The same yield the Dividends page shows. 0 if it pays none."""
     d = dividends(s)
@@ -268,6 +281,13 @@ def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
     return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, s)
 
 
+def sector_prices(s: Stock) -> tuple[str, pd.Series] | None:
+    """(fund's ticker, its prices) for the stock's sector, or None if there's no fund or Yahoo didn't answer."""
+    fund = risk.SECTOR_FUNDS.get((s.company or {}).get("sector", ""), (None, None))[is_canadian(s.ticker)]
+    px = maybe(live_prices, fund) if fund and not s.sample else None
+    return (fund, px) if px is not None and len(px) > 520 else None
+
+
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
 def _one_test(tk, day, h, fid, _cfg, _s: Stock):
     return bt.backtest({_s.ticker: _s.prices}, _s.market, h, 1260, {_s.ticker: _s.earnings}, _s.rates, cfg=_cfg)
@@ -291,7 +311,7 @@ def load_peers(s: Stock, tks: list[str]) -> list[dict]:
 
 
 def peer_list(s: Stock) -> list[str]:
-    txt = kept(f"peers_{s.ticker}", ", ".join(s.peers[:4]))
+    txt = kept(f"peers_{s.ticker}", ", ".join(s.peers[:3]))
     return [t for t in dict.fromkeys(x.strip().upper() for x in txt.split(",")) if t and t != s.ticker][:6]
 
 
@@ -309,7 +329,7 @@ def can_value(s: Stock) -> str | None:
 
 def dcf_setup(s: Stock):
     """(starting inputs, WACC parts, notes) from the company's own numbers."""
-    return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx)
+    return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx, s.asof)
 
 
 DCF_KEYS = {"g": ("growth", 100), "m": ("margin_target", 100), "w": ("wacc", 100), "tg": ("terminal_growth", 100),
@@ -360,7 +380,23 @@ def scenario_values(s: Stock) -> dict[str, float]:
     return {n: a["per_share"] for n, a in dcf.scenarios(dcf_inputs(s)).items()}
 
 
-METHODS = {"Cash flow model": 5, "Peer multiples": 5, "Analyst targets": 5}
+METHODS = ("Cash flow model", "Peer multiples", "Analyst targets")
+
+
+def kind(s: Stock) -> tuple[str, float, float]:
+    """(steady, fast or bank, sales growth, operating margin). It decides where the weights start."""
+    return comps.kind(s.is_bank, s.statements)
+
+
+def mix_keys(s: Stock) -> dict[str, str]:
+    """Method -> the setting that holds its weight. Each kind of company keeps its own, because each starts differently."""
+    return {m: f"mix_{kind(s)[0]}_{m}" for m in METHODS}
+
+
+def mix(s: Stock) -> dict[str, float]:
+    """The weights in use, in %."""
+    start = comps.KINDS[kind(s)[0]][1]
+    return {m: kept(k, start[m]) for m, k in mix_keys(s).items()}
 
 
 def fair_values(s: Stock) -> dict[str, float]:
@@ -368,10 +404,11 @@ def fair_values(s: Stock) -> dict[str, float]:
     out = dict.fromkeys(METHODS, float("nan"))
     if can_value(s) is None:
         try:
-            out["Cash flow model"] = bank_value(s)["per_share"] if s.is_bank else dcf.value(dcf_inputs(s))["per_share"]
+            v = bank_value(s)["per_share"] if s.is_bank else dcf.value(dcf_inputs(s))["per_share"]
+            out["Cash flow model"] = v if v > 0 else float("nan")      # zero means the model can't value it, not that it's free
         except ValueError:
             pass
-    if s.company and s.company["currency"] == s.company["report_currency"]:
+    if s.company:                       # Yahoo gives profit per share in the currency the stock trades in
         ps = load_peers(s, peer_list(s))
         if len(ps) >= 2:
             imp = comps.implied_prices(s.company, comps.peer_medians(comps.peer_table(s.company, ps)))
@@ -385,7 +422,7 @@ def fair_values(s: Stock) -> dict[str, float]:
 
 def blended(s: Stock) -> tuple[float, dict, dict]:
     v = fair_values(s)
-    fair, share = comps.blend(v, {k: kept(f"mix_{k}", d) for k, d in METHODS.items()})
+    fair, share = comps.blend(v, mix(s))
     return fair, share, v
 
 

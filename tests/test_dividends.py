@@ -59,7 +59,7 @@ def test_cuts_and_pauses_are_found():
     assert a["cuts"] == [2022] and a["growth"] < 0
     paused = dv.analyse(pay({2017: 1, 2018: 1, 2019: 1, 2023: .3, 2024: .4, 2025: .5, 2026: .6}), 50.0, NOW)
     assert paused["cuts"] == [2020] and paused["span"] == 3 and paused["grew_from"] == 2023 and paused["streak"] == 3
-    assert next(c for c in dv.safety(paused, None, False, NOW) if c["name"] == "No recent cuts")["status"] == "watch"
+    assert "It fell in 2020" in dv.verdict(paused, None, False, NOW)[2][0]
 
 
 def test_changing_from_two_payments_to_four_is_not_a_cut():
@@ -113,13 +113,38 @@ def test_affordability():
     assert dv.afford(s) is None and dv.afford(None) is None and math.isnan(dv.buybacks(None))
 
 
-def test_safety_checks():
+def test_the_verdict_is_one_sentence_and_at_most_two_facts():
     a, base = dv.analyse(pay({y: 1.0 for y in range(2015, 2027)}), 50.0, NOW), dv.afford(fake_statements(3))
-    assert all(c["status"] == "ok" for c in dv.safety(a, {**base, "of_cash": .5, "net_debt": 1.0}, False, NOW))
-    bad = {c["name"]: c["status"] for c in dv.safety(a, {**base, "profit": -1.0, "of_profit": math.nan, "fcf": -1.0, "of_cash": math.nan, "net_debt": 6.0}, False, NOW)}
-    assert bad == {"Profit covers it": "watch", "Cash covers it": "watch", "Debt is manageable": "watch", "No recent cuts": "ok"}
-    assert [c["name"] for c in dv.safety(a, base, True, NOW)] == ["Profit covers it", "No recent cuts"]
-    assert {c["status"] for c in dv.safety(a, None, False, NOW)} == {"na", "ok"}
+    status, say, facts = dv.verdict(a, {**base, "of_profit": .35, "of_cash": .5, "net_debt": 1.0}, False, NOW)
+    assert status == "ok" and "35 cents of each $1 of profit" in say and "50 cents" in say and facts == ["It hasn't been cut in the last 10 years."]
+    assert dv.verdict(a, {**base, "of_profit": .5, "of_cash": 1.3, "net_debt": 1.0}, False, NOW)[0] == "watch"          # Coca-Cola's kind of year
+    status, say, facts = dv.verdict(a, {**base, "profit": -1.0, "of_profit": math.nan, "fcf": -1.0, "of_cash": math.nan, "net_debt": 6.0}, False, NOW)
+    assert status == "watch" and "lost money" in say and len(facts) == 2
+    assert "free cash flow" not in dv.verdict(a, {**base, "of_profit": .5, "of_cash": 9.0}, True, NOW)[1]                 # means nothing for a bank
+    assert dv.verdict(a, None, False, NOW)[0] == "na"
+    # A good payout doesn't hide a recent cut
+    cut = dv.analyse(pay({**{y: 1.0 for y in range(2015, 2024)}, 2024: .5, 2025: .5, 2026: .5}), 50.0, NOW)
+    assert dv.verdict(cut, {**base, "of_profit": .35, "of_cash": .5, "net_debt": 1.0}, False, NOW)[0] == "watch"
+
+
+def test_growth_after_inflation():
+    a = dv.analyse(pay({y: 1.0 * 1.05 ** (y - 2018) for y in range(2018, 2027)}), 100.0, NOW)
+    cpi = pd.Series({y: 100 * 1.03 ** (y - 2018) for y in range(2018, 2027)})
+    r = dv.after_inflation(a, cpi)
+    assert r["prices"] == pytest.approx(.03) and r["real"] == pytest.approx(1.05 / 1.03 - 1)
+    assert r["needed"] == pytest.approx(a["yearly"][2021] * 1.03**5) and (r["needed"] < a["yearly"][2026]) == (r["real"] > 0)
+    assert dv.after_inflation(a, None) is None and dv.after_inflation(a, cpi[cpi.index > 2022]) is None
+
+
+def test_the_inflation_file_is_averaged_by_year_and_gaps_are_skipped():
+    from stockapp.market import CPI
+    rows = [f"{y}-{m:02d}-01,{100 + (y - 2000) + m / 100}" for y in range(2000, 2027) for m in range(1, 13) if (y, m) != (2025, 10)] + ["2025-10-01,."]
+    got = data.parse_cpi("observation_date,CPIAUCSL\n" + "\n".join(rows))
+    assert got[2010] == pytest.approx(110.065) and math.isfinite(got[2025]) and got.index.is_monotonic_increasing
+    with pytest.raises((LookupError, ValueError)):
+        data.parse_cpi("<html>busy</html>")
+    for t in CPI.values():                                          # the built-in tables: whole, in order, no typing slips
+        assert list(t.index) == list(range(2005, 2027)) and t.pct_change().dropna().between(-.01, .09).all()
 
 
 def test_sample_dividends_match_the_sample_yield():
