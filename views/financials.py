@@ -5,7 +5,7 @@ import streamlit as st
 import loaders
 from stockapp import fundamentals
 from stockapp.data import quality_checks
-from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, money, ok, pct, read_this, show, style, terms, times
+from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, money, ok, pct, read_this, show, style, times
 
 stock = loaders.current()
 if stock.statements is None:
@@ -22,8 +22,8 @@ known = [r for r in res if r["status"] != "na"]
 label("Is the company in good shape?", "checks", heading=True)
 answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks that matter to an owner.")
 st.caption(f"From its accounts for the fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}."
-           + (" Banks run on deposits and loans, so the usual cash flow and debt checks don't apply." if fin else ""))
-EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "book"}
+           + (" Banks run on deposits and loans, so the usual cash flow and debt checks don't apply. Yahoo doesn't have their bad loans or official capital ratio (CET1), so look for those in the quarterly report." if fin else ""))
+EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "book", "Cushion against losses": "cushion"}
 for k in range(0, len(res), 2):                # row by row, so both columns always line up
     for r, col in zip(res[k:k + 2], st.columns(2, gap="large")):
         with col.container(gap="xxsmall"):
@@ -73,38 +73,45 @@ if not fin:
     KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
            "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat the cost of capital, often 8% to 10%."),
            "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
-    for n, (term, why) in KEY.items():
+
+    def row(n, term, why):
         a, b = st.columns([2, 3], gap="medium", vertical_alignment="center")
         with a:
             label(f"**{n}**", term)
             st.caption(esc(why))
         cells = "".join(f"<div style='min-width:0;padding:6px 9px'><span>{y}</span><b style='font-size:1rem'>{short(n, v)}</b></div>" for y, v in zip(yrs, r.loc[n]))
         b.html(f"<div class='eq' style='display:grid;grid-template-columns:repeat({len(yrs)},minmax(0,1fr))'>{cells}</div>")
+    for n, (term, why) in KEY.items():
+        row(n, term, why)
+    MORE = {"Cash conversion": ("cash_conv", "Operating cash for each $1 of profit."),
+            "Interest coverage": ("interest_cov", "How many times operating profit could pay the interest."),
+            "Net debt / EBITDA": ("net_debt", "Years of EBITDA it would take to pay off its debt, after using its cash. Below zero means more cash than debt."),
+            "Diluted shares": ("eps", "Shares outstanding, including ones promised to staff."),
+            "Stock pay / revenue": ("sbc", "How much of sales goes to staff as shares.")}
     with st.expander("More ratios"):
-        terms(("Cash conversion", "cash_conv"), ("Interest coverage", "interest_cov"), ("Net debt / EBITDA", "net_debt"), ("Stock pay", "sbc"))
-        rest = [n for n in r.index if n not in KEY and r.loc[n].notna().any()]
-        tb = r.loc[rest].astype(object)
-        for n in rest:
-            tb.loc[n] = [fmt(n, v) for v in r.loc[n]]
-        tb.columns = yrs
-        st.dataframe(tb.astype(str), width="stretch", height="content")
+        for n, (term, why) in MORE.items():
+            if r.loc[n].notna().any():
+                row(n, term, why)
 
 # ================================================================== the stock's own risk
 b = fundamentals.beta_parts(stock.prices, stock.market)
-if b:
+mine, index = loaders.volatility(stock)
+if b and ok(mine) and ok(index):
     name = "the index" if stock.sample else f"the {stock.bench}"
     label("How risky is the stock?", "volatility", heading=True)
-    ratio = b["stock"] / b["market"]
-    st.markdown(f"**{T}'s volatility is {b['stock']:.0%} a year, against {b['market']:.0%} for {name}.** "
-                f"That means its price swings {f'{ratio:.1f} times as much' if ratio >= 1.05 else 'about as much' if ratio > .95 else f'only {ratio:.1f} times as much'}. "
+    ratio = mine / index
+    st.markdown(f"**{T}'s volatility is {mine:.0%} a year, against {index:.0%} for {name}.** That's from daily moves over the last year, and it means the price swung "
+                f"{f'{ratio:.1f} times as much' if ratio >= 1.05 else 'about as much' if ratio > .95 else f'only {ratio:.1f} times as much'}. "
                 "Accounts show how risky the business is. Volatility shows how risky it feels to own the shares.")
-    st.markdown("**Beta** is how much the stock tends to move when the market moves. It's built from volatility:")
-    # Two decimals, or three where two wouldn't multiply out to the beta shown.
-    adds_up = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
-    equation(("Correlation", f"{b['correlation']:.{2 if adds_up else 3}f}", "how closely they move together"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "last 2 years"), "÷", ("Market's volatility", f"{b['market']:.1%}", "last 2 years"), "=",
-             ("Measured beta", f"{b['beta']:.2f}", "it barely follows the market" if abs(b["beta"]) < .1 else f"when the market moves 1%, it moves about {b['beta']:.2f}%"))
-    terms(("Correlation", "correlation"), ("Beta", "beta"))
-    st.caption(f"These use weekly moves over 2 years. The forecast nudges beta toward 1, to {stock.beta:.2f}, and mixes volatility over several periods, so its volatility differs a little.")
+    st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
+    label("**How volatility makes beta**", "beta")
+    st.markdown("Beta is how much the stock tends to move when the market moves.")
+    # Rounded numbers don't always multiply out exactly
+    exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
+    equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",
+             ("Measured beta", f"{b['beta']:.2f}", "it has barely followed the market" if abs(b["beta"]) < .25 else f"when the market moves 1%, it moves about {b['beta']:.2f}%"))
+    st.caption("Beta is usually measured on weekly moves over 2 years, so the volatility in these boxes isn't the same as the one above."
+               + (f" The app then nudges beta toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way." if abs(stock.beta - b["beta"]) > .005 else ""))
 
 # ================================================================== the plumbing
 tie = [r for r in every if r["kind"] == fundamentals.TIE]

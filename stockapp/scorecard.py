@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .dcf import is_financial
+from .fundamentals import cushion, ratios, roe, volatility
 
 
 @dataclass(frozen=True)
@@ -44,12 +45,13 @@ METRICS = [
     Metric("pb", "Value", "Price / book", 3.0, 0.9, "x", "book", "bank"),
     Metric("rev_growth", "Growth", "Growth, latest quarter", 0.0, 0.20, "%", "rev_growth"),
     Metric("rev_cagr", "Growth", "Growth, last 3 years", 0.0, 0.18, "%", "rev_growth"),
-    Metric("op_margin", "Profitability", "Operating margin", 0.05, 0.30, "%", "margin", "company"),
+    Metric("op_margin", "Profitability", "Operating margin, last year", 0.05, 0.30, "%", "margin", "company"),
     Metric("roic", "Profitability", "ROIC", 0.05, 0.25, "%", "roic", "company"),
     Metric("cash_conv", "Profitability", "Cash conversion", 0.6, 1.2, "x", "cash_conv", "company"),
-    Metric("roe", "Profitability", "Return on equity", 0.05, 0.18, "%", "book", "bank"),
+    Metric("roe", "Profitability", "Return on equity, last year", 0.05, 0.18, "%", "book", "bank"),
     Metric("net_debt", "Financial strength", "Net debt / EBITDA", 4.0, 0.0, "x", "net_debt", "company"),
     Metric("interest_cov", "Financial strength", "Interest coverage", 2, 15, "x", "interest_cov", "company"),
+    Metric("cushion", "Financial strength", "Equity cushion", 0.03, 0.08, "%", "cushion", "bank"),
     Metric("rel_mom", "Momentum", "12 months vs index", -0.25, 0.25, "%", "momentum"),
     Metric("dist_high", "Momentum", "Distance from 52-week high", -0.35, 0.0, "%", "price"),
     Metric("vol", "Stability", "Volatility, 1 year", 0.45, 0.15, "%", "volatility"),
@@ -58,10 +60,11 @@ METRICS = [
     Metric("div_yield", "Income", "Dividend yield", 0.0, 0.04, "%", "div_yield"),
 ]
 
-# Checked on 54 real companies in December 2026. With no limits, some mix of weights could call 52 of them a high match.
-# With these two, 24 could be, and none of those scored under 45 with Balanced weights.
+# Checked on 57 real companies in December 2026. With no limits, some mix of weights could call every one of them a high match.
+# With these two, 20 could be, and none of those scored under 54 with Balanced weights.
 MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
-WEAK = 20           # a quality scoring below this is a weak spot
+WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
+HIGH, PARTIAL = 65, 45
 
 # How much each quality counts, in %. Each style adds up to 100.
 STYLES = {
@@ -107,8 +110,9 @@ def measure(company: dict, s: pd.DataFrame | None, prices: pd.Series, market: pd
     y = company.get("div_yield", float("nan"))
     v["div_yield"] = y if math.isfinite(y) else 0.0
     if s is not None:
-        from .fundamentals import ratios
         r = ratios(s).iloc[:, -1]
+        # The same fiscal-year figures as the Financials page, not Yahoo's latest quarter
+        v["op_margin"], v["roe"], v["cushion"] = float(r["Operating margin"]), roe(s), cushion(s)
         v["roic"], v["cash_conv"] = float(r["ROIC"]), float(r["Cash conversion"])
         v["net_debt"], v["interest_cov"] = float(r["Net debt / EBITDA"]), float(r["Interest coverage"])
         if s.loc["ebitda"].iloc[-1] <= 0:
@@ -123,7 +127,7 @@ def measure(company: dict, s: pd.DataFrame | None, prices: pd.Series, market: pd
     if len(p) > 253:
         v["rel_mom"] = float(p.iloc[-22] / p.iloc[-253] - m.iloc[-22] / m.iloc[-253])
         v["dist_high"] = float(p.iloc[-1] / p.iloc[-252:].max() - 1)
-        v["vol"] = float(np.log(p.iloc[-253:]).diff().std() * np.sqrt(252))
+        v["vol"] = volatility(prices)
         five = p.iloc[-1260:]
         v["drawdown"] = float(-(five / five.cummax() - 1).min())
     v["beta"] = beta
@@ -155,12 +159,29 @@ def factor_scores(metrics: pd.DataFrame) -> pd.Series:
     return metrics.groupby("factor")["score"].mean().reindex(FACTORS)
 
 
+def capped(w: pd.Series, measured: pd.Series) -> pd.Series:
+    """Shares of 1 in proportion to `w`, none above the limit. If that leaves some over, the other measured qualities split it equally."""
+    cap = max(MAX_WEIGHT / 100, 1 / measured.sum())
+    share = pd.Series(0.0, w.index)
+    free = list(w.index[measured])
+    while free:
+        part = w[free] if w[free].sum() > 0 else pd.Series(1.0, free)
+        got = part / part.sum() * (1 - share.sum())
+        over = got[got > cap + 1e-12]
+        if over.empty:
+            share[free] = got
+            break
+        share[over.index] = cap
+        free = [q for q in free if q not in over.index]
+    return share
+
+
 def total(factors: pd.Series, weights: dict[str, float]) -> tuple[float, pd.Series]:
-    """(score, share of the total weight). Unmeasured qualities drop out."""
+    """(score, share of the total weight). Unmeasured qualities drop out, and the limit still holds for the ones left."""
     w = pd.Series(weights, dtype=float).reindex(factors.index).fillna(0).where(factors.notna(), 0)
     if w.sum() <= 0:
         return float("nan"), w
-    share = w / w.sum()
+    share = capped(w, factors.notna())
     return float((factors.fillna(0) * share).sum()), share
 
 
@@ -172,7 +193,7 @@ def weak_spots(factors: pd.Series) -> list[str]:
 
 def verdict(score: float, weak: list[str]) -> str:
     score = round(score)        # what the reader sees
-    return "High match" if score >= 65 and not weak else "Partial match" if score >= 45 else "Low match"
+    return "High match" if score >= HIGH and not weak else "Partial match" if score >= PARTIAL else "Low match"
 
 
 def add_up(values: pd.Series) -> pd.Series:

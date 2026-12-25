@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -32,8 +33,9 @@ CSS = """<style>
 .answer b {font-weight: 650;}
 /* a formula as boxes: name on top, number below */
 .eq {display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: .3rem 0 .5rem;}
-.eq > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
-.eq > div.out {background: #e8f0fa; border-color: #bcd3f2;}
+.eq > div:not(.pair), .eq > .pair > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
+.eq > .pair {display: flex; align-items: stretch; gap: 8px;}
+.eq > .pair > div.out {background: #e8f0fa; border-color: #bcd3f2;}
 .eq span {display: block; font-size: .85rem; color: #16202c; line-height: 1.35;}
 .eq b {font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;}
 .eq em {display: block; font-style: normal; font-size: .78rem; color: #5b6774; line-height: 1.35; max-width: 170px;}
@@ -42,6 +44,10 @@ CSS = """<style>
 .hundred i {aspect-ratio: 1; border-radius: 2px; background: #257de0;}
 .hundred i.miss {background: #f47230;}
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
+@media (max-width: 640px) {
+  /* on a phone the score stays in view while the sliders below it move */
+  [data-testid="stLayoutWrapper"]:has(> .st-key-score_top) {position: sticky; top: 3.6rem; z-index: 90; background: white; border-bottom: 1px solid #dbe1e8;}
+}
 @media (max-width: 640px) { .katex-display { font-size: .74em; } }
 </style>"""
 
@@ -123,8 +129,14 @@ def answer(html: str):
 
 def equation(*parts):
     """A formula drawn as boxes. Each part is an operator ("+") or (name, number, plain meaning). The last box is the result."""
-    boxes = [f"<i>{p}</i>" if isinstance(p, str) else
-             f"<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b>{f'<em>{p[2]}</em>' if len(p) > 2 else ''}</div>" for k, p in enumerate(parts)]
+    boxes, sign = [], ""
+    for k, p in enumerate(parts):
+        if isinstance(p, str):
+            sign = p
+            continue
+        # The operator stays with the box after it, so a narrow screen never leaves one alone at the end of a line
+        boxes.append(f"<div class=pair>{f'<i>{sign}</i>' if sign else ''}<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b>{f'<em>{p[2]}</em>' if len(p) > 2 else ''}</div></div>")
+        sign = ""
     st.html(f"<div class='eq'>{''.join(boxes)}</div>")
 
 
@@ -135,16 +147,34 @@ def exact(*formulas):
         st.latex(x)
 
 
+ECHO = 2.0          # seconds a browser can lag behind
+
+
+def held_key(keys: dict[str, str]) -> str:
+    """Where split_100 remembers which sliders the user has set. Remove it when a button sets them all."""
+    return "held_" + "_".join(keys.values())
+
+
 def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str], cap: int = 100):
     """Sliders that share out 100%. Moving one moves the ones the user hasn't set. keys: name -> setting, start: name -> default %."""
-    group = "held_" + "_".join(keys.values())
+    group = held_key(keys)
 
     def moved(name):
-        now = {n: st.session_state.get(f"keep_{k}", start[n]) for n, k in keys.items()}
-        held = [n for n in st.session_state.get(group, []) if n != name]
-        for n, v in rebalance(now, name, cap, held).items():
-            st.session_state[f"keep_{keys[n]}"] = v
-        st.session_state[group] = [name, *held]
+        clock = time.time()
+        m = st.session_state.get(group) or {"now": {n: st.session_state.get(f"keep_{k}", start[n]) for n, k in keys.items()}, "held": [], "base": None, "was": {}}
+        new = st.session_state[f"keep_{keys[name]}"]
+        # When someone moves two sliders quickly, the browser still sends the old value of a slider we just moved. That isn't a choice, so skip it.
+        if not (m["held"][:1] != [name] and new != m["now"][name] and clock - m["was"].get((name, new), 0) < ECHO):
+            # While one slider keeps moving, share out from where the others stood when it started. Going step by step would let rounding pile up.
+            base = m["base"] if m["held"][:1] == [name] else m["now"]
+            held = [n for n in m["held"] if n != name]
+            out = rebalance({**base, name: new}, name, cap, held)
+            was = {k: at for k, at in m["was"].items() if clock - at < ECHO} | {(n, v): clock for n, v in m["now"].items() if n != name and out[n] != v}
+            m = {"now": out, "held": [name, *held], "base": base, "was": was}
+            st.session_state[group] = m
+        for n, v in m["now"].items():
+            if st.session_state.get(f"keep_{keys[n]}") != v:        # setting a slider that's still moving would make it jump back
+                st.session_state[f"keep_{keys[n]}"] = v
 
     def reset():
         for n, k in keys.items():

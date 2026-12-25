@@ -27,7 +27,7 @@ def test_every_kind_of_company_starts_at_100_percent_with_no_weight_on_opinions(
         assert sum(w.values()) == 100 and w["Analyst targets"] == 0
 
 
-@pytest.mark.parametrize("bank, growth, margin, kind", [(False, .03, .10, "steady"), (False, .20, .10, "fast"), (False, .03, .35, "fast"), (True, .20, .35, "bank")])
+@pytest.mark.parametrize("bank, growth, margin, kind", [(False, .03, .10, "steady"), (False, .20, .10, "fast"), (False, .03, .35, "steady"), (True, .20, .35, "bank")])
 def test_kind_of_company(bank, growth, margin, kind):
     k, g, m = peers.kind(bank, statements(growth, margin))
     assert k == kind and g == pytest.approx(growth, abs=1e-6) and m == pytest.approx(margin)
@@ -51,12 +51,26 @@ def company(**kw):
     return {"industry": "Chips", "market_cap": 100e9, "rev_growth": .10, "op_margin": .30} | kw
 
 
+def test_peers_count_for_less_when_none_is_a_close_match():
+    for k, (_, w) in peers.KINDS.items():
+        assert peers.start_weights(k, True) == w
+        far = peers.start_weights(k, False)
+        assert sum(far.values()) == 100 and far["Peer multiples"] == 50 < w["Peer multiples"]
+    assert peers.is_close({"Business": True, "Size": False, "Growth": True, "Margin": True})
+    assert not peers.is_close({"Business": True, "Size": False, "Growth": None, "Margin": True})
+
+
+def test_banks_are_compared_on_return_on_equity():
+    bank = company(industry="Banks - Diversified", roe=.16, op_margin=.45)
+    assert peers.alike(bank, {**bank, "roe": .15, "op_margin": .30})["Margin"] and not peers.alike(bank, {**bank, "roe": .10})["Margin"]
+
+
 def test_alike_uses_the_same_four_checks_with_the_same_limits():
     me = company()
     assert list(peers.alike(me, company())) == list(peers.ALIKE)
     assert all(peers.alike(me, company()).values())
-    assert peers.alike(me, company(market_cap=501e9))["Size"] is False and peers.alike(me, company(market_cap=21e9))["Size"] is True
-    assert peers.alike(me, company(rev_growth=.21))["Growth"] is False and peers.alike(me, company(op_margin=.21))["Margin"] is True
+    assert peers.alike(me, company(market_cap=201e9))["Size"] is False and peers.alike(me, company(market_cap=51e9))["Size"] is True
+    assert peers.alike(me, company(rev_growth=.16))["Growth"] is False and peers.alike(me, company(op_margin=.26))["Margin"] is True
     assert peers.alike(me, company(rev_growth=float("nan")))["Growth"] is None
     assert not peers.alike(company(industry=""), company(industry=""))["Business"]
     # A foreign peer is compared in the same currency
@@ -74,14 +88,55 @@ def test_time_since_the_annual_report_counts():
     assert vals == sorted(vals)
 
 
+def go(s, asof=None, **kw):
+    co = {"market_cap": 500e9, "shares": 1e9} | kw.pop("co", {})
+    return dcf.default_inputs(s, co, .10, .045, kw.pop("next_year", .06), 1.0, asof, kw.pop("this_year", None))
+
+
+def test_this_year_uses_this_years_estimate_and_later_years_use_next_years():
+    s = statements(.05, .30)
+    last = float(s.loc["revenue"].iloc[-1])
+    i, _, _ = go(s, pd.Timestamp("2026-12-01"), this_year={"avg": last * 1.96, "growth": .96}, next_year=.30)
+    t = dcf.project(i)
+    assert t.loc[0, "Revenue"] == pytest.approx(last * 1.96) and i.growth == pytest.approx(.30 / 3 + .04 * 2 / 3)
+    assert t.loc[1, "Revenue"] == pytest.approx(last * 1.96 * (1 + i.growth)) and list(t.index) == list(range(11))
+    none = go(s, this_year=None)[0]
+    assert none.first is None and dcf.project(none).loc[0, "Growth"] == none.growth
+
+
+def test_a_finished_year_without_a_report_starts_from_the_estimates():
+    s, year = statements(.05, .30, "2025-10-31"), {"avg": 2.6e11, "growth": .30}
+    i, _, n = go(s, pd.Timestamp("2026-12-24"), this_year=year, co={"last_year_end": pd.Timestamp("2026-11-01")})
+    assert n["caught_up"] and i.revenue == pytest.approx(2e11) and i.age == pytest.approx(53 / 365.25, abs=.01) and n["year"].year == 2027
+    # A calendar year that ends before the company reports isn't finished for Yahoo either
+    i, _, n = go(s, pd.Timestamp("2026-11-10"), this_year=year, co={"last_year_end": pd.Timestamp("2025-10-31")})
+    assert not n["caught_up"] and i.age == 1 and i.revenue == pytest.approx(float(s.loc["revenue"].iloc[-1]))
+
+
+def test_very_fast_growth_is_capped_but_the_real_number_is_kept():
+    i, _, n = go(statements(.05, .30), next_year=.717)
+    assert i.growth == pytest.approx(.40 / 3 + .04 * 2 / 3) and n["near"] == .717
+
+
+@pytest.mark.parametrize("margins, usual, kept", [((.10, .11, .12), .11, 3), ((.01, .15, .163), .1565, 2), ((-.10, .02, .10), .10, 1), ((.09, .08, .04), .07, 3), ((.10, .05, -.02), .13 / 3, 3)])
+def test_usual_margin_leaves_out_years_before_a_big_jump(margins, usual, kept):
+    m, n = dcf.usual_margin(pd.Series(margins))
+    assert m == pytest.approx(usual) and n == kept
+
+
+def test_just_profitable():
+    assert dcf.just_profitable(pd.Series([-.12, .01, .15, .16]))
+    assert not dcf.just_profitable(pd.Series([.02, .06, .11])) and not dcf.just_profitable(pd.Series([.10, -.05]))
+
+
 def test_defaults_use_the_report_date_and_what_companies_really_earned():
     co = {"market_cap": 500e9, "shares": 1e9}
-    go = lambda m, asof=None, ke=.10: dcf.default_inputs(statements(.05, m), co, ke, .045, .06, 1.0, asof)[0]  # noqa: E731
-    assert go(.10).terminal_roic == pytest.approx(.15) and go(.30).terminal_roic == pytest.approx(.20)
-    risky = go(.10, ke=.16)
+    start = lambda m, asof=None, ke=.10: dcf.default_inputs(statements(.05, m), co, ke, .045, .06, 1.0, asof)[0]  # noqa: E731
+    assert start(.10).terminal_roic == pytest.approx(.15) and start(.30).terminal_roic == pytest.approx(.20)
+    risky = start(.10, ke=.16)
     assert risky.terminal_roic == pytest.approx(risky.wacc + .03)                    # never below the cost of the money
-    assert go(.10).age == 0 and go(.10, pd.Timestamp("2026-07-01")).age == pytest.approx(.5, abs=.01)
-    assert go(.10, pd.Timestamp("2027-06-01")).age == 1                              # late reports can't make time run past year 1
+    assert start(.10).age == 0 and start(.10, pd.Timestamp("2026-07-01")).age == pytest.approx(.5, abs=.01)
+    assert start(.10, pd.Timestamp("2027-06-01")).age == 1                              # late reports can't make time run past the end of the year
 
 
 def test_reverse_dcf_gives_three_answers_that_each_rebuild_the_price():

@@ -5,7 +5,7 @@ import pytest
 from stockapp import backtest as bt
 from stockapp import dcf, fundamentals, learn, peers, risk, scorecard
 from stockapp.data import consensus
-from stockapp.model import TYPICAL_VOL, WIDTH, ModelConfig, blend_return, capm, earnings_steps, expected_vol, forecast, raw_beta, simulate, widen
+from stockapp.model import TYPICAL_VOL, ModelConfig, blend_return, capm, earnings_steps, expected_vol, forecast, raw_beta, simulate, widen
 from stockapp.synthetic import fake_universe
 
 
@@ -69,9 +69,9 @@ def test_expected_swings_mix_recent_year_and_typical():
     now, before = (expected_vol(pd.Series(x), ModelConfig()) for x in (np.r_[calm, wild], np.r_[wild, calm]))
     assert now["vol"] > 1.5 * before["vol"]                       # a rough patch counts more when it's recent
     only = expected_vol(pd.Series(np.r_[calm, wild]), ModelConfig(v_recent=0, v_year=0, v_typical=1))
-    assert only["vol"] == pytest.approx(WIDTH * TYPICAL_VOL)      # weight 100% on "typical" gives exactly that
+    assert only["vol"] == pytest.approx(TYPICAL_VOL)      # weight 100% on "typical" gives exactly that
     # The default pulls an unusually calm stock up, toward a typical one
-    assert before["recent"] < before["vol"] / WIDTH < TYPICAL_VOL
+    assert before["recent"] < before["vol"] < TYPICAL_VOL
 
 
 def test_consensus_reads_the_ratings():
@@ -161,7 +161,7 @@ def test_dcf_starting_guesses(u):
     co = {"market_cap": 500e9, "shares": 1e9}
     i, _, notes = dcf.default_inputs(s, co, 0.10, 0.045, 0.22, 1.0)
     assert notes["from_analysts"] and i.growth == pytest.approx(0.22 / 3 + 0.04 * 2 / 3)
-    assert i.margin_target == pytest.approx(0.20)                                   # 3-year average, not the latest
+    assert i.margin_target == pytest.approx(0.25)                                   # an average, without the year at a third of today's margin
     assert i.sales_to_capital == pytest.approx(121 / 35)                             # goodwill left out
     assert dcf.default_inputs(s, co, 0.10, 0.045, float("nan"), 1.0)[0].growth == pytest.approx(0.10 / 3 + 0.04 * 2 / 3)
     # A very safe company can't get a long-run growth rate that makes the value explode
@@ -235,13 +235,13 @@ def test_scorecard(u):
     m = rate("DEMO01")
     f = scorecard.factor_scores(m)
     assert m["score"].dropna().between(0, 100).all() and f.notna().all()
-    # All the weight on one quality gives exactly that quality's score
-    assert scorecard.total(f, {"Value": 7})[0] == pytest.approx(f["Value"])
+    # No quality can count for more than the limit, even when the user picks only one
+    assert scorecard.total(f, {"Value": 7})[1].max() <= scorecard.MAX_WEIGHT / 100 + 1e-9
     assert np.isnan(scorecard.total(f, {k: 0 for k in f.index})[0])
-    # Banks skip debt ratios, and that weight is shared among the rest
+    # Banks skip debt ratios and are judged on their equity cushion instead
     b = scorecard.factor_scores(rate("DEMO04"))
     score, share = scorecard.total(b, scorecard.STYLES["Balanced"])
-    assert np.isnan(b["Financial strength"]) and share.sum() == pytest.approx(1) and 0 <= score <= 100
+    assert share.sum() == pytest.approx(1) and 0 <= score <= 100
 
 
 def test_scorecard_treats_losses_as_weak_not_missing(u):

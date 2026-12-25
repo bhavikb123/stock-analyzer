@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from stockapp import risk
-from stockapp.model import RANGES
+from stockapp.model import RANGES, ModelConfig, expected_vol, textbook_range
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,6 +79,50 @@ def test_saved_study_has_every_range_and_risk_group():
         assert sum(g[k]["tests"] for k in ("calm", "normal", "wild")) == r["tests"]
         assert sum(g[k]["tests"] * g[k]["80"] for k in ("calm", "normal", "wild")) / r["tests"] == pytest.approx(r["caught"], abs=.002)
         assert g["calm"]["width"] < g["normal"]["width"] < g["wild"]["width"]
+
+
+def test_older_years_and_wildest_stocks_are_saved_too():
+    d = json.loads((ROOT / "research" / "results.json").read_text())
+    for r in d.values():
+        assert r["older"]["to"] < r["from"] and set(r["older"]["levels"]) == {"50", "80", "95"}
+        assert r["textbook_caught"] == r["textbook_by_years"]["3"]["caught"]
+        x = r["by_risk"]["very_wild"]
+        assert x["80"] + x["below"] + x["above"] == pytest.approx(1, abs=.002) and x["tests"] < r["by_risk"]["wild"]["tests"]
+
+
+def test_expected_volatility_can_be_checked_on_a_calculator(world):
+    v = expected_vol(np.log(world["stock"]).diff().dropna(), ModelConfig())
+    shown = [round(v[k], 3) for k in ("recent", "year", "typical")]             # what the boxes on the page say
+    assert shown[0]**.5 * shown[1]**.2 * shown[2]**.3 == pytest.approx(v["vol"], abs=.0006)
+
+
+def test_textbook_gets_the_whole_three_years():
+    r = np.r_[np.full(252, .01), np.full(504, 0.0)]
+    assert textbook_range(r, 252)[1] == pytest.approx(r.mean() * 252)
+
+
+def test_what_a_stock_did_in_a_past_crash():
+    days = pd.bdate_range("2019-01-01", "2021-01-01")
+    p = pd.Series(100.0, days)
+    p.loc["2020-03-23":] = 70.0
+    assert risk.crash_move(p, "COVID crash (Feb-Mar 2020)") == pytest.approx(-.30)
+    assert np.isnan(risk.crash_move(p, "2008 financial crisis (2007-09)")) and np.isnan(risk.crash_move(p, "2022 rate-hike bear market"))
+    assert set(risk.CRASH_DATES) == set(risk.STRESS)
+
+
+def test_your_formula_always_adds_up_to_100():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=300)
+    at.session_state["keep_sample"] = True
+    for k, v in {"capm": 10, "past": 0, "target": 0, "recent": 5, "year": 2, "typical": 3}.items():
+        at.session_state[f"saved_f_{k}"] = v                    # settings from the version that used 0 to 10
+    at.run()
+    at.switch_page("views/forecast.py").run()
+    mix = lambda: [next(x.value for x in at.slider if x.label == n) for n in ("Last 3 months", "Last year", "Typical large stock")]  # noqa: E731
+    assert not at.exception and mix() == [50, 20, 30]
+    next(x for x in at.slider if x.label == "Last 3 months").set_value(100).run()
+    assert not at.exception and mix() == [100, 0, 0]
+    assert any("Backtest" in h.value for h in at.subheader)
 
 
 def test_the_pages_show_it():

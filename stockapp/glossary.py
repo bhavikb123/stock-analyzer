@@ -160,6 +160,13 @@ TERMS = {
         'why': "It shows how heavy the debt is for this company's size.",
         'watch': 'Normal levels vary by industry, and it means nothing for banks.',
     },
+    'cushion': {
+        'term': 'Equity cushion (tangible common equity)',
+        'group': 'Financial statements',
+        'what': "For banks and insurers: the owners' own money as a percentage of everything the company holds, leaving out goodwill, which can't be sold.",
+        'why': 'Banks run mostly on other people\'s money. The cushion is how much they can lose before the owners have nothing left.',
+        'watch': "It isn't the official ratio, called CET1, which counts riskier loans more. Banks publish that one every quarter.",
+    },
     'sbc': {
         'term': 'Stock pay / revenue',
         'group': 'Financial statements',
@@ -178,7 +185,7 @@ TERMS = {
     'fwd_pe': {
         'term': 'Forward vs trailing P/E',
         'group': 'Valuation',
-        'what': 'Trailing uses the past 12 months of earnings. Forward uses forecasts for the next 12.',
+        'what': 'Trailing uses the past 12 months of earnings. Forward uses what analysts expect for its next financial year.',
         'why': 'A lower forward P/E means analysts expect earnings to grow.',
         'watch': 'Forward P/E is only as good as the forecasts behind it.',
     },
@@ -204,7 +211,7 @@ TERMS = {
         'watch': "The answer depends on your weights, so check how much it changes for other investors. It describes how a company looks today and doesn't predict the share price.",
     },
     'fair_value': {
-        'term': 'Blended fair value',
+        'term': 'Fair value',
         'group': 'Valuation',
         'what': 'A weighted average of several ways to value a share, using weights you set.',
         'why': 'Each method has blind spots, so leaning on one alone is risky.',
@@ -336,7 +343,7 @@ TERMS = {
         'term': 'CAPM (capital asset pricing model)',
         'group': 'Risk and Monte Carlo',
         'what': 'A formula for the return a stock should pay for its risk: risk-free rate + beta × equity risk premium.',
-        'why': 'It sets the direction of the forecast and the cost of equity in the valuation. In our tests on past years it was the most accurate of eight ideas.',
+        'why': 'It sets the direction of the forecast and the cost of equity in the valuation. In our tests on older years it did much better than assuming the past return continues, and about the same as expecting the same return from every stock.',
         'watch': "It's an average over many stocks and years. Any one stock can land far away from it.",
     },
     'exp_return': {
@@ -405,7 +412,7 @@ TERMS = {
     'vol_mix': {
         'term': 'Expected volatility',
         'group': 'Risk and Monte Carlo',
-        'what': 'How bumpy the next year is likely to be. It mixes how bumpy the stock was in the last 3 months (50%), over the last year (20%), and a typical large stock (30%).',
+        'what': 'How bumpy the next year is likely to be. It is a weighted average of the last 3 months (50%), the last year (20%) and a typical large stock (30%). It is geometric, meaning the three are multiplied instead of added, so doubling and halving count the same.',
         'why': 'It sets how wide the forecast range is. A bumpy stock gets a wide range and a calm one gets a narrow range.',
         'watch': "It reacts to trouble. It can't see it coming.",
     },

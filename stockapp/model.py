@@ -4,8 +4,8 @@ Three steps:
   1. MIDDLE   CAPM. Expected return = bond yield + beta x equity risk premium. The user can mix in
               the stock's own past return or analysts' targets (ModelConfig).
   2. WIDTH    Expected volatility = the stock's last 3 months (50%), its last year (20%) and a
-              typical large US stock (30%). The mix was chosen on 1996-2011 and tested on years
-              it had never seen, 2013-2026. See research/README.md.
+              typical large US stock (30%), as a weighted geometric average. The mix was chosen on
+              1996-2011 and tested on years it had never seen, 2013-2026. See research/README.md.
   3. SHOCKS   Redraw the stock's own past daily surprises, so big moves happen as often as they
               really did. Earnings days get bigger shocks, sized from past report days.
 
@@ -24,7 +24,6 @@ from .market import erp_asof, rate_asof
 TRADING_DAYS = 252
 MIN_HISTORY = 504
 TYPICAL_VOL = 0.32        # the middle S&P 500 stock, 1996-2011
-WIDTH = 0.95              # small trim, so an 80% range caught 80% of prices in 1996-2011
 RANGES = {50: ("q25", "q75"), 80: ("q10", "q90"), 95: ("q2", "q97")}     # range -> its two ends in a forecast
 Z10 = 1.2815515655446004  # normal score for the 10th / 90th percentile
 
@@ -34,15 +33,15 @@ class ModelConfig:
     lookback: int = 756          # ~3 years of daily returns
     n_sims: int = 5000
     range_scale: float = 1.0     # learned width correction (learn.py); 1 = untouched
-    # What the expected return is made of. Weights are relative, so (1, 0, 0) is pure CAPM.
-    w_capm: float = 1.0
+    # What the expected return is made of, in %. Only the proportions matter, so (1, 0, 0) is pure CAPM too.
+    w_capm: float = 100.0
     w_past: float = 0.0          # the stock's own average return over the lookback
     w_target: float = 0.0        # the average analyst price target
     target_return: float | None = None    # analysts' implied 1-year return, if known
-    # What the expected volatility is made of. Relative weights again.
-    v_recent: float = 5.0        # the stock's last 3 months
-    v_year: float = 2.0          # the stock's last year
-    v_typical: float = 3.0       # a typical large US stock
+    # What the expected volatility is made of, in %.
+    v_recent: float = 50.0       # the stock's last 3 months
+    v_year: float = 20.0         # the stock's last year
+    v_typical: float = 30.0      # a typical large US stock
     earnings_jumps: bool = True  # bigger shocks on report days
 
 
@@ -81,17 +80,17 @@ def blend_return(cfg: ModelConfig, capm_ret: float, past_ret: float) -> float:
 
 
 def expected_vol(returns: pd.Series, cfg: ModelConfig) -> dict:
-    """Next year's volatility, as a weighted average of three readings.
+    """Next year's volatility, as a weighted geometric average of three readings: recent^0.5 x year^0.2 x 32%^0.3.
 
     A stock that has been unusually calm or wild tends to drift back toward normal, which is why a
-    typical stock gets a vote. The average is taken on the log scale because volatility changes
-    are proportional: doubling and halving should count the same.
+    typical stock gets a vote. Geometric, because doubling and halving should count the same. On
+    1996-2011 it scored about 1% better than a plain average.
     """
     recent, year = (max(float(returns.iloc[-n:].std() * np.sqrt(TRADING_DAYS)), 0.03) for n in (63, 252))
     w = np.array([cfg.v_recent, cfg.v_year, cfg.v_typical], float)
     if w.sum() <= 0:
-        w = np.array([5.0, 2.0, 3.0])
-    vol = WIDTH * float(np.exp(w @ np.log([recent, year, TYPICAL_VOL]) / w.sum()))
+        w = np.array([50.0, 20.0, 30.0])
+    vol = float(np.exp(w @ np.log([recent, year, TYPICAL_VOL]) / w.sum()))
     return {"vol": vol, "recent": recent, "year": year, "typical": TYPICAL_VOL}
 
 
@@ -164,10 +163,10 @@ def widen(log_paths: np.ndarray, scale: float) -> np.ndarray:
 
 
 def textbook_range(returns: np.ndarray, horizon: int) -> tuple[float, float, float]:
-    """The version-1 formula, kept as the thing to beat: past average return, flat volatility,
-    bell-curve shocks. Returns (p10, median, p90) as log returns."""
-    r = returns[-504:]
-    m, s = r.mean() * horizon, r.std() * np.sqrt(horizon)
+    """The thing to beat: past average return, flat volatility and bell-curve shocks. Give it the same
+    3 years of returns our formula gets, which was also its best window on 1996-2011.
+    Returns (p10, median, p90) as log returns."""
+    m, s = returns.mean() * horizon, returns.std() * np.sqrt(horizon)
     return float(m - Z10 * s), float(m), float(m + Z10 * s)
 
 

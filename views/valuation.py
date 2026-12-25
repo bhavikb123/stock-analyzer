@@ -9,7 +9,7 @@ import ui
 from stockapp import baserates, dcf, peers as comps
 from stockapp.weights import round_100
 from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, exact, keep, label, money, ok, pct, read_this, show, split_100, stat, style,
-                terms, times)
+                times)
 
 s = loaders.current()
 if not s.company:
@@ -22,7 +22,12 @@ fair, share, vals = loaders.blended(s)
 cases = loaders.scenario_values(s)
 shown = round_100(share)                       # what each method really counts for, after any without an answer drop out
 kind, sales_growth, avg_margin = loaders.kind(s)
-mix, start = loaders.mix(s), comps.KINDS[kind][1]
+mix, start, close = loaders.mix(s), loaders.start_mix(s), loaders.has_close_peer(s)
+
+
+def direction(g):
+    """A growth rate as part of a sentence."""
+    return f"{'grow' if g >= 0 else 'fall'} {pct(abs(g))}"
 
 
 def against(v):
@@ -32,11 +37,18 @@ def against(v):
 
 label("Fair value: what is a share worth?", "fair_value", heading=True)
 if ok(fair):
-    answer(f"Our fair value is about <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}.")
+    worries = loaders.doubts(s, share, vals)
+    lead = "There's no reliable fair value here. A rough guess is" if len(worries) > 2 else "Our fair value is about"
+    answer(f"{lead} <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}.")
     good = [vals[k] for k in share if vals[k] > 0]      # only the methods that count
     note = "This is the average of the methods, using the weights below. Nobody knows the true value, so treat it as a rough guide."
-    if len(good) > 1 and max(good) / min(good) > 1.6:
-        note = f"Be careful: the methods disagree a lot, from {money(min(good), cur)} to {money(max(good), cur)}, so this estimate is shaky."
+    if worries:
+        note = ("This is a rough guess." if worries == [loaders.NO_CLOSE_PEER] else "Be careful, this estimate is shaky.") + f" {' '.join(worries)}" + (f" They run from {money(min(good), cur)} to {money(max(good), cur)}." if "disagree" in worries[-1] else "")
+    if fair > price * 1.1:
+        note += " Being above the price isn't a sign to buy. Investors may expect growth or profit margins to fall."
+    elif len(worries) < 3 and ok(vals["Cash flow model"]) and vals["Cash flow model"] < price * .9 and share.get("Cash flow model"):
+        note += (" The bank model lands below the price when buyers expect the bank to stay this profitable for longer than 10 years." if bank else
+                 f" A DCF usually lands below the price of a big company: {1 - dcf.TYPICAL_RATIO:.0%} below for the middle one of the 45 we checked, because buyers pay for more growth than it counts on.")
     missing = [NAMES[k] for k, v in vals.items() if not ok(v) and mix[k]]
     if missing:
         note += f" {' and '.join(missing)} couldn't give an answer, so the rest share the weight."
@@ -56,32 +68,36 @@ with t_all:
     with left:
         label("How much should each method count?", "fair_value", heading=True)
         about = {"Cash flow model": "What the owners put in, plus the extra profit the bank should make." if bank else
-                 "Discounted cash flow: adds up the cash the company should make in the future. Best for steady companies.",
+                 "Discounted cash flow: adds up the cash the company should make in the future. The steadier the company, the easier that is to guess.",
                  "Peer multiples": "Prices it like similar companies, using their P/E ratio. Quick, but wrong if the whole group is overpriced.",
                  "Analyst targets": "The average price target from professionals. It's an opinion, not a method."}
         split_100({NAMES[m]: k for m, k in loaders.mix_keys(s).items()}, {NAMES[m]: v for m, v in start.items()}, {NAMES[m]: v for m, v in about.items()})
         st.caption("The weights always total 100%. Move one and the others adjust.")
+        if shown.get("Analyst targets", 0) > 50:
+            st.warning("Most of this is now analysts' opinion. Targets tend to follow the price, so this fair value will sit close to where analysts want it, whatever the business is worth.")
     with right:
         label("What each method says", None, heading=True)
         st.table(pd.DataFrame({"Value per share": [esc(money(v, cur)) for v in vals.values()],
                                "Against price": [pct(v / price - 1, 0, True) if ok(v) else "n/a" for v in vals.values()],
                                "Counts for": [f"{shown.get(k, 0)}%" for k in vals]}, index=[NAMES[k] for k in vals]))
-        terms(("Excess return", "book") if bank else ("DCF", "dcf"), ("Peer comparison", "peers"), ("Analyst targets", "target"))
 
-    what = {"bank": "a bank or insurer", "steady": "a steady company"}.get(kind) or (
-        "a fast-growing company" if not avg_margin > dcf.HIGH_MARGIN else "a high-margin company" if not sales_growth > comps.FAST else "a fast-growing, high-margin company")
-    why = "" if kind == "bank" or not ok(sales_growth) or not ok(avg_margin) else \
-        f" Sales grew {pct(sales_growth, 0)} a year, and it keeps {avg_margin * 100:.0f} cents of each \\$1 before interest and tax."
-    st.markdown(f"We treat {T} as **{what}**.{why} So it starts at **{start['Cash flow model']}% {'excess return model' if bank else 'DCF'}** and **{start['Peer multiples']}% peers**.")
+    model = "excess return model" if bank else "DCF"
+    why = "" if kind == "bank" or not ok(sales_growth) else f", because sales {'grew' if sales_growth >= 0 else 'fell'} {pct(abs(sales_growth), 0)} a year over its last reports"
+    usual = comps.KINDS[kind][1]
+    st.markdown(f"{T} counts as **{comps.KINDS[kind][0]}**{why}. " + (
+        f"So it starts at **{start['Cash flow model']}% {model}** and **{start['Peer multiples']}% peers**." if close else
+        f"That normally means {usual['Cash flow model']}% {model} and {usual['Peer multiples']}% peers. But none of its peers is a close match, so they count for less and it starts at **50% each**."))
     with st.expander("Why these weights?"):
         st.markdown("There's no official formula. Professionals use judgement, so here are our reasons.")
         pros = ("- **What professionals do:** in a [study of analyst reports on banks](https://www.bayes.city.ac.uk/__data/assets/pdf_file/0010/729694/Brownen-Trinh-et-al-2023-How-equity-research-analysts-value-banks.pdf), "
-                "1,704 relied only on multiples like P/E, and 174 only on a model like ours. So peers count for more.\n"
+                "multiples like P/E were used 1,704 times, against 174 for models like ours. Some reports use both. So peers count for more.\n"
                 "- **What we tested:** on 15 big US banks, almost any mix matched prices about equally well. So 30% for the model is our judgement, leaning on what professionals do.\n") if bank else (
-                "- **What professionals do:** in a [survey of 1,980 analysts and investors](https://econpapers.repec.org/RePEc:wly:revfec:v:37:y:2019:i:2:p:219-233), 93% used multiples like P/E "
-                "and 79% used a method like DCF. Most use both.\n"
-                "- **What we tested:** we valued 542 US companies in past years with different mixes. For steady ones, about 40% DCF came closest to the share price. "
-                f"For those growing over {comps.FAST:.0%} a year, or keeping over {dcf.HIGH_MARGIN * 100:.0f} cents of each \\$1, it was 10% to 30%, so we start at 20%. More of their value is far in the future and hard to guess.\n")
+                "- **What professionals do:** in a [survey of 1,980 analysts and investors](https://forum.valuepickr.com/uploads/short-url/9U6YjRODsuuOpEsJtnT1cEmUwsl.pdf) (Exhibit 3), 93% used multiples like P/E "
+                "and 79% used a method like DCF. So most use both, and so do we.\n"
+                "- **What we tested:** we valued 562 US companies in past years with different mixes. For steady ones, anything from 10% to 50% DCF came about equally close to the share price, so 40% is our judgement. "
+                f"For those growing over {comps.FAST:.0%} a year, more than 30% DCF was worse, so we start at 20%. More of their value is far in the future and hard to guess.\n")
+        pros += (f"- **Why peers have to match:** a peer is a close match if it passes {comps.CLOSE} of our 4 checks, on the {NAMES['Peer multiples']} tab. With three close peers, leaning on peers came closest to the price. "
+                 "With none, it did no better than half and half.\n")
         st.markdown(pros + "- **Why analysts start at 0%:** a target is an opinion built from these same methods, so it would count them twice. In a "
                     "[study of analyst reports](https://www.nber.org/digest/apr03/information-equity-analyst-reports), only a little over half of targets were reached within a year. Raise it if you trust them.\n"
                     "- **What this can't do:** close to the price doesn't mean right. In our test, no mix could tell which stocks would do better later.")
@@ -109,32 +125,39 @@ with t_all:
             fig.add_trace(go.Scatter(x=[dot], y=[n], mode="markers", marker=dict(size=12, color=BLUE), showlegend=False, hovertemplate=f"{money(dot, cur)}<extra>{n}</extra>"))
     price_line(fig)
     if ok(fair):
-        fig.add_vline(x=fair, line=dict(color=ORANGE, width=2), annotation_text=f"Your fair value {money(fair, cur)}", annotation_position="bottom", annotation_font_color="#b8480f")
+        fig.add_vline(x=fair, line=dict(color=ORANGE, width=2), annotation_text=f"Our fair value {money(fair, cur)}", annotation_position="bottom", annotation_font_color="#b8480f")
     fig = style(fig, "", 130 + 50 * len(rows), legend=False, ygrid=False)
     fig.update_layout(hovermode="closest", margin=dict(t=34, b=34))
     fig.update_xaxes(range=[0, max([price, *(r[2] for r in rows)]) * 1.06], showticklabels=False)
     fig.update_yaxes(autorange="reversed")
-    show(fig, f"Your fair value is {money(fair, cur)} and today's price is {money(price, cur)}.")
+    show(fig, f"Our fair value is {money(fair, cur)} and today's price is {money(price, cur)}.")
     read_this("each bar runs from a method's low case to its high case, and the dot is its answer. Change the weights and the orange line moves. Bankers call this a football field.")
     below = [k for k in ("Cash flow model", "Peer multiples") if ok(vals[k]) and vals[k] < price * .9]
-    if below and not bank:
-        with st.expander(f"Why {'are' if len(below) == 2 else 'is'} {' and '.join('DCF' if k == 'Cash flow model' else 'the P/E value' for k in below)} below the price?"):
-            st.markdown("This is common for large, successful companies, above all in tech.")
+    if below:
+        names = {"Cash flow model": "the bank model" if bank else "the DCF", "Peer multiples": "the P/E value"}
+        with st.expander(f"Why {'are' if len(below) == 2 else 'is'} {' and '.join(names[k] for k in below)} below the price?"):
             pts = []
-            if "Cash flow model" in below:
+            if "Cash flow model" in below and bank:
+                b = loaders.bank_value(s)
+                pts += [f"**The model assumes the extra profit fades.** {T} earns {pct(b['roe'])} a year on its owners' money, and they need {pct(b['ke'])}. We let that gap close over 10 years, because competitors catch up. "
+                        "Buyers today are betting that it lasts longer.",
+                        f"**Buyers pay for more than the book value.** The price is {times(price / b['book'])} what the owners have put in, and our model supports {times(b['per_share'] / b['book'])}. "
+                        "Things like a trusted name and a huge customer base aren't in the book value."]
+            elif "Cash flow model" in below:
+                st.markdown("This is common for large, successful companies, above all in tech.")
                 now = loaders.dcf_inputs(s)
                 slows = now.growth > now.terminal_growth + .005
-                pts += [f"**A DCF is careful about growth.** " + (f"A company that already had its boom rarely repeats it, so ours grows sales {pct(now.growth)} a year and then slows down." if slows else
-                                                                 f"Ours grows sales only {pct(now.growth)} a year, because that's what its own numbers point to.") + " Buyers today pay for more than that. "
+                pts += [f"**A DCF is careful about growth.** " + (f"A company that already had its boom rarely repeats it, so ours grows sales {pct(now.growth)} a year for 5 years and then slows down." if slows else
+                                                                 f"Ours has sales {direction(now.growth)} a year, because that's what its own numbers point to.") + " Buyers today pay for more than that. "
                         f"The {NAMES['Cash flow model']} tab shows how much more.",
-                        f"**Interest rates are higher.** We discount future cash at {pct(now.wacc)}. In 2012, when US 10-year bonds paid about 2%, a DCF like this came out above the price for the typical US giant. By 2025 they paid over 4%, "
+                        f"**Interest rates are higher.** We discount future cash at {pct(now.wacc)}. In 2012, when US 10-year bonds paid about 2%, a DCF like this came out above the price for the typical US giant. In 2025 they paid over 4%, "
                         "share prices had climbed too, and it came out about a third below.",
                         "**Buybacks don't close the gap.** Fewer shares means a bigger slice each, but the company spent its cash to get there."]
             if "Peer multiples" in below and ok(c["pe_fwd"]) and ok(c["eps_fwd"]):
                 pts.append(f"**P/E prices it like its rivals.** Investors pay {times(c['pe_fwd'])} next year's profit for {T}, and {times(vals['Peer multiples'] / c['eps_fwd'])} for its peers. "
                            "The gap is what they pay extra for things like a strong brand or steadier profit.")
-            pts.append(f"**So a gap isn't proof that a stock is overpriced.** For the typical one of our 50 big companies, the DCF came out {1 - dcf.TYPICAL_RATIO:.0%} below the price in December 2026. "
-                       "We didn't bend the numbers to fit, because then they'd only repeat the price.")
+            pts.append("**So a gap isn't proof that a stock is overpriced.** " + ("" if bank else f"For the middle one of the 45 big companies we checked (our 50 without the banks and insurers), the DCF came out {1 - dcf.TYPICAL_RATIO:.0%} below the price in December 2026. ")
+                       + "We didn't bend the numbers to fit, because then they'd only repeat the price.")
             st.markdown("\n".join(f"- {x}" for x in pts))
     if ok(fair):
         with st.expander("How this is calculated"):
@@ -157,7 +180,7 @@ with t_cash:
         x[1].slider("Payout ratio", 0.0, 100.0, step=5.0, format="%.0f%%", key=keep(f"bank_pay_{T}", d["pay"]))
         x[1].caption(f"The share of profit paid out as dividends. **Why {d['pay']:.0f}%?** It's what the bank pays today.")
         x[2].slider("Cost of equity", 5.0, 18.0, step=0.1, format="%.1f%%", key=keep(f"bank_ke_{T}", min(max(d["ke"], 5.0), 18.0)))
-        x[2].caption(esc(f"The yearly return shareholders need. **Why {d['ke']:.1f}%?** It's CAPM: a {pct(s.rate)} risk-free rate + {s.beta:.2f} beta × {pct(s.erp)} equity risk premium."))
+        x[2].caption(esc(f"The yearly return shareholders need. **Why {d['ke']:.1f}%?** It's CAPM: {pct(s.rate)} risk-free rate + {s.beta:.2f} beta × {pct(s.erp)} equity risk premium."))
         v = loaders.bank_value(s)
         label("How this is calculated", None, heading=True)
         equation(("Return on equity", pct(v["roe"]), "profit on owners' money"), "−", ("Cost of equity", pct(v["ke"]), "the return owners need"), "=",
@@ -180,6 +203,13 @@ with t_cash:
         label("Discounted cash flow (DCF)", "dcf", heading=True)
         st.markdown("A company is worth the cash it will make for its owners. We estimate 10 years of **free cash flow**, add a **terminal value** for everything after, "
                     "and **discount** it all, because cash you get later is worth less than cash today.")
+        this = base.revenue * (1 + (base.growth if base.first is None else base.first))
+        when = f"the year to {notes['year']:%b %Y}" if notes["year"] is not None else "this financial year"
+        st.markdown(esc(f"**It starts from this year's sales:** {money(this, c['report_currency'])} for {when}, "
+                        + (f"{'up' if base.first >= 0 else 'down'} {pct(abs(base.first))}. That's the analysts' estimate" if base.first is not None else "our estimate, because there are no analyst estimates")
+                        + (f", and {base.age:.0%} of that year is already over." if base.age > .02 else ".")))
+        if notes["young"]:
+            st.warning(f"{T} lost money in one of its last few annual reports. A DCF needs a steady record to build on, so don't lean on this answer.")
         with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
             with st.container(width="content"):
                 label("Three assumptions decide the answer", None, heading=True)
@@ -188,14 +218,17 @@ with t_cash:
         with x[0]:
             label("Revenue growth", "rev_growth")
             st.slider("Growth", *lim["g"], step=0.1, format="%.1f%%", key=dkey("g"), label_visibility="collapsed")
-            st.caption(f"How fast sales grow each year, for 5 years. **Why {d['g']:.1f}%?** " + (f"Analysts expect {pct(notes['near'])} next year" if notes["from_analysts"] else f"Revenue grew {pct(notes['near'])} a year recently")
-                       + f", but fast or slow growth rarely lasts. So that counts for a third, and the {dcf.TYPICAL_GROWTH:.0%} of a typical big company counts for two thirds. "
-                       "In real company filings, this cut the miss by up to half.")
+            st.caption(f"How fast sales grow each year, for the next 5 years. **Why {d['g']:.1f}%?** " + (f"Analysts expect sales to {direction(notes['near'])} next year" if notes["from_analysts"] else f"Sales {'grew' if notes['near'] >= 0 else 'fell'} {pct(abs(notes['near']))} a year recently")
+                       + f", but fast or slow growth rarely lasts. So that counts for a third, and the {dcf.TYPICAL_GROWTH:.0%} of a typical big company counts for two thirds."
+                       + (f" We count only the first {dcf.NEAR_CAP:.0%} of the {pct(notes['near'])}, because companies growing faster than that usually managed about 15% a year over 5 years."
+                          if notes["near"] > dcf.NEAR_CAP else " In past company filings, this came closest."))
         with x[1]:
             label("Operating margin", "margin")
             st.slider("Margin", *lim["m"], step=0.1, format="%.1f%%", key=dkey("m"), label_visibility="collapsed")
-            st.caption(f"Profit kept from each \\$1 of sales, before interest and tax. **Why {d['m']:.1f}%?** It's the average of the last 3 years, which predicted later margins better than the latest year alone "
-                       f"({pct(base.margin_now)}).")
+            st.caption(f"Profit kept from each \\$1 of sales, before interest and tax. **Why {d['m']:.1f}%?** " + (
+                "It's the average of its last 3 annual reports, which predicted later margins better than the latest one alone" if notes["kept"] == 3 else
+                f"It's the average of its last {notes['kept']} annual reports. We leave out years with less than half today's margin, because the business has changed since then" if notes["kept"] == 2 else
+                "It's the latest annual report alone. The years before had less than half today's margin, and the business has changed since then") + f" (latest: {pct(base.margin_now)}).")
         with x[2]:
             label("Discount rate (WACC)", "wacc")
             st.slider("WACC", *lim["w"], step=0.1, format="%.1f%%", key=dkey("w"), label_visibility="collapsed")
@@ -231,8 +264,11 @@ with t_cash:
             for col, (k, nm, txt) in zip(r, (("Bear", "Bear case", "slower growth, thinner margin"), ("Base", "Base case", "the assumptions above"), ("Bull", "Bull case", "faster growth, fatter margin"))):
                 if k in cases:
                     stat(col, nm, None, money(cases[k], cur), against(cases[k]).capitalize() + (f": {txt}" if txt else ""), big=True)
-            st.caption(f"Being below the price isn't a warning by itself. For the typical one of the 50 big companies on this list, this method came out {1 - dcf.TYPICAL_RATIO:.0%} below "
-                       "the price in December 2026, because investors expect a lot from them.")
+            if v["per_share"] < price * .9:
+                st.caption(f"Being below the price isn't a warning by itself. For the middle one of 45 big companies (our 50 without the banks and insurers), this method came out {1 - dcf.TYPICAL_RATIO:.0%} below "
+                           "the price in December 2026, because investors expect a lot from them.")
+            elif v["per_share"] > price * 1.1:
+                st.caption(f"Being above the price isn't a sign to buy. It means investors expect less than this: slower growth, or a margin below {pct(i.margin_target, 0)}.")
             label("Sensitivity: what changes the answer most?", "sensitivity", heading=True)
             wm = dcf.what_matters(i)
             fig = go.Figure()
@@ -253,8 +289,8 @@ with t_cash:
             grp = baserates.group_for(i.revenue * loaders.usd_rate(s))
             label("Reverse DCF: what does today's price assume?", "reverse_dcf", heading=True)
             if ok(both["growth"]):
-                st.markdown(esc(f"For {money(price, cur)} to be fair, revenue would need to grow **{pct(both['growth'])} a year** for five years, with a **{pct(both['margin_target'])} operating margin** "
-                                f"and a **{pct(both['wacc'])} discount rate**, all at once."))
+                st.markdown(esc(f"For {money(price, cur)} to be fair, sales would need to {direction(both['growth']).split()[0]} **{pct(abs(both['growth']))} a year** for the next five years, with an operating margin of **{pct(both['margin_target'])}** "
+                                f"and a discount rate of **{pct(both['wacc'])}**, all at once."))
             else:
                 st.markdown("Even with all three assumptions much better, this model can't reach today's price. Investors must expect a very different business." if v["per_share"] < price else
                             "Even with all three assumptions much worse, this model stays above today's price.")
@@ -262,29 +298,29 @@ with t_cash:
                 show_ = lambda a: pct(a) if ok(a) else "not enough"  # noqa: E731
                 st.table(pd.DataFrame({"Today": [pct(notes["cagr"]), pct(base.margin_now), pct(w["wacc"])],
                                        "Needed, all together": [show_(both[k]) for k in alone], "Needed, only this one": [show_(a) for a in alone.values()]},
-                                      index=["Revenue growth", "Operating margin", "Discount rate"]))
+                                      index=["Revenue growth, a year", "Operating margin", "Discount rate"]))
                 odds = f" In the past, {baserates.in_words(baserates.share_at_least(both['growth'], grp[1]))} companies this size grew {pct(both['growth'])} a year or more for five years (The Base Rate Book, Credit Suisse, 2016)." \
                     if grp and ok(both["growth"]) else ""
-                st.caption(f"Today's growth is the yearly average over the last {notes['years']} years. **All together** moves the three assumptions above in step, the same way the bull case does. "
-                           f"**Only this one** keeps the other two as you set them.{odds}")
+                st.caption(f"**Today** is the yearly growth over the last {notes['years']} years, and the margin in the latest annual report. **All together** changes all three a bit, until the value reaches the price. "
+                           f"**Only this one** changes one and leaves the other two where you set them.{odds}")
             with st.expander("How this is calculated"):
                 rc = c["report_currency"]
                 M = lambda a: money(a, rc)  # noqa: E731
-                r1 = v["table"].iloc[0]
+                r1 = v["table"].loc[1]
                 label("**1. Free cash flow**", "fcf")
-                st.markdown("What's left for the owners after costs, tax and the money needed to grow. This is year 1:")
+                st.markdown("What's left for the owners after costs, tax and the money needed to grow. This is year 1, the first full year after this one:")
                 equation(("Revenue", M(r1["Revenue"])), "×", ("Operating margin", pct(r1["Operating margin"])), "×", ("Kept after tax", pct(1 - i.tax, 0)), "−",
                          ("Reinvestment", M(r1["Reinvestment"]), "to grow"), "=", ("Free cash flow", M(r1["Free cash flow"])))
                 label("**2. What that cash is worth today**", "terminal")
                 st.markdown(f"Cash you get later is worth less. At a discount rate of {pct(i.wacc)}, \\$1 in 10 years is worth {1 / (1 + i.wacc) ** 10 * 100:.0f} cents now."
-                            + (f" Year 1 began at the last annual report, and {i.age:.0%} of it is over, so only the rest counts." if i.age > .02 else ""))
+                            + (f" This year is {i.age:.0%} over, so only the rest of its cash counts." if i.age > .02 else ""))
                 pv = [*v["table"]["Present value"], v["pv_terminal"]]
-                fig = go.Figure(go.Bar(x=[*map(str, range(1, 11)), "After"], y=pv, marker_color=[BLUE] * 10 + [ORANGE], width=.65,
+                fig = go.Figure(go.Bar(x=["Now", *map(str, range(1, 11)), "After"], y=pv, marker_color=[BLUE] * 11 + [ORANGE], width=.65,
                                        text=[M(a) for a in pv], textposition="outside", cliponaxis=False, textfont_size=10, hoverinfo="skip"))
                 fig.update_yaxes(visible=False)
                 fig.update_xaxes(title="Year", type="category", tickangle=0)
                 show(style(fig, "", 280, legend=False), f"{v['terminal_share']:.0%} of the value comes after year 10.")
-                read_this(f"the orange bar is the terminal value, everything after year 10. It's {v['terminal_share']:.0%} of the total."
+                read_this(f"“Now” is what's left of this year. The orange bar is the terminal value, everything after year 10. It's {v['terminal_share']:.0%} of the total."
                           + (" So this answer leans heavily on the far future." if v["terminal_share"] > .75 else ""))
                 label("**3. Value per share**", "intrinsic")
                 equation(("All those bars", M(v["enterprise"])), "+", ("Cash", M(i.cash), "already in the bank"), "−", ("Debt", M(i.debt + i.minority), "and other owners' share"), "÷",
@@ -298,10 +334,9 @@ with t_cash:
                 if abs(i.wacc - w["wacc"]) > .0006:
                     st.caption(f"You set it to {pct(i.wacc)} above.")
                 exact(r"FCF_t=Rev_t\times margin_t\times(1-tax)-\frac{\Delta Rev_t}{\text{sales per \$1}}",
-                      r"EV=\sum_{t=1}^{10}\frac{FCF_t}{(1+WACC)^{t-0.5-a}}+\frac{TV}{(1+WACC)^{9.5-a}}", r"TV=\frac{NOPAT_{11}\,(1-g/ROIC)}{WACC-g}",
+                      r"EV=\frac{r\,FCF_0}{(1+WACC)^{r/2}}+\sum_{t=1}^{10}\frac{FCF_t}{(1+WACC)^{r+t-0.5}}+\frac{TV}{(1+WACC)^{r+9.5}}", r"TV=\frac{NOPAT_{11}\,(1-g/ROIC)}{WACC-g}",
                       r"WACC=\frac{E}{E+D}\,k_e+\frac{D}{E+D}\,k_d\,(1-tax)")
-                if i.age > .02:
-                    st.caption(f"*a* is the part of year 1 that's already over ({i.age:.2f}). For year 1 itself, only the cash still to come counts, from halfway through the time left.")
+                st.caption(f"Year 0 is this financial year, and *r* is the part of it still to come ({1 - i.age:.2f}).")
                 st.markdown("**Every year**")
                 tb = v["table"][["Growth", "Revenue", "Operating margin", "Free cash flow", "Present value"]]
                 st.dataframe(tb.style.format({"Growth": "{:.1%}", "Operating margin": "{:.1%}"} | {k: M for k in ("Revenue", "Free cash flow", "Present value")}))
@@ -310,7 +345,7 @@ with t_cash:
 # ================================================================== similar companies
 with t_peers:
     label("Peer comparison", "peers", heading=True)
-    st.markdown("If two companies are alike, their shares should cost about the same for each \\$1 of profit. That price is the **P/E ratio**. **Forward P/E** uses next year's expected profit.")
+    st.markdown("If two companies are alike, their shares should cost about the same for each \\$1 of profit. That price is the **P/E ratio**. **Forward P/E** uses the profit analysts expect next financial year.")
     st.text_input("Companies to compare", key=keep(f"peers_{T}", ", ".join(s.peers[:3])), help="Tickers separated by commas. Swap in any that you think are a fairer match.")
     tks = loaders.peer_list(s)
     with st.spinner("Loading companies"):
@@ -325,30 +360,38 @@ with t_peers:
             st.caption(f"No data for {', '.join(sorted(missing))}.")
         df = comps.peer_table(c, ps_)
         med = comps.peer_medians(df)
-        pe = float(med["Forward P/E"])
+        pe, n_pe = float(med["Forward P/E"]), len(df["Forward P/E"].iloc[1:].dropna())
         if ok(vals["Peer multiples"]) and ok(pe) and ok(c["eps_fwd"]):
-            equation((f"{T}'s forward EPS", money(c["eps_fwd"], cur), "profit per share, next year"), "×", ("Peers' forward P/E", times(pe), "the middle one" if len(df["Forward P/E"].iloc[1:].dropna()) > 2 else "the average of the two"), "=", ("Implied value", money(c["eps_fwd"] * pe, cur), "a share"))
+            equation((f"{T}'s forward EPS", money(c["eps_fwd"], cur), "expected next financial year"), "×", ("Peers' forward P/E", times(pe), "the middle one" if n_pe > 2 else "the average of the two"), "=", ("Implied value", money(c["eps_fwd"] * pe, cur), "a share"))
         label("How alike are they?", "peers", heading=True)
         marks = {p["ticker"]: comps.alike({**c, "cap_common": c["market_cap"]}, p) for p in ps_}
         tick = lambda m: " ✓" if m else ""  # noqa: E731
-        rows = {T: ["", esc(money(c["market_cap"], cur)), pct(c["rev_growth"], 0), pct(c["op_margin"], 0), ""]}
+        fourth, field = ("Return on equity", "roe") if bank else ("Margin", "op_margin")
+        rows = {T: ["", esc(money(c["market_cap"], cur)), pct(c["rev_growth"], 0), pct(c[field], 0), ""]}
         for p in ps_:
             m = marks[p["ticker"]]
-            biz = "Same industry ✓" if m["Business"] else "Rival" if p["ticker"] in s.peers else "Other industry"
-            rows[p["ticker"]] = [biz, esc(money(p["cap_common"], cur)) + tick(m["Size"]), pct(p["rev_growth"], 0) + tick(m["Growth"]), pct(p["op_margin"], 0) + tick(m["Margin"]),
+            biz = "Same industry ✓" if m["Business"] else "Rival, other industry" if p["ticker"] in s.peers else "Other industry"
+            rows[p["ticker"]] = [biz, esc(money(p["cap_common"], cur)) + tick(m["Size"]), pct(p["rev_growth"], 0) + tick(m["Growth"]), pct(p[field], 0) + tick(m["Margin"]),
                                  f"{sum(map(bool, m.values()))} of 4"]
-        st.table(pd.DataFrame(rows, index=["Business", "Size", "Growth", "Margin", "Alike"]).T)
-        st.caption(f"A tick means it's close to {T}. " + ", ".join(f"{p['ticker']} is {esc(p['name']).removesuffix('.').removesuffix(', Inc')}" for p in ps_) + ". Growth is the latest quarter's sales against a year earlier.")
-        if max(sum(map(bool, m.values())) for m in marks.values()) <= 2:
-            st.markdown(f"**No peer here is a close match for {T}**, so this value is rough. If you don't think they're comparable, swap them or give this method less weight.")
+        st.table(pd.DataFrame(rows, index=["Business", "Size", "Growth", fourth, "Alike"]).T)
+        pts = f"{comps.POINTS_LIMIT * 100:.0f} points"
+        st.caption(f"**A tick means:** the same industry, between half and twice the size, growth within {pts}, and {fourth.lower()} within {pts}. "
+                   "A **rival** without a tick fights for the same customers, but Yahoo lists it under another industry.")
+        st.caption(", ".join(f"{p['ticker']} is {esc(p['name']).removesuffix('.').removesuffix(', Inc')}" for p in ps_) + f". Growth is the latest quarter's sales against a year earlier. {fourth} covers the last 12 months.")
+        if not any(comps.is_close(m) for m in marks.values()):
+            st.markdown(f"**No peer here is a close match for {T}** (at least {comps.CLOSE} of 4), so this value is rough. You can swap them above. For now this method starts at 50% and not {comps.KINDS[kind][1]['Peer multiples']}%.")
+        if n_pe == 2:
+            st.caption(esc(f"With only two peers we use their average, so one unusual P/E can swing it: here they're at {' and '.join(times(z) for z in sorted(df['Forward P/E'].iloc[1:].dropna()))}."))
         with st.expander("Why these peers and these four checks?"):
-            st.markdown("\n".join(f"- **{k}:** {t}" for k, t in comps.ALIKE.items())
-                        + "\n\nEvery company gets the same four checks. The starting peers are the two or three direct rivals that came closest, and we never picked them to match the share price. "
-                        "McKinsey also [advises](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) "
-                        "using a few rivals with similar growth and returns, and next year's profit, over a whole industry.")
+            st.markdown("\n".join(f"- **{fourth if k == 'Margin' else k}:** {comps.ROE_CHECK if bank and k == 'Margin' else t}" for k, t in comps.ALIKE.items())
+                        + "\n\nThe starting peers are two or three direct rivals picked for being alike on these, and never for their share price. "
+                        "McKinsey [advises](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) "
+                        "using a few rivals with similar growth and return on capital, and next year's profit, over a whole industry."
+                        + ("" if bank else " Return on capital is profit for each \\$1 invested in the business. It needs every rival's full accounts, so we check margin, which is related but not the same."))
         a, b = st.columns(2, gap="large")
-        for col, lab, term, title in ((a, "Forward P/E", "fwd_pe", "price for each $1 of next year's profit"), (b, "Operating margin", "margin", "profit kept from each $1 of sales")):
-            q = df[lab].dropna()
+        for col, lab, term, title in ((a, "Forward P/E", "fwd_pe", "price for each $1 of next year's profit"), (b, "Return on equity", "book", "profit on each $1 of the owners' money") if bank else
+                                      (b, "Operating margin", "margin", "profit kept from each $1 of sales")):
+            q = (pd.Series({x["ticker"]: x["roe"] for x in (c, *ps_)}) if lab == "Return on equity" else df[lab]).dropna()
             if len(q) < 2:
                 continue
             fmt = times if "P/E" in lab else (lambda z: pct(z, 0))
@@ -358,6 +401,6 @@ with t_peers:
             fig.update_xaxes(visible=False, range=[min(0, q.min() - .25 * (q.max() - q.min())), q.max() + .2 * (q.max() - min(0, q.min()))])
             with col:
                 label(f"**{lab}:** {title}", term)
-                show(style(fig, "", 70 + 42 * len(q), legend=False, ygrid=False), f"{lab}: {T} {fmt(df[lab].iloc[0])}, middle of the others {fmt(float(med[lab]))}.")
+                show(style(fig, "", 70 + 42 * len(q), legend=False, ygrid=False), f"{lab}: " + ", ".join(f"{t} {fmt(z)}" for t, z in q.items()) + ".")
         for line in comps.reading(df):
             st.markdown(f"- {line}")

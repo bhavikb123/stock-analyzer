@@ -116,6 +116,10 @@ a.html(f"<div class='co'>{s.name}</div><div class='sub'>"
        + "  ·  ".join(x for x in (s.ticker, c.get("exchange"), c.get("industry")) if x) + "</div>")
 b.html(f"<div class='px'>{money(s.price, s.cur)}</div><div class='sub r'>{pct(day, 2, True)} on the day  ·  "
        f"close of {s.asof:%b %d, %Y}  ·  {s.cur}</div>")
+if s.missing:
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.warning(f"Yahoo Finance didn't send {' or '.join(s.missing)} just now, so some numbers below are incomplete. This usually clears in a minute.")
+        st.button("Try again", icon=":material/refresh:", on_click=loaders.forget_partial)
 if sample:
     st.caption(":material/science: Sample company. The name and every number are invented.")
 elif s.ticker in CROSS_LISTED:

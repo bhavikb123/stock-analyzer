@@ -28,9 +28,9 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 
 | Page | What it answers |
 |---|---|
-| Summary | The main answers and key numbers on one screen, how earnings compare with estimates, and how analysts make them |
-| Scorecard | How well does this company fit **your** priorities? Set seven weights, pick a style, rank all 50 companies |
-| Financials | Is the company healthy? Four checks that matter to an owner, three ratios to start with, volatility and how it makes beta, and data checks |
+| Summary | The main answers and key numbers on one screen, how earnings compare with estimates, and what analysts look at to make them |
+| Scorecard | How well does this company fit **your** priorities? Split 100% between seven qualities, pick a style, rank all 50 companies |
+| Financials | Is the company healthy? Four checks that matter to an owner (three for banks), three ratios to start with, volatility and how it makes beta, and data checks |
 | Valuation | What is a share worth? Three methods blended with **your** weights, a reason for every starting number, and what today's price assumes |
 | Dividends | What does it pay, can the company afford it, and has it grown faster than inflation? |
 | Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
@@ -52,10 +52,23 @@ This is the standard formula. Each part can be changed on the Forecast page.
    really did. Earnings days get larger moves, sized from past report days.
 
 The weights were chosen on forecasts made from 1996 to 2010 and then tested on 2013 onward.
-**Its one-year range held the real price 82% of the time across 3,407 forecasts it had never seen (goal 80%). The textbook formula
-held it 75% of the time.** [How it was tested, the limits, and the code](research/README.md).
+**Its one-year range held the real price 84% of the time across 3,407 forecasts it had never seen (goal 80%), so lately it has been a little
+too wide. The textbook formula held it 80% of the time, with a range that was a tenth wider.** [How it was tested, the limits, and the code](research/README.md).
+
+## How the scorecard works
+
+1. **Each number scores 0 to 100** on a straight line between a weak and a strong value. Both ends can be changed on the page.
+2. **Your weights always add up to 100%.** Moving one slider makes room in the ones you haven't set. No quality can count for more than
+   30%, also when another one can't be measured.
+3. **A weak spot can't be hidden.** A company with a quality in the bottom quarter of the scale (under 25) is never called a high match.
+   Paying no dividend doesn't count as weak. Of 57 real companies in December 2026, some mix of weights could give every one of them 65 or
+   more if there were no limits. With both limits, 20 could be called a high match, and none of those scored under 54 with balanced weights.
+
+A stock's volatility is the same number on Summary, Financials, Scorecard and Forecast: daily moves over the last year. Beta uses another
+window, 2 years of weekly moves, and the pages say so.
 
 ## How it tests itself
+
 
 - **Accuracy score.** An 80% range should catch the real price 80% of the time. The app reports what it actually caught.
   A *range score* penalises lazy, wide ranges.
@@ -73,6 +86,8 @@ held it 75% of the time.** [How it was tested, the limits, and the code](researc
 - **Survivorship bias.** The list is today's 50 largest companies, which did well by definition.
 - **Fundamentals aren't backtested.** Yahoo shows today's version of past figures. The SEC's free filings do hold the original
   ones for US companies, but this tool doesn't use them yet.
+- **Banks and insurers are measured less fully.** Yahoo has no bad loans or official capital ratio (CET1), so their financial strength rests on
+  one number: tangible common equity as a share of tangible assets.
 - **The scorecard isn't backtested**, for the same reason. It organises your thinking and doesn't predict prices.
 - **Growth history is dated.** It covers 1950 to 2015 (The Base Rate Book, Credit Suisse, 2016), and buying other companies
   counts as growth.

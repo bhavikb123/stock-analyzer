@@ -11,11 +11,12 @@ import pandas as pd
 import streamlit as st
 
 from stockapp import backtest as bt
-from stockapp import dcf, peers as comps, risk, scorecard
+from stockapp import dcf, fundamentals, peers as comps, risk, scorecard
 from stockapp.dividends import analyse
 from stockapp.market import CPI, erp_asof, rate_asof
 from stockapp.model import ModelConfig, adjusted_beta, capm, forecast, raw_beta
 from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
+from stockapp.weights import round_100
 from ui import kept, ok
 
 HOUR = 3600
@@ -44,8 +45,37 @@ def live_many(tks):
     return _api().get_many_prices(list(tks))
 
 
+class Partial(Exception):
+    """Yahoo answered only part of a request. Errors aren't kept for hours, so a half answer isn't either."""
+
+
+def missing_parts(tk: str, facts: dict) -> list[str]:
+    """What Yahoo left out, in words. Small companies may have no analysts, so only expect them for the ones we list."""
+    a, c = facts.get("analyst") or {}, facts.get("company") or {}
+    big = tk in NAMES
+    return [name for name, gone in (
+        ("company ratios", big and not ok(c.get("op_margin"))), ("financial reports", big and facts.get("statements") is None),
+        ("analyst estimates", big and not (a.get("targets") and a.get("estimates")))) if gone]
+
+
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
+def _full_facts(tk) -> dict:
+    out = _fetch_facts(tk)
+    if out["missing"]:
+        raise Partial(out)
+    return out
+
+
+@st.cache_data(ttl=60, show_spinner=False)
 def live_facts(tk) -> dict:
+    """A complete answer is kept for hours. A partial one is shown for a minute, then asked for again."""
+    try:
+        return _full_facts(tk)
+    except Partial as e:
+        return e.args[0]
+
+
+def _fetch_facts(tk) -> dict:
     """Company facts, statements, earnings and analyst views, fetched side by side."""
     d = _api()
     with ThreadPoolExecutor(4) as ex:
@@ -54,6 +84,8 @@ def live_facts(tk) -> dict:
         out = {k: j.result() for k, j in jobs.items()}
     if out["company"] is None:
         raise LookupError(tk)          # errors aren't cached, so the next visit tries again
+    out["company"] = d.one_forward_eps(out["company"], out["analyst"])
+    out["missing"] = missing_parts(tk, out)
     return out
 
 
@@ -63,13 +95,21 @@ def live_earnings(tk):
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
-def live_companies(tks: tuple) -> dict:
+def _full_companies(tks: tuple) -> dict:
     with ThreadPoolExecutor(4) as ex:
         got = dict(zip(tks, ex.map(_api().get_company, tks)))
-    got = {k: v for k, v in got.items() if v}
-    if not got:
-        raise LookupError("peers")
+    got = {k: v for k, v in got.items() if v and (ok(v["op_margin"]) or k not in NAMES)}
+    if len(got) < len(tks):
+        raise Partial(got)
     return got
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def live_companies(tks: tuple) -> dict:
+    try:
+        return _full_companies(tks)
+    except Partial as e:
+        return e.args[0]
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
@@ -86,6 +126,11 @@ def live_fx(a, b):
     if not ok(x):
         raise LookupError("fx")
     return x
+
+
+def forget_partial():
+    live_facts.clear()
+    live_companies.clear()
 
 
 def maybe(fn, *args, default=None):
@@ -143,6 +188,7 @@ class Stock:
     cost_equity: float
     next_earnings: pd.Timestamp | None
     fx: float                       # reporting currency -> trading currency (NaN if unknown)
+    missing: list                   # what Yahoo didn't send this time, in words
 
     @property
     def is_bank(self) -> bool:
@@ -174,7 +220,8 @@ def load(ticker: str, sample: bool) -> Stock:
     fx = 1.0 if rep == cur else maybe(live_fx, rep, cur, default=float("nan"))
     return Stock(ticker, (co or {}).get("name") or NAMES.get(ticker, ticker), cur, sample, prices, market, bench, bench_tk, rates, co,
                  facts.get("statements"), e, facts.get("analyst") or {}, peers, asof, float(prices.iloc[-1]), rate, erp,
-                 b_raw, beta, capm(rate, beta, erp), later[0] if len(later) else None, fx)
+                 b_raw, beta, capm(rate, beta, erp), later[0] if len(later) else None, fx,
+                 facts.get("missing", [] if facts else ["company data"]))
 
 
 @st.cache_data(show_spinner=False)
@@ -238,6 +285,11 @@ def size_rank(s: Stock) -> tuple[int, str] | None:
     return (place, "on the Toronto Stock Exchange" if ca else "on US exchanges") if place else None
 
 
+def volatility(s: Stock) -> tuple[float, float]:
+    """(the stock, its index): yearly volatility from daily moves over the last year. Every page shows this one."""
+    return fundamentals.volatility(s.prices), fundamentals.volatility(s.market)
+
+
 def current() -> Stock:
     return st.session_state["_stock"]
 
@@ -248,12 +300,22 @@ NO_FACTS = ("Yahoo Finance didn't return company data just now. It often limits 
 
 # ------------------------------------------------------------------ the user's formula
 
-FORMULA = {"capm": 10, "past": 0, "target": 0, "recent": 5, "year": 2, "typical": 3}
+FORMULA = {"capm": 100, "past": 0, "target": 0, "recent": 50, "year": 20, "typical": 30}       # in %
+STUDY = "https://github.com/bhavikb123/stock-analyzer/blob/version-5/research/README.md"      # how it was chosen and tested
+
+
+def formula_weights() -> dict[str, int]:
+    """The weights in use. The first three (direction) and the last three (volatility) each add up to 100."""
+    f = {k: kept(f"f_{k}", v) for k, v in FORMULA.items()}
+    for group in (("capm", "past", "target"), ("recent", "year", "typical")):
+        if sum(f[k] for k in group) != 100:                 # set in an older version, on a scale of 0 to 10
+            f |= round_100({k: f[k] for k in group} if any(f[k] for k in group) else {k: FORMULA[k] for k in group})
+    return f
 
 
 def formula(s: Stock) -> ModelConfig:
     """Forecast settings from the Forecast page, or the standard ones."""
-    f = {k: kept(f"f_{k}", v) for k, v in FORMULA.items()}
+    f = formula_weights()
     mean = (s.analyst.get("targets") or {}).get("mean")
     return ModelConfig(w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
                        target_return=float(mean / s.price - 1) if ok(mean) else None,
@@ -261,7 +323,7 @@ def formula(s: Stock) -> ModelConfig:
 
 
 def is_custom() -> bool:
-    return any(kept(f"f_{k}", v) != v for k, v in FORMULA.items())
+    return formula_weights() != FORMULA
 
 
 def formula_id(cfg: ModelConfig) -> tuple:
@@ -329,7 +391,8 @@ def can_value(s: Stock) -> str | None:
 
 def dcf_setup(s: Stock):
     """(starting inputs, WACC parts, notes) from the company's own numbers."""
-    return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx, s.asof)
+    return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx, s.asof,
+                              ((s.analyst.get("estimates") or {}).get("revenue") or {}).get("0y"))
 
 
 DCF_KEYS = {"g": ("growth", 100), "m": ("margin_target", 100), "w": ("wacc", 100), "tg": ("terminal_growth", 100),
@@ -388,14 +451,31 @@ def kind(s: Stock) -> tuple[str, float, float]:
     return comps.kind(s.is_bank, s.statements)
 
 
+def closeness(s: Stock) -> dict[str, dict]:
+    """{peer: which of the four checks it passes}."""
+    return {p["ticker"]: comps.alike(s.company, p) for p in load_peers(s, peer_list(s))} if s.company else {}
+
+
+def has_close_peer(s: Stock) -> bool:
+    """False only when peers loaded and none is a close match."""
+    marks = closeness(s).values()
+    return not marks or any(comps.is_close(m) for m in marks)
+
+
+def start_mix(s: Stock) -> dict[str, int]:
+    """The weights we suggest, in %."""
+    return comps.start_weights(kind(s)[0], has_close_peer(s))
+
+
 def mix_keys(s: Stock) -> dict[str, str]:
-    """Method -> the setting that holds its weight. Each kind of company keeps its own, because each starts differently."""
-    return {m: f"mix_{kind(s)[0]}_{m}" for m in METHODS}
+    """Method -> the setting that holds its weight. Each starting point keeps its own."""
+    group = kind(s)[0] if has_close_peer(s) else "even"
+    return {m: f"mix_{group}_{m}" for m in METHODS}
 
 
 def mix(s: Stock) -> dict[str, float]:
     """The weights in use, in %."""
-    start = comps.KINDS[kind(s)[0]][1]
+    start = start_mix(s)
     return {m: kept(k, start[m]) for m, k in mix_keys(s).items()}
 
 
@@ -424,6 +504,23 @@ def blended(s: Stock) -> tuple[float, dict, dict]:
     v = fair_values(s)
     fair, share = comps.blend(v, mix(s))
     return fair, share, v
+
+
+NO_CLOSE_PEER = "None of its peers is a close match."
+
+
+def doubts(s: Stock, share: dict, values: dict) -> list[str]:
+    """Plain reasons not to lean on this fair value, worst first."""
+    out, used = [], [values[k] for k in share if values[k] > 0]
+    if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
+        out.append("Yahoo didn't send enough data on its peers, so they aren't counted.")
+    if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
+        out.append(f"{s.ticker} lost money until recently, so a DCF has too little history to go on.")
+    if "Peer multiples" in share and not has_close_peer(s):
+        out.append(NO_CLOSE_PEER)
+    if len(used) > 1 and max(used) / min(used) > 1.6:
+        out.append("The methods disagree a lot.")
+    return out
 
 
 # ------------------------------------------------------------------ scorecard
@@ -455,7 +552,7 @@ def measure_many(sample, tks: tuple, day) -> dict:
         bar.progress((k + 1) / len(tks), text=f"Reading {t}")
         f = {"company": D["company"].get(t), "statements": D["statements"].get(t)} if sample else maybe(live_facts, t, default={})
         c = f.get("company")
-        if not c or t not in px or len(px[t]) < 300:
+        if not c or f.get("missing") or t not in px or len(px[t]) < 300:
             continue
         mk = m if sample else live_prices(benchmark_for(t)[0])
         fx = 1.0 if c["report_currency"] == c["currency"] else maybe(live_fx, c["report_currency"], c["currency"], default=float("nan"))

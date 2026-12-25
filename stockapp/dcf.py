@@ -1,6 +1,6 @@
 """Discounted cash flow: what are the company's future cash flows worth today?
 
-Free cash flow to the firm, 10 years, then a terminal value:
+Free cash flow to the firm for what's left of this financial year and the next 10 years, then a terminal value:
 
     FCF = operating profit x (1 - tax) - reinvestment
     Value per share = (sum of discounted FCF + terminal value + cash - debt) / shares
@@ -20,8 +20,8 @@ from scipy.optimize import brentq
 
 @dataclass(frozen=True)
 class DCFInputs:
-    revenue: float            # latest fiscal year
-    growth: float             # yearly growth, years 1-5; then fades to terminal by year 10
+    revenue: float            # last finished financial year
+    growth: float             # yearly growth in years 1-5, after this year; then fades to terminal by year 10
     margin_now: float
     margin_target: float      # reached by year 5
     wacc: float
@@ -34,21 +34,22 @@ class DCFInputs:
     minority: float
     shares: float
     fx: float = 1.0           # reporting currency -> trading currency
-    age: float = 0.0          # how much of year 1 is already over (0 to 1)
+    age: float = 0.0          # how much of this financial year is already over (0 to 1)
+    first: float | None = None    # growth in this financial year. None means the same as in years 1-5
 
 
 def project(i: DCFInputs) -> pd.DataFrame:
-    rows, rev = [], i.revenue
-    for t in range(1, 11):
-        g = i.growth if t <= 5 else i.growth + (i.terminal_growth - i.growth) * (t - 5) / 5
+    """Year 0 is the financial year under way. Years 1 to 10 follow it."""
+    rows, rev, rest = [], i.revenue, 1 - i.age
+    for t in range(11):
+        g = i.first if t == 0 and i.first is not None else i.growth if t <= 5 else i.growth + (i.terminal_growth - i.growth) * (t - 5) / 5
         m = i.margin_now + (i.margin_target - i.margin_now) * min(t, 5) / 5
         new = rev * (1 + g)
         nopat = new * m * (1 - i.tax)
         reinvest = (new - rev) / i.sales_to_capital
-        # Cash arrives through the year, so on average halfway. Year 1 started on the date of the last
-        # annual report, so only what's left of it counts.
-        left = 1 - i.age if t == 1 else 1.0
-        df = (1 + i.wacc) ** -(left / 2 if t == 1 else t - 0.5 - i.age)
+        # Cash arrives through the year, so on average halfway. Only what's left of this year still counts.
+        left = rest if t == 0 else 1.0
+        df = (1 + i.wacc) ** -(rest / 2 if t == 0 else rest + t - 0.5)
         fcf = nopat - reinvest
         rows.append({"Year": t, "Growth": g, "Revenue": new, "Operating margin": m,
                      "After-tax profit": nopat, "Reinvestment": reinvest, "Free cash flow": fcf,
@@ -67,7 +68,7 @@ def value(i: DCFInputs) -> dict:
     # Growing forever takes investment forever: growth / return on that investment
     fcf = nopat * (1 - i.terminal_growth / i.terminal_roic)
     tv = fcf / (i.wacc - i.terminal_growth)
-    pv_tv = tv * (1 + i.wacc) ** -(9.5 - i.age)
+    pv_tv = tv * (1 + i.wacc) ** -(10.5 - i.age)
     pv = float(p["Present value"].sum())
     ev = pv + pv_tv
     equity = ev - i.debt - i.minority + i.cash
@@ -172,8 +173,9 @@ def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.64      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026
+TYPICAL_RATIO = 0.72      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
+NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20
 # What big US companies earned on new money 6 to 10 years later, near the low end of what the filings show:
 # 19% to 36% with margins above 20%, and 13% to 23% with lower ones (research/README.md).
@@ -192,22 +194,44 @@ def _f(x, default=0.0):
     return float(x) if x is not None and math.isfinite(x) else default
 
 
-def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: float,
-                   analyst_growth: float, fx: float, asof: pd.Timestamp | None = None) -> tuple[DCFInputs, dict, dict]:
-    """Starting assumptions from the company's own numbers. Returns (inputs, wacc parts, notes)."""
+def usual_margin(margins: pd.Series) -> tuple[float, int]:
+    """(average operating margin over the last 3 years, how many of them count).
+
+    Years with less than half the latest margin are left out. After a jump like that, the old years say little about
+    the business today. In the filings this predicted later margins better than a plain average (research/README.md).
+    """
+    m = margins.dropna().iloc[-3:]
+    if len(m) and m.iloc[-1] > 0:
+        m = m[m >= m.iloc[-1] / 2]
+    return (float(m.mean()), len(m)) if len(m) else (float("nan"), 0)
+
+
+def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: float, analyst_growth: float, fx: float,
+                   asof: pd.Timestamp | None = None, this_year: dict | None = None) -> tuple[DCFInputs, dict, dict]:
+    """Starting assumptions from the company's own numbers. Returns (inputs, wacc parts, notes).
+
+    analyst_growth is for next financial year. this_year is what analysts expect for the one under way: {"avg": sales, "growth"}.
+    """
     y = s.iloc[:, -1]
-    rev = float(y["revenue"])
+    rev, year_end = float(y["revenue"]), s.columns[-1]
     margins = (s.loc["op_income"] / s.loc["revenue"]).dropna()
     margin = float(margins.iloc[-1])
-    target = float(margins.iloc[-3:].mean())
+    target, kept = usual_margin(margins)
+    now = this_year or {}
+    first, sales = _f(now.get("growth"), float("nan")), _f(now.get("avg"), float("nan"))
+    # A year can be finished before Yahoo has the full report. Its sales are already in the estimates, so start from those.
+    done = company.get("last_year_end")
+    caught_up = isinstance(year_end, pd.Timestamp) and done is not None and done > year_end + pd.Timedelta(days=300) and sales > 0 and first > -1
+    if caught_up:
+        rev, year_end = sales / (1 + first), done
     revs = s.loc["revenue"].dropna()
     cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
-    # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth and
-    # two thirds of a typical large company's missed the next five years by half as much as assuming
+    # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth, counted up to 40%, and
+    # two thirds of a typical large company's missed the next five years by about half as much as assuming
     # next year's growth lasts (research/README.md).
     from_analysts = math.isfinite(analyst_growth)
-    near = float(np.clip(analyst_growth if from_analysts else cagr, -0.20, 0.60))
-    growth = NEAR_WEIGHT * near + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
+    near = float(analyst_growth if from_analysts else cagr)
+    growth = NEAR_WEIGHT * float(np.clip(near, -0.20, NEAR_CAP)) + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
     tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
     debt, cash = _f(y["debt"]), _f(y["cash_inv"])
     # Money tied up in running the business. Goodwill is left out: it's what was overpaid for past
@@ -220,12 +244,19 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     # The gap to the discount rate is at least the market's own (its premium), or low-risk companies explode.
     tg = float(np.clip(min(ECONOMY_GROWTH, rate, w["wacc"] - MIN_GAP), 0.0, ECONOMY_GROWTH))
     roic = max(w["wacc"] + 0.03, LASTING_RETURN["high" if target >= HIGH_MARGIN else "other"])
-    year_end = s.columns[-1]
     age = (asof - year_end).days / 365.25 if asof is not None and isinstance(year_end, pd.Timestamp) else 0.0
     i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, roic, debt, cash,
-                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)))
-    notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1}
+                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None)
+    notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
+             "year": year_end + pd.DateOffset(years=1) if isinstance(year_end, pd.Timestamp) else None,
+             "young": just_profitable(margins)}
     return i, w, notes
+
+
+def just_profitable(margins: pd.Series) -> bool:
+    """Made an operating loss in one of its last few annual reports, and a profit in the latest."""
+    m = margins.dropna()
+    return bool(len(m) > 1 and m.iloc[-1] > 0 and m.min() < 0)
 
 
 # ------------------------------------------------------------------ banks and insurers

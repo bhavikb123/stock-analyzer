@@ -45,6 +45,32 @@ def test_one_or_two_great_qualities_cannot_carry_a_company():
     assert sc.total(f, {"Financial strength": 30, "Growth": 30, "Value": 30, "Income": 10})[0] < 65
 
 
+@given(scores, st.lists(st.tuples(st.sampled_from(Q), st.integers(0, sc.MAX_WEIGHT)), max_size=12))
+def test_the_limit_holds_after_unmeasured_qualities_drop_out(v, moves):
+    f, w = factors(v), dict(sc.STYLES["Balanced"])
+    for q, x in moves:
+        w = rebalance({**w, q: x}, q, sc.MAX_WEIGHT)
+    score, share = sc.total(f, w)
+    if np.isfinite(score):
+        assert share.sum() == pytest.approx(1) and (share[f.isna()] == 0).all()
+        assert share.max() <= max(sc.MAX_WEIGHT / 100, 1 / f.notna().sum()) + 1e-9
+
+
+def test_a_bank_cannot_be_flattered_through_what_is_missing():
+    """Before, one missing quality let 30% + 30% + 10% grow to 43% + 43% + 14%."""
+    f = factors([65, 60, 100, None, 50, 65, 53])
+    score, share = sc.total(f, {"Profitability": 30, "Financial strength": 30, "Value": 30, "Stability": 10})
+    assert share.max() <= .30 + 1e-9 and score < 80          # 80 is what it used to give
+
+
+def test_banks_have_a_measure_of_financial_strength():
+    from stockapp.synthetic import fake_universe
+    u = fake_universe(5)
+    bank = next(t for t, c in u["company"].items() if "Bank" in c["industry"])
+    m = sc.rate(u["company"][bank], u["statements"][bank], u["prices"][bank], u["market"], 1.0)
+    assert np.isfinite(sc.factor_scores(m)["Financial strength"]) and "Equity cushion" in list(m["label"])
+
+
 @given(scores, st.lists(st.integers(0, 30), min_size=7, max_size=7).filter(any))
 def test_no_mix_calls_a_company_with_a_weak_spot_a_high_match(v, w):
     f = factors(v)
@@ -73,3 +99,10 @@ def test_the_page_keeps_100_percent_and_names_weak_spots():
         assert not at.exception and sum(mine().values()) == 100 and mine()[q] == x and max(mine().values()) <= sc.MAX_WEIGHT
     said = " ".join(m.value for m in at.markdown)
     assert "Other investors would give it" in said
+    three = [next(q for q in Q if q == n) for n in ("Profitability", "Momentum", "Stability")]
+    next(b for b in at.button if b.label == "Balanced").click().run()                    # a style also forgets what was set by hand
+    for q in three:
+        next(s for s in at.slider if s.label == q).set_value(30).run()
+    assert [mine()[q] for q in three] == [30, 30, 30] and sum(mine().values()) == 100
+    next(b for b in at.button if b.label == "Reset the weights").click().run()
+    assert mine() == sc.STYLES["Balanced"]

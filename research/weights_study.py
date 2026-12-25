@@ -1,6 +1,7 @@
 """How much should a DCF count next to a peer comparison, and what do companies earn on new money?
 
     python research/weights_study.py            values past companies both ways and compares with the share price
+    python research/weights_study.py --today    the app's own DCF against today's price, for the 50 big companies
     python research/weights_study.py --peers    picks the two or three closest rivals for every company, from live data
 
 Needs research/data/premiums.json, which forecast_study.py saves. Company figures come from the SEC, prices from Yahoo.
@@ -19,7 +20,7 @@ import pandas as pd
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 import valuation_study as vs                                        # noqa: E402
-from stockapp import dcf                                            # noqa: E402
+from stockapp import dcf, peers as comps                            # noqa: E402
 
 DATA, YEARS, START = vs.DATA.parent, vs.YEARS, range(2010, 2025)
 SHARES = "WeightedAverageNumberOfDilutedSharesOutstanding"
@@ -124,7 +125,8 @@ def panel() -> tuple[pd.DataFrame, pd.DataFrame, dict]:
             beat = {f"beat{k}": (adj.at[at(k), t] / adj.at[day, t]) / (ix["^SP500TR"].asof(at(k)) / ix["^SP500TR"].asof(day)) - 1
                     if at(k) in adj.index else np.nan for k in (1, 3, 5)}
             rows.append({"cik": c, "year": y, "sic": int(v["sic"] or 0), "sales": s, "shares": n, "mcap": close.at[day, t] * n * later,
-                         "margin": margins.at[c, y], "margin3": margins.loc[c, [y - 2, y - 1, y]].mean(),
+                         "margin": margins.at[c, y], "margin3": dcf.usual_margin(margins.loc[c, [y - 2, y - 1, y]])[0] if np.isfinite(margins.at[c, y]) else np.nan,
+                         "loss": margins.loc[c].reindex([y - 3, y - 2, y - 1, y]).min() < 0,
                          "growth": (s / before) ** (1 / 3) - 1 if before > 0 else np.nan,
                          "beta": .67 * beta + .33, "rate": ix["^TNX"].asof(day) / 100, "premium": premium.get(y + 1, .0423), **beat,
                          **{k: d.at[c, y] if c in d.index else np.nan for k, d in F.items()}})
@@ -161,17 +163,33 @@ def dcf_value(r, new: bool) -> float:
     w = dcf.wacc(r.rate + r.beta * r.premium, r.rate, r.mcap, r.debt, float("nan"), r.taxrate)["wacc"]
     tg = float(np.clip(min(dcf.ECONOMY_GROWTH, r.rate, w - dcf.MIN_GAP), 0, dcf.ECONOMY_GROWTH))
     roic = max(w + .03, dcf.LASTING_RETURN["high" if r.margin3 >= dcf.HIGH_MARGIN else "other"] if new else .10)
-    g = dcf.NEAR_WEIGHT * r.near + (1 - dcf.NEAR_WEIGHT) * dcf.TYPICAL_GROWTH
+    g = dcf.NEAR_WEIGHT * min(r.near, dcf.NEAR_CAP) + (1 - dcf.NEAR_WEIGHT) * dcf.TYPICAL_GROWTH
     try:
         return dcf.value(dcf.DCFInputs(r.sales, g, r.margin, r.margin3, w, tg, r.taxrate, s2c, roic, r.debt, r.cash, 0, r.shares))["equity"]
     except ValueError:
         return np.nan
 
 
-def closest_pe(x: pd.DataFrame, r, distance) -> float:
-    """The middle P/E of the three most alike companies in the group."""
+def closest(x: pd.DataFrame, r, distance) -> pd.DataFrame | None:
+    """The three most alike companies in the group."""
     o = x[x.cik != r.cik]
-    return o.pe.loc[distance(o).nsmallest(3).index].median() if len(o) >= 3 else np.nan
+    return o.loc[distance(o).nsmallest(3).index] if len(o) >= 3 else None
+
+
+def closest_pe(x: pd.DataFrame, r, distance) -> float:
+    """Their middle P/E."""
+    o = closest(x, r, distance)
+    return np.nan if o is None else o.pe.median()
+
+
+def close_peers(x: pd.DataFrame, r, distance) -> float:
+    """How many of them pass 3 of the app's 4 checks: business, size, growth and margin."""
+    o = closest(x, r, distance)
+    if o is None:
+        return np.nan
+    checks = (o.sic == r.sic).astype(int) + (np.log(o.mcap / r.mcap).abs() <= np.log(comps.SIZE_LIMIT)) + ((o.near - r.near).abs() <= comps.POINTS_LIMIT) \
+        + ((o.margin3 - r.margin3).abs() <= comps.POINTS_LIMIT)
+    return float((checks >= comps.CLOSE).sum())
 
 
 WEIGHTS = np.arange(0, 1.01, .1)
@@ -189,15 +207,18 @@ def mix_test(p: pd.DataFrame) -> None:
     d[["debt", "cash", "goodwill"]] = d[["debt", "cash", "goodwill"]].fillna(0)
     d["dcf"], d["dcf_before"] = [dcf_value(r, True) for r in d.itertuples()], [dcf_value(r, False) for r in d.itertuples()]
     d = d[d.pe.between(4, 100)]
-    d["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, lambda o: ((o.margin3 - r.margin3) / .10).abs() + ((o.near - r.near) / .08).abs()  # noqa: B023
-                                                                 + (np.log(o.mcap / r.mcap) / 2).abs()) for r in x.itertuples()}, dtype=float)
-                           for _, x in d.groupby(["year", d.sic // 100])])
+    def gap(r):
+        return lambda o: ((o.margin3 - r.margin3) / .10).abs() + ((o.near - r.near) / .08).abs() + (np.log(o.mcap / r.mcap) / 2).abs()
+    groups = [x for _, x in d.groupby(["year", d.sic // 100])]
+    d["peer"] = pd.concat([pd.Series({r.Index: r.ni * closest_pe(x, r, gap(r)) for r in x.itertuples()}, dtype=float) for x in groups])
+    d["close"] = pd.concat([pd.Series({r.Index: close_peers(x, r, gap(r)) for r in x.itertuples()}, dtype=float) for x in groups])
     d = d[d.peer.notna() & (d.dcf > 0)]
-    fast = (d.near > .10) | (d.margin3 > .20)
+    fast = d.near > comps.FAST
     print(f"\n{len(d):,} company-years, {d.cik.nunique()} companies. Middle gap to the share price for 0%, 10% ... 100% DCF, the rest peers")
-    for name, x in (("steady", d[~fast]), ("fast-growing or high-margin", d[fast])):
+    for name, x in (("steady", d[~fast]), ("  margin over 20%", d[~fast & (d.margin3 > .20)]), ("fast-growing", d[fast]), ("no close peer", d[d.close == 0]),
+                    ("one or two close peers", d[d.close.between(1, 2)]), ("three close peers", d[d.close == 3]), ("a loss in the last 4 years", d[d.loss])):
         for when, y in (("2011-2018", x[x.year <= 2017]), ("2019-2025", x[x.year >= 2018]), ("all", x)):
-            print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)))
+            print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)), f" ({len(y)}, {y.cik.nunique()} companies)")
     print("\nDoes a low price against the mix lead to better returns? Rank correlation with beating the index (0 = no)")
     for w in (0, .2, .4, 1):
         gap = np.log((w * d.dcf + (1 - w) * d.peer) / d.mcap)
@@ -236,6 +257,38 @@ DIS:NFLX WBD CMCSA SPOT|VZ:T TMUS CMCSA CHTR|AMGN:GILD REGN BMY ABBV VRTX MRK|NO
 RY.TO:TD.TO BMO.TO BNS.TO CM.TO|TD.TO:RY.TO BMO.TO BNS.TO CM.TO|SHOP.TO:MELI AMZN XYZ WIX GDDY|CNR.TO:CP.TO UNP CSX NSC|ENB.TO:TRP.TO KMI WMB OKE PPL.TO"""
 
 
+def todays_ratio() -> None:
+    """The DCF exactly as the app starts it, divided by today's price. The middle one is dcf.TYPICAL_RATIO."""
+    from stockapp import data
+    from stockapp.market import erp_asof, rate_asof
+    from stockapp.model import adjusted_beta, capm, raw_beta
+    from stockapp.tickers import TOP_50
+    prices, rates, out = data.get_many_prices([*TOP_50, "SPY"]), data.get_rates(False), {}
+    todo = list(TOP_50)
+
+    def one(t):
+        return t, data.get_company(t), data.get_statements(t), data.get_analyst(t)
+    for k in range(6):                                                  # Yahoo turns some requests away, so ask again
+        with ThreadPoolExecutor(4) as ex:
+            for t, c, s, a in ex.map(one, todo):
+                if c is None or s is None or not a["estimates"].get("revenue") or t not in prices:
+                    continue
+                if dcf.is_financial(c):
+                    out[t] = np.nan
+                    continue
+                px, day = prices[t], prices[t].index[-1]
+                rate = rate_asof(rates, day)
+                ke = capm(rate, adjusted_beta(raw_beta(px, prices["SPY"])), erp_asof(day))
+                i = dcf.default_inputs(s, c, ke, rate, a["growth"], 1.0, day, a["estimates"]["revenue"].get("0y"))[0]
+                out[t] = dcf.value(i)["per_share"] / px.iloc[-1]
+        todo = [t for t in TOP_50 if t not in out]
+        if not todo:
+            break
+        time.sleep(5 + 10 * k)
+    r = pd.Series(out).dropna().sort_values()
+    print(r.round(2).to_string(), f"\nNo data: {todo}. Middle of {len(r)} non-banks: {r.median():.3f}. Above the price: {(r > 1).sum()}")
+
+
 def pick_peers() -> None:
     """Rank each company's direct rivals by how far they are in size, growth and margin. Prices play no part."""
     from stockapp import data
@@ -265,6 +318,8 @@ def pick_peers() -> None:
 
 
 def main() -> None:
+    if "--today" in sys.argv:
+        return todays_ratio()
     if "--peers" in sys.argv:
         return pick_peers()
     p, sales, F = panel()

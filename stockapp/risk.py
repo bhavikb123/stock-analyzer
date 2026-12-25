@@ -10,6 +10,17 @@ from .model import TRADING_DAYS
 # Approximate S&P 500 falls, peak to trough, price only.
 STRESS = {"2008 financial crisis (2007-09)": -0.57, "COVID crash (Feb-Mar 2020)": -0.34,
           "2022 rate-hike bear market": -0.25}
+# The S&P 500's own high and low, to look up what a stock really did
+CRASH_DATES = {"2008 financial crisis (2007-09)": ("2007-10-09", "2009-03-09"), "COVID crash (Feb-Mar 2020)": ("2020-02-19", "2020-03-23"),
+               "2022 rate-hike bear market": ("2022-01-03", "2022-10-12")}
+
+
+def crash_move(prices: pd.Series, crash: str) -> float:
+    """What the stock really did in a past crash, dividends included. NaN if its prices don't go back that far."""
+    start, end = map(pd.Timestamp, CRASH_DATES[crash])
+    if prices.index[0] > start or prices.index[-1] < end:
+        return float("nan")
+    return float(prices.loc[:end].iloc[-1] / prices.loc[:start].iloc[-1] - 1)
 
 
 def value_at_risk(simple_returns: np.ndarray, level: float = 0.95) -> float:

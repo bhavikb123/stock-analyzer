@@ -30,8 +30,44 @@ def ratios(s: pd.DataFrame) -> pd.DataFrame:
     return out.T
 
 
+def volatility(prices: pd.Series, days: int = 252) -> float:
+    """Yearly volatility from daily moves over the last year. The one figure every page shows, and the forecast's "last year"."""
+    r = np.log(prices.dropna()).diff().dropna()
+    return float(r.iloc[-days:].std() * np.sqrt(252)) if len(r) >= days else float("nan")
+
+
+def roe(s: pd.DataFrame) -> float:
+    """Return on equity in the latest fiscal year, on the average of the opening and closing equity."""
+    return float(s.loc["net_income"].iloc[-1] / s.loc["equity"].iloc[-2:].mean())
+
+
+def cushion(s: pd.DataFrame) -> float:
+    """Tangible common equity / tangible assets: how much a bank or insurer could lose before its owners have nothing left."""
+    y = s.iloc[:, -1]
+    soft, pref = (0.0 if math.isnan(y[k]) else float(y[k]) for k in ("goodwill", "preferred"))
+    return float((y["equity"] - pref - soft) / (y["assets"] - soft))
+
+
+FLOOR = 0.03        # international bank rules (Basel III) set this minimum for a similar measure, the leverage ratio
+
+
 def _near(a, b, tol):
     return abs(a - b) <= tol * max(abs(a), abs(b), 1.0)
+
+
+def years_of(x: float) -> str:
+    """0.1 -> "1 month", 2.4 -> "2.4 years"."""
+    months = max(1, round(x * 12))
+    return f"{months} month{'s' * (months > 1)}" if x < 1.5 else f"{x:.1f} years"
+
+
+def _usual_cash(conv: pd.Series) -> str:
+    """Put a weak year in context: was the year before fine, or weak too?"""
+    before = float(conv.iloc[-2]) if len(conv) > 1 else float("nan")
+    if not math.isfinite(before):
+        return ""
+    return (f" It was ${before:.2f} the year before, and one year can mislead." if before >= .9 else
+            f" It was ${before:.2f} the year before too. A big one-time payment, like a tax bill, can do this, so check the cash flow statement.")
 
 
 TIE = "Do the statements tie together?"
@@ -68,19 +104,22 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
         "They differ. Usually restricted cash, which only the cash flow statement includes.")
 
     if financial:
-        roe = float(y["net_income"] / s.loc["equity"].iloc[-2:].mean())
+        earns, own = roe(s), cushion(s)
         if math.isfinite(needed_return):
-            add(MATTERS, "Return on equity", roe, roe >= needed_return, f"It earns {roe:.1%} a year on its owners' money. They need about {needed_return:.1%}.",
-                f"It earns {roe:.1%} a year on its owners' money, below the {needed_return:.1%} they need.", "A bank only adds value when it earns more on its owners' money than they could get elsewhere for the same risk.")
+            add(MATTERS, "Return on equity", earns, earns >= needed_return, f"It earned {earns:.1%} on its owners' money last year. They need about {needed_return:.1%}.",
+                f"It earned {earns:.1%} on its owners' money last year, below the {needed_return:.1%} they need.", "It only adds value when it earns more on its owners' money than they could get elsewhere for the same risk.")
+        text = f"Its owners' own money covers ${own * 100:.2f} of every $100 it holds."
+        add(MATTERS, "Cushion against losses", own, own >= FLOOR + .01, text, text, f"That's what it can lose before the owners have nothing left. International bank rules set a floor of {FLOOR:.0%} for a similar measure. "
+            "Canadian banks look lower than US ones, partly because of accounting rules.")
     else:
         cc = float(ry["Cash conversion"])
         add(MATTERS, "Cash behind the profit", cc, cc >= 0.9, f"${cc:.2f} of operating cash per $1 of profit.",
-            f"Only ${cc:.2f} of operating cash per $1 of profit.", "Profit includes judgement calls. Cash is harder to dress up, so the two should be close.")
+            f"Only ${cc:.2f} of operating cash per $1 of profit." + _usual_cash(r.loc["Cash conversion"]), "Profit includes judgement calls. Cash is harder to dress up, so the two should be close.")
         nd, ic = float(ry["Net debt / EBITDA"]), float(ry["Interest coverage"])
-        covered = f" Profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Profit doesn't cover its interest." if math.isfinite(ic) else ""
+        covered = f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else ""
         low = nd < 3 and y["ebitda"] > 0 and not ic < 4
-        text = ("It has more cash than debt." if nd < 0 else f"Net debt is {nd:.1f} years of EBITDA.") if y["ebitda"] > 0 else "EBITDA is negative, so debt can't be paid from earnings."
-        add(MATTERS, "Debt", nd, low, text + covered, text + covered, "Lenders get paid before shareholders. Under 3 years of EBITDA, with interest covered 4 times, is usually comfortable.")
+        text = ("It has more cash than debt." if nd < 0 else f"Paying off its debt, after using its cash, would take about {years_of(nd)} of EBITDA.") if y["ebitda"] > 0 else "EBITDA is negative, so debt can't be paid from earnings."
+        add(MATTERS, "Debt", nd, low, text + covered, text + covered, "EBITDA is profit before interest, tax and depreciation. Under 3 years of it, with interest covered 4 times, is usually comfortable.")
         m = r.loc["Operating margin"].dropna()
         ch = float(m.iloc[-1] - m.iloc[0]) if len(m) >= 3 else float("nan")
         add(MATTERS, "Margins", ch, ch > -0.02, f"Operating margin moved {ch * 100:+.1f} points since {m.index[0].year}." if len(m) else "",

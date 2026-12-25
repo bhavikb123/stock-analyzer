@@ -156,7 +156,7 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
     elif years >= 3:
         facts.append(f"It hasn't been cut in the last {years} years.")
     if m and not bank and m["net_debt"] >= 3:
-        facts.append(f"Net debt is {m['net_debt']:.1f} years of EBITDA, and lenders get paid first.")
+        facts.append(f"Paying off its debt, after using its cash, would take {m['net_debt']:.1f} years of EBITDA, and lenders get paid first.")
         status = "watch" if status == "ok" else status
     return status, say, facts
 

@@ -130,8 +130,17 @@ def parse_info(ticker: str, info: dict) -> dict:
         "div_yield": _num(info, "dividendRate") / price if price else float("nan"),
         "payout": _num(info, "payoutRatio"),
         "ex_dividend": pd.to_datetime(_num(info, "exDividendDate"), unit="s", errors="coerce"),
+        "last_year_end": pd.to_datetime(_num(info, "lastFiscalYearEnd"), unit="s", errors="coerce"),
         "high52": _num(info, "fiftyTwoWeekHigh"), "low52": _num(info, "fiftyTwoWeekLow"),
     }
+
+
+def one_forward_eps(company: dict, analyst: dict | None) -> dict:
+    """Yahoo gives next year's EPS twice, a cent or three apart. Use the analysts' average everywhere, so every page agrees."""
+    avg = (((analyst or {}).get("estimates") or {}).get("eps") or {}).get("+1y", {}).get("avg", float("nan"))
+    if company["currency"] != company["report_currency"] or not avg > 0 or not company["eps_fwd"] > 0 or not abs(avg / company["eps_fwd"] - 1) < .05:
+        return company
+    return {**company, "eps_fwd": avg, "pe_fwd": company["price"] / avg}
 
 
 def get_company(ticker: str) -> dict | None:

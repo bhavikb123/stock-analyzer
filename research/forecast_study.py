@@ -1,9 +1,8 @@
 """How good is the forecast formula on years it had never seen? Writes research/results.json.
 
     python research/forecast_study.py download    about 1,200 price histories from Yahoo, once
-    python research/forecast_study.py race        compares weight mixes on 1996-2011 only
+    python research/forecast_study.py race        compares versions of the formula on 1996-2011 only
     python research/forecast_study.py             tests the app's formula on 2013 onward
-    python research/forecast_study.py levels      the 50, 80 and 95% ranges on 1996-2011
 
 Each forecast is for a company that was in the S&P 500 on that date, and only sees data up to that date.
 Downloaded data stays in research/data, which git ignores.
@@ -23,8 +22,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from stockapp import backtest as bt  # noqa: E402
-from stockapp import market  # noqa: E402
-from stockapp.model import RANGES, ModelConfig, forecast  # noqa: E402
+from stockapp import market, model  # noqa: E402
 
 DATA = HERE / "data"
 MEMBERS = "https://raw.githubusercontent.com/fja05680/sp500/master/"
@@ -32,8 +30,6 @@ PREMIUMS = "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/histimp
 HORIZONS = (21, 63, 126, 252)
 PER_MONTH = 22                  # companies drawn at random each month
 ENDS = ("q2", "q25", "q75", "q97")
-MIXES = {"the app's (5, 2, 3)": (5, 2, 3), "last 3 months only": (1, 0, 0), "last year only": (0, 1, 0),
-         "typical stock only": (0, 0, 1), "equal parts": (1, 1, 1), "no typical stock": (5, 2, 0)}
 
 
 # ------------------------------------------------------------------ data
@@ -110,80 +106,126 @@ def sample(px: pd.DataFrame, first: str, last: str, seed: int = 7) -> list:
 
 # ------------------------------------------------------------------ tests
 
-def _start() -> None:
-    global PX, INDEX, BOND
+OLD, NEW = ("1996-01", "2010-12"), ("2013-01", "2026-12")       # chosen on OLD, tested on NEW
+VERY_WILD = 0.45
+TEXTBOOK_YEARS = (1, 2, 3)
+QS = ("q10", "q50", "q90")
+
+# Every version of the formula that was compared: weights in % (3 months, year, typical), kind of average, trim
+MIXES = {"the app's (50, 20, 30)": ((50, 20, 30), "geometric", 1), "same, 5% narrower": ((50, 20, 30), "geometric", .95),
+         "same, plain average": ((50, 20, 30), "plain", 1), "equal parts": ((1, 1, 1), "geometric", 1),
+         "no typical stock": ((5, 2, 0), "geometric", 1), "last 3 months only": ((1, 0, 0), "geometric", 1),
+         "last year only": ((0, 1, 0), "geometric", 1), "typical stock only": ((0, 0, 1), "geometric", 1)}
+DIRECTIONS = {"CAPM (the app's)": {}, "same return for every stock": {"beta": 1.0}, "bond yield only": {"beta": 0.0}, "the stock's own last 3 years": {"past": True}}
+
+
+def _start(change: dict | None = None) -> None:
+    """Load the data in each worker. `change` swaps one part of the formula, for the races below."""
+    global PX, INDEX, BOND, CFG
     PX, INDEX, BOND = load()
+    change, CFG = change or {}, {}
+    if "vol" in change:
+        weights, how, trim = change["vol"]
+        CFG = dict(zip(("v_recent", "v_year", "v_typical"), weights))
+        standard = model.expected_vol
+
+        def other(returns, cfg):
+            v = standard(returns, cfg)
+            if how == "plain":
+                v["vol"] = float(np.average([v["recent"], v["year"], v["typical"]], weights=weights))
+            return v | {"vol": v["vol"] * trim}
+        model.expected_vol = other
+    if "beta" in change:
+        model.adjusted_beta = lambda raw: change["beta"]
+    if change.get("past"):
+        CFG = {"w_capm": 0, "w_past": 1}
 
 
 def _one(job) -> list:
-    n, ticker, day, horizons, weights = job
+    n, ticker, day, horizons = job
     p, cal = PX[ticker].dropna().astype(float), INDEX.index
     path, j, out = p.reindex(cal).ffill(), cal.get_loc(day), []      # a bought-out company stays at its last price
-    v = dict(zip(("v_recent", "v_year", "v_typical"), weights)) if weights else {}
+    r = np.log(p.loc[:day].iloc[-757:]).diff().dropna().to_numpy()
     for h in horizons:
         if j + h >= len(cal):
             continue
         try:
-            f = forecast(p, INDEX, day, h, ModelConfig(n_sims=1500, **v), BOND, seed=n % 1000)
+            f = model.forecast(p, INDEX, day, h, model.ModelConfig(n_sims=1500, **CFG), BOND, seed=n % 1000)
         except ValueError:                                          # not enough history
             continue
-        out.append((ticker, day, cal[j + h], h, *(f[k] for k in ("q10", "q50", "q90", "tb10", "tb50", "tb90", "prob_up", *ENDS, "vol")),
-                    float(np.log(path.iloc[j + h] / path.iloc[j]))))
+        books = [x for y in TEXTBOOK_YEARS for x in model.textbook_range(r[-252 * y:], h)]
+        out.append((ticker, day, cal[j + h], h, *(f[k] for k in (*QS, "prob_up", *ENDS, "vol")), *books, float(np.log(path.iloc[j + h] / path.iloc[j]))))
     return out
 
 
-def run(picks: list, horizons, weights=None) -> pd.DataFrame:
-    jobs = [(n, t, d, horizons, weights) for n, (t, d) in enumerate(picks)]
-    with Pool(initializer=_start) as pool:
+def run(picks: list, horizons, change: dict | None = None) -> pd.DataFrame:
+    jobs = [(n, t, d, horizons) for n, (t, d) in enumerate(picks)]
+    with Pool(initializer=_start, initargs=(change,)) as pool:
         rows = [r for part in pool.imap_unordered(_one, jobs, chunksize=25) for r in part]
-    cols = ["ticker", "asof", "end", "h", "q10", "q50", "q90", "tb10", "tb50", "tb90", "prob_up", *ENDS, "vol", "actual"]
+    books = [f"tb{y}_{q[1:]}" for y in TEXTBOOK_YEARS for q in QS]
+    cols = ["ticker", "asof", "end", "h", *QS, "prob_up", *ENDS, "vol", *books, "actual"]
     return pd.DataFrame(rows, columns=cols).sort_values(["h", "asof", "ticker"], ignore_index=True)
 
 
 def race() -> None:
-    picks = sample(load()[0], "1996-01", "2010-12")
-    for name, w in MIXES.items():
-        d = run(picks, (252,), w)
-        s, c = bt.score_range(d), bt.compare_scores(d, d, other_prefix="tb")
-        print(f"{name:22s} {len(d):,} forecasts  caught {s['coverage']:.1%}  better than the textbook by {c['gain']:.1%}", flush=True)
+    """What the formula was chosen from. One year ahead, older years only."""
+    picks = sample(load()[0], *OLD)
+    base = run(picks, (252,))
+    miss = lambda d: float((np.expm1(d.actual) - np.expm1(d.q50)).abs().median())  # noqa: E731
+    print(f"{len(base):,} forecasts, 1996-2010\nTextbook windows")
+    for y in TEXTBOOK_YEARS:
+        s = bt.score_range(base, f"tb{y}_")
+        print(f"  {y} years of history   caught {s['coverage']:.1%}  score {bt.interval_score(base.actual, base[f'tb{y}_10'], base[f'tb{y}_90']).mean():.3f}")
+    for title, options, wrap in (("Expected volatility", MIXES, lambda w: {"vol": w}), ("Expected return", DIRECTIONS, lambda w: w)):
+        print(title)
+        for name, w in options.items():
+            d = run(picks, (252,), wrap(w))
+            c, t = bt.compare_scores(d, base), bt.compare_scores(d, d, other_prefix="tb3_")
+            print(f"  {name:30s} caught {bt.score_range(d)['coverage']:.1%}  against the app's {c['gain']:+.1%} ({c['ci'][0]:+.1%} to {c['ci'][1]:+.1%})"
+                  f"  against the textbook {t['gain']:+.1%}  middle missed by {miss(d):.1%}", flush=True)
 
 
 def by_level(x: pd.DataFrame) -> dict:
     """How often each range was right. A range of n% should be right n% of the time."""
-    return {str(k): float(((x.actual >= x[a]) & (x.actual <= x[b])).mean()) for k, (a, b) in RANGES.items()}
+    return {str(k): float(((x.actual >= x[a]) & (x.actual <= x[b])).mean()) for k, (a, b) in model.RANGES.items()}
 
 
 def by_risk(x: pd.DataFrame) -> dict:
-    """The same forecasts in three equal groups, by the volatility the formula expected on the day."""
+    """The same forecasts in three equal groups, by the volatility the formula expected on the day. Then the very wildest alone."""
     cuts = [float(v) for v in x.vol.quantile([1 / 3, 2 / 3])]
     group = pd.cut(x.vol, [0, *cuts, np.inf], labels=["calm", "normal", "wild"])
     out = {"cuts": cuts}
-    for name, g in x.groupby(group, observed=True):
-        out[name] = {"tests": len(g), "vol": float(g.vol.median()), "width": float((np.expm1(g.q90) - np.expm1(g.q10)).median()), **by_level(g)}
+    for name, g in [*x.groupby(group, observed=True), ("very_wild", x[x.vol > VERY_WILD])]:
+        out[name] = {"tests": len(g), "vol": float(g.vol.median()), "width": float((np.expm1(g.q90) - np.expm1(g.q10)).median()),
+                     "below": float((g.actual < g.q10).mean()), "above": float((g.actual > g.q90).mean()), **by_level(g)}
+    out["very_wild"]["from"] = VERY_WILD
     return out
 
 
-def levels() -> None:
-    d = run(sample(load()[0], "1996-01", "2010-12"), (252,))
-    print(f"1996-2010, one year, {len(d):,} forecasts:", by_level(d))
-    print(json.dumps(by_risk(d), indent=1))
+def report(x: pd.DataFrame) -> dict:
+    s, u = bt.score_range(x), bt.up_score(x)
+    caught = (x.actual >= x.q10) & (x.actual <= x.q90)
+    books = {str(y): {"caught": bt.score_range(x, f"tb{y}_")["coverage"], "we_score_better_by": bt.compare_scores(x, x, other_prefix=f"tb{y}_")["gain"]} for y in TEXTBOOK_YEARS}
+    ours, theirs = (float((np.expm1(x[f"{p}90"]) - np.expm1(x[f"{p}10"])).median()) for p in ("q", "tb3_"))
+    r = {"caught": s["coverage"], "caught_ci": s["ci"], "below": s["below"], "above": s["above"],
+         "textbook_caught": books["3"]["caught"], "better_than_textbook": books["3"]["we_score_better_by"], "width": ours, "textbook_width": theirs, "textbook_by_years": books,
+         "middle_miss": float(np.expm1(x.actual - x.q50).abs().median()), "said_up": u["said"], "rose": u["rose"], "levels": by_level(x), "by_risk": by_risk(x),
+         "by_year": {str(y): float(g.mean()) for y, g in caught.groupby(x["asof"].dt.year)}}
+    r = json.loads(json.dumps(r), parse_float=lambda v: round(float(v), 3))
+    return {"tests": len(x), "from": int(x["asof"].dt.year.min()), "to": int(x["asof"].dt.year.max()), **r}
 
 
 def test() -> None:
-    d, out = run(sample(load()[0], "2013-01", "2026-12"), HORIZONS), {}
-    for h, x in d.groupby("h"):
-        s, c, u = bt.score_range(x), bt.compare_scores(x, x, other_prefix="tb"), bt.up_score(x)
-        caught = (x.actual >= x.q10) & (x.actual <= x.q90)
-        r = {"caught": s["coverage"], "caught_ci": s["ci"], "below": s["below"], "above": s["above"],
-             "textbook_caught": bt.score_range(x, "tb")["coverage"], "better_than_textbook": c["gain"],
-             "middle_miss": float(np.expm1(x.actual - x.q50).abs().median()), "said_up": u["said"], "rose": u["rose"],
-             "levels": by_level(x), "by_risk": by_risk(x),
-             "by_year": {str(y): float(g.mean()) for y, g in caught.groupby(x["asof"].dt.year)}}
-        r = json.loads(json.dumps(r), parse_float=lambda v: round(float(v), 3))
-        out[str(h)] = {"tests": len(x), "from": int(x["asof"].dt.year.min()), "to": int(x["asof"].dt.year.max()), **r}
-        print(h, {k: v for k, v in out[str(h)].items() if k not in ("by_year", "by_risk")}, flush=True)
+    """The app's formula on the years it had never seen, with the older years beside it."""
+    px = load()[0]
+    new, old = (run(sample(px, *years), HORIZONS) for years in (NEW, OLD))
+    out = {}
+    for h in HORIZONS:
+        out[str(h)] = report(new[new.h == h]) | {"older": report(old[old.h == h])}
+        for name, x in (("new", out[str(h)]), ("old", out[str(h)]["older"])):
+            print(h, name, {k: v for k, v in x.items() if k not in ("by_year", "by_risk", "older")}, "\n    ", x["by_risk"], flush=True)
     (HERE / "results.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
 if __name__ == "__main__":
-    {"download": download, "race": race, "levels": levels, "test": test}[sys.argv[1] if len(sys.argv) > 1 else "test"]()
+    {"download": download, "race": race, "test": test}[sys.argv[1] if len(sys.argv) > 1 else "test"]()
