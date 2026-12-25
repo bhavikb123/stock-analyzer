@@ -109,7 +109,9 @@ if b and ok(mine) and ok(index):
     st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
     label("**How volatility makes beta**", "beta")
     st.markdown("Beta is how much the stock tends to move when the market moves.")
-    st.caption(f"It's usually measured on weekly moves over 2 years. Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}.")
+    st.caption("It's usually measured on weekly moves over 2 years. " + (
+        f"Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}." if f"{b['stock']:.0%}" != f"{mine:.0%}" else
+        "The volatility above used daily moves over 1 year."))
     # Rounded numbers don't always multiply out exactly
     exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
     equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",
