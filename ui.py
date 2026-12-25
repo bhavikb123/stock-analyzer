@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from stockapp.glossary import TERMS
+from stockapp.weights import rebalance
 
 # Colour-blind-safe set, always used in this order
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -132,6 +133,16 @@ def exact(*formulas):
     st.markdown("**The exact formula**")
     for x in formulas:
         st.latex(x)
+
+
+def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str], cap: int = 100):
+    """Sliders that share out 100%. Moving one moves the others. keys: name -> setting, start: name -> default %."""
+    def moved(name):
+        now = {n: st.session_state.get(f"keep_{k}", start[n]) for n, k in keys.items()}
+        for n, v in rebalance(now, name, cap).items():
+            st.session_state[f"keep_{keys[n]}"] = v
+    for n, k in keys.items():
+        st.slider(n, 0, cap, format="%d%%", key=keep(k, start[n]), help=notes[n], on_change=moved, args=(n,))
 
 
 def hundred(share: float, alt: str):
