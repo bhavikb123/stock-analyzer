@@ -157,17 +157,19 @@ def test_a_failed_download_is_explained_not_dumped(yahoo):
 
 
 @pytest.mark.parametrize("ticker", ["AAPL", "JPM", "SHOP.TO"])
-def test_method_draws_every_formula(yahoo, ticker):
+def test_each_page_explains_its_own_formula(yahoo, ticker):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=300)
     at.query_params["ticker"] = ticker
     at.run()
+    for page, formulas in (("forecast", 4), ("valuation", 1 if ticker == "JPM" else 4), ("scorecard", 0)):
+        at.switch_page(f"views/{page}.py").run()
+        assert not at.exception, (page, at.exception[0].message)
+        titles = [e.label for e in at.expander] + [m.value for m in at.subheader] + [m.value for m in at.markdown]
+        assert any("How this is calculated" in x for x in titles), page
+        assert len(at.latex) == formulas, page
     at.switch_page("views/method.py").run()
-    for part in ("Valuation", "Scorecard", "Forecast"):
-        at.session_state["method_part"] = part
-        at.run()
-        assert not at.exception, (part, at.exception[0].message)
-        assert at.subheader
+    assert [t.label for t in at.tabs] == ["Inputs", "Limits", "Data checks"] and not at.latex
 
 
 def test_a_style_sets_the_weights_and_explains_itself(yahoo):

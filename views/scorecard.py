@@ -6,7 +6,7 @@ import streamlit as st
 import loaders
 from stockapp import scorecard as sc
 from stockapp.tickers import TOP_50
-from ui import BLUE, GREY, esc, info, keep, kept, label, ok, pct, read_this, show, stat, style, times
+from ui import BLUE, GREY, INK, esc, info, keep, kept, label, ok, pct, read_this, show, stat, style, times
 
 s = loaders.current()
 if not s.company:
@@ -72,6 +72,25 @@ with t1:
         for x, col in zip(rows.itertuples(), st.columns(4)):
             v = "Loss expected" if x.key == "pe_fwd" and x.value == float("inf") else "Negative" if x.value == float("inf") else fmt[x.unit](x.value)
             stat(col, x.label, x.term, v, f"scores {x.score:.0f}" if ok(x.score) else "no data, left out")
+    with st.expander("How this is calculated"):
+        st.markdown("**1. Score each number.** It gets 0 to 100 on a straight line between a weak value and a strong one. You can change those under \"What counts as good\".")
+        one = next((x for x in metrics.itertuples() if ok(x.score) and x.unit == "%" and 0 < x.score < 100), None)
+        if one is not None:
+            ends = loaders.scale().loc[one.key]
+            fig = go.Figure(go.Scatter(x=[ends["Scores 0"] / 100, ends["Scores 100"] / 100], y=[0, 100], mode="lines+markers", line=dict(color=GREY, width=4), marker_size=10, hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=[one.value], y=[one.score], mode="markers+text", marker=dict(size=16, color=BLUE), text=[f"{s.ticker}: {one.value:.1%} scores {one.score:.0f}"],
+                                     textposition="bottom right" if one.score < 60 else "top left", textfont=dict(color=INK, size=13), hoverinfo="skip"))
+            fig.update_layout(hovermode=False)
+            fig.update_yaxes(title="Score", range=[-8, 108])
+            show(style(fig, f"Example: {one.label.lower()}", 270, None, ".0%", legend=False))
+        st.markdown("**2. Average the numbers in each quality, then use your weights.**")
+        d = pd.DataFrame({"s": factors, "w": share}).query("w > 0").iloc[::-1]
+        pts = d["s"] * d["w"]
+        fig = go.Figure(go.Bar(y=d.index, x=pts, orientation="h", width=.55, marker_color=BLUE, text=[f"{a:.0f} × {b:.0%} = {c:.0f} points" for a, b, c in zip(d["s"], d["w"], pts)],
+                               textposition="outside", cliponaxis=False, hoverinfo="skip"))
+        fig.update_xaxes(visible=False, range=[0, max(pts.max(), 1) * 1.7])
+        show(style(fig, f"Score × weight, adding up to {score:.0f} out of 100", 90 + 34 * len(d), legend=False, ygrid=False))
+        st.caption("Anything that can't be measured drops out and its weight is shared. Banks and insurers use return on equity and price to book in place of ROIC, cash flow and debt ratios.")
 with t2:
     st.markdown("Rank other companies with the same weights.")
     who = st.segmented_control("Compare with", ["Its peers", "All 50 companies"], default="Its peers", required=True, label_visibility="collapsed")

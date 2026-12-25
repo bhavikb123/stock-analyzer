@@ -35,7 +35,7 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 | Dividends | What does it pay, has the payment grown, and can the company afford it? |
 | Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
 | Track record | Did past ranges hold? Did the stock beat the index, and how much of that was the stock itself? Could a rule have picked winners? |
-| Method | Every formula drawn with the company's own numbers, plus the inputs, limits and data checks |
+| Method | What goes into the forecast, its limits, and data checks. The formulas are on the pages that use them, under *How this is calculated* |
 | Learn | The glossary: every finance term in the app, in plain words |
 
 Share a stock with a link: add `?ticker=AAPL` to the address.

@@ -7,7 +7,7 @@ import streamlit as st
 import loaders
 import ui
 from stockapp import baserates, dcf, peers as comps
-from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, keep, kept, label, money, ok, pct, read_this, show, stat, style,
+from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, exact, keep, kept, label, money, ok, pct, read_this, show, stat, style,
                 terms, times)
 
 s = loaders.current()
@@ -95,6 +95,11 @@ with t_all:
     fig.update_yaxes(autorange="reversed")
     show(fig, f"Your fair value is {money(fair, cur)} and today's price is {money(price, cur)}.")
     read_this("each bar runs from a method's low case to its high case, and the dot is its answer. Move the sliders and the orange line moves. Bankers call this a football field.")
+    if ok(fair):
+        with st.expander("How this is calculated"):
+            st.markdown("Fair value is the average of the methods, using your weights. The other tabs show how each method gets its own number.")
+            parts = [(NAMES[k], f"{share[k]:.0%} × {money(v, cur)}") for k, v in vals.items() if ok(v) and share.get(k)]
+            equation(*[z for p in parts for z in (p, "+")][:-1], "=", ("Fair value", money(fair, cur), "a share"))
 
 # ================================================================== future cash
 with t_cash:
@@ -113,8 +118,13 @@ with t_cash:
         x[2].slider("Cost of equity", 5.0, 18.0, step=0.1, format="%.1f%%", key=keep(f"bank_ke_{T}", min(max(d["ke"], 5.0), 18.0)))
         x[2].caption(esc(f"The yearly return shareholders need. **Why {d['ke']:.1f}%?** It's CAPM: a {pct(s.rate)} risk-free rate + {s.beta:.2f} beta × {pct(s.erp)} equity risk premium."))
         v = loaders.bank_value(s)
-        equation(("Book value per share", money(v["book"], cur), "what owners put in"), "+", ("Excess return", money(v["per_share"] - v["book"], cur), "value of the extra profit"), "=",
+        label("How this is calculated", None, heading=True)
+        equation(("Return on equity", pct(v["roe"]), "profit on owners' money"), "−", ("Cost of equity", pct(v["ke"]), "the return owners need"), "=",
+                 ("Extra return", pct(v["roe"] - v["ke"]), "fades to zero in 10 years"))
+        equation(("Book value per share", money(v["book"], cur), "what owners put in"), "+", ("Excess return", money(v["per_share"] - v["book"], cur), "10 years of it, in today's money"), "=",
                  ("Intrinsic value", money(v["per_share"], cur), "a share"))
+        with st.expander("The exact formula"):
+            st.latex(r"V=B_0+\sum_{t=1}^{10}\frac{(ROE_t-k_e)\,B_{t-1}}{(1+k_e)^t}")
     else:
         base, w, notes = loaders.dcf_setup(s)
         d = loaders.dcf_defaults(base)
@@ -207,17 +217,39 @@ with t_cash:
                 st.markdown(esc(msg))
                 if grp:
                     st.caption("From The Base Rate Book (Credit Suisse, 2016), which covers US companies from 1950 to 2015.")
-            with st.expander("See the full calculation"):
+            with st.expander("How this is calculated"):
                 rc = c["report_currency"]
                 M = lambda a: money(a, rc)  # noqa: E731
-                equation(("Free cash flow", M(v["pv_fcf"]), "next 10 years, in today's money"), "+", ("Terminal value", M(v["pv_terminal"]), "every year after, in today's money"), "+",
-                         ("Cash", M(i.cash), "already in the bank"), "−", ("Debt", M(i.debt + i.minority), "and other owners' share"), "÷",
+                r1 = v["table"].iloc[0]
+                label("**1. Free cash flow**", "fcf")
+                st.markdown("What's left for the owners after costs, tax and the money needed to grow. This is year 1:")
+                equation(("Revenue", M(r1["Revenue"])), "×", ("Operating margin", pct(r1["Operating margin"])), "×", ("Kept after tax", pct(1 - i.tax, 0)), "−",
+                         ("Reinvestment", M(r1["Reinvestment"]), "to grow"), "=", ("Free cash flow", M(r1["Free cash flow"])))
+                label("**2. What that cash is worth today**", "terminal")
+                st.markdown(f"Cash you get later is worth less. At a discount rate of {pct(i.wacc)}, \\$1 in 10 years is worth {1 / (1 + i.wacc) ** 10 * 100:.0f} cents now.")
+                pv = [*v["table"]["Present value"], v["pv_terminal"]]
+                fig = go.Figure(go.Bar(x=[*map(str, range(1, 11)), "After"], y=pv, marker_color=[BLUE] * 10 + [ORANGE], width=.65,
+                                       text=[M(a) for a in pv], textposition="outside", cliponaxis=False, textfont_size=10, hoverinfo="skip"))
+                fig.update_yaxes(visible=False)
+                fig.update_xaxes(title="Year", type="category", tickangle=0)
+                show(style(fig, "", 280, legend=False), f"{v['terminal_share']:.0%} of the value comes after year 10.")
+                read_this(f"the orange bar is the terminal value, everything after year 10. It's {v['terminal_share']:.0%} of the total."
+                          + (" So this answer leans heavily on the far future." if v["terminal_share"] > .75 else ""))
+                label("**3. Value per share**", "intrinsic")
+                equation(("All those bars", M(v["enterprise"])), "+", ("Cash", M(i.cash), "already in the bank"), "−", ("Debt", M(i.debt + i.minority), "and other owners' share"), "÷",
                          ("Shares", f"{i.shares / 1e9:.2f}B"), "=", ("Intrinsic value", money(v["per_share"], cur), "a share"))
-                terms(("Free cash flow", "fcf"), ("Terminal value", "terminal"))
                 if s.fx != 1:
                     st.caption(f"Converted at {s.fx:.4f} {cur} per {rc}.")
-                if v["terminal_share"] > .75:
-                    st.caption(f"{v['terminal_share']:.0%} of the value is terminal value, so it leans heavily on the far future.")
+                label("**4. Where the discount rate comes from**", "wacc")
+                st.markdown("It's the average return the company's two groups of investors need, weighted by how much money each has in it.")
+                equation(("Cost of equity", f"{w['equity_weight']:.0%} × {pct(w['cost_equity'])}", "shareholders, from CAPM"), "+",
+                         ("Cost of debt", f"{1 - w['equity_weight']:.0%} × {pct(w['cost_debt'] * (1 - w['tax']))}", "lenders, after tax"), "=", ("WACC", pct(w["wacc"])))
+                if abs(i.wacc - w["wacc"]) > .0006:
+                    st.caption(f"You set it to {pct(i.wacc)} above.")
+                exact(r"FCF_t=Rev_t\times margin_t\times(1-tax)-\frac{\Delta Rev_t}{\text{sales per \$1}}",
+                      r"EV=\sum_{t=1}^{10}\frac{FCF_t}{(1+WACC)^{t-0.5}}+\frac{TV}{(1+WACC)^{9.5}}", r"TV=\frac{NOPAT_{11}\,(1-g/ROIC)}{WACC-g}",
+                      r"WACC=\frac{E}{E+D}\,k_e+\frac{D}{E+D}\,k_d\,(1-tax)")
+                st.markdown("**Every year**")
                 tb = v["table"][["Growth", "Revenue", "Operating margin", "Free cash flow", "Present value"]]
                 st.dataframe(tb.style.format({"Growth": "{:.1%}", "Operating margin": "{:.1%}"} | {k: M for k in ("Revenue", "Free cash flow", "Present value")}))
                 st.caption("Present value is what each year's cash is worth today, after discounting.")

@@ -9,7 +9,7 @@ from stockapp import backtest as bt
 from stockapp import risk
 from stockapp.data import RATINGS, consensus
 from stockapp.model import WIDTH
-from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, hundred, keep, kept, label, money, ok, pct, read_this, show,
+from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, exact, hundred, keep, kept, label, money, ok, pct, read_this, show,
                 stat, style, terms)
 
 s = loaders.current()
@@ -71,28 +71,68 @@ with t_main:
                 "because nobody can predict exact prices." + (" These results are for the standard formula, not yours." if custom else ""))
 
     # ---- how it works, with this stock's numbers
-    label("How the forecast is made", None, heading=True)
+    label("How this is calculated", None, heading=True)
     label("**1. Expected return,** using CAPM", "capm")
     st.caption("The idea behind CAPM, the capital asset pricing model: riskier stocks should pay more.")
-    use_capm = not (kept("f_past", 0) or kept("f_target", 0))
     equation(("Risk-free rate", pct(f["rate"]), "from a government bond"), "+", ("Beta", f"{f['beta']:.2f}", "moves with the market"), "×",
              ("Equity risk premium", pct(f["erp"]), "extra return for owning stocks"), "=", ("Expected return", pct(f["capm_return"]), "a year, on average"))
-    if not use_capm:
+    if kept("f_past", 0) or kept("f_target", 0):
         st.markdown(f"You added other views, which makes it **{pct(f['expected_return'])} a year**.")
-    st.caption(esc(f"A beta of 1 moves with the market. {T} tends to move {'more' if f['beta'] > 1.05 else 'less' if f['beta'] < .95 else 'about as much'} "
-                   f"{'as' if .95 <= f['beta'] <= 1.05 else 'than'} the market (beta {f['beta']:.2f})."))
+    with st.expander("Where beta comes from"):
+        a, b = st.columns([3, 2], gap="large", vertical_alignment="center")
+        w = np.log(pd.concat([s.prices, s.market], axis=1, join="inner").dropna()).iloc[-521:].iloc[::-5].iloc[::-1].diff().dropna()
+        x, y = w.iloc[:, 1], w.iloc[:, 0]
+        with a:
+            ax = np.array([x.min(), x.max()])
+            fig = go.Figure(go.Scatter(x=x, y=y, mode="markers", name="One week", marker=dict(size=7, color=BLUE, opacity=.55), hovertemplate="market %{x:+.1%}, stock %{y:+.1%}<extra></extra>"))
+            fig.add_trace(go.Scatter(x=ax, y=y.mean() + s.beta_raw * (ax - x.mean()), mode="lines", name=f"Slope: {s.beta_raw:.2f}", line=dict(color=ORANGE, width=3), hoverinfo="skip"))
+            fig = style(fig, "", 300, "+.0%", "+.0%")
+            fig.update_layout(hovermode="closest")
+            fig.update_xaxes(title="Market's move that week")
+            fig.update_yaxes(title=f"{T}'s move")
+            show(fig, f"{T}'s weekly moves against the market's over two years. The slope is {s.beta_raw:.2f}.")
+        with b:
+            st.markdown(f"Each dot is one week from the last 2 years. The line's slope is the **measured beta**: when the market moves 1%, {T} tends to move about {s.beta_raw:.2f}%.")
+            st.markdown("Betas drift toward 1 over time, so we pull it a third of the way there.")
+        equation(("Measured beta", f"67% × {s.beta_raw:.2f}"), "+", ("The market's beta", "33% × 1.00"), "=", ("Beta used", f"{s.beta:.2f}"))
+        exact(r"E(r)=r_f+\beta\,(E(r_m)-r_f)", r"\beta=0.67\,\frac{\mathrm{Cov}(r_{stock},\,r_{market})}{\mathrm{Var}(r_{market})}+0.33")
+
     label("**2. Expected volatility**", "vol_mix")
     st.caption("Volatility is how much a price usually swings in a year. More volatile stocks get a wider range.")
     w = np.array([kept(f"f_{k}", v) for k, v in loaders.FORMULA.items() if k in ("recent", "year", "typical")], float)
     w = w / w.sum() if w.sum() else np.array([.5, .2, .3])
     equation(("Last 3 months", pct(f["vol_now"], 0), f"counts {w[0]:.0%}"), ("Last year", pct(f["vol_long"], 0), f"counts {w[1]:.0%}"),
              ("Typical large stock", pct(f["vol_typical"], 0), f"counts {w[2]:.0%}"), "average =", ("Expected volatility", pct(f["vol"], 0), "a year"))
-    st.caption(f"The result is trimmed by {1 - WIDTH:.0%}, because in older tests the range came out slightly too wide.")
+    with st.expander("Why these three"):
+        st.markdown("Recent swings say the most about the near future, but unusually calm or wild times fade. So we mix in the last year and what's typical for a large stock.")
+        v, names = [f["vol_now"], f["vol_long"], f["vol_typical"]], ["Last 3 months", "Last year", "Typical large stock"]
+        fig = go.Figure(go.Bar(y=[f"{n}<br><b>{a:.0%}</b>, counts {b:.0%}" for n, a, b in zip(names, v, w)], x=v, orientation="h", width=.55, marker_color=[BLUE, "#7fb2ee", GREY], hoverinfo="skip"))
+        fig.add_vline(x=f["vol"], line=dict(color=ORANGE, width=2), annotation_text=f"Used: {f['vol']:.0%}", annotation_position="top", annotation_font_color="#b8480f")
+        fig.update_xaxes(visible=False, range=[0, max(*v, f["vol"]) * 1.1])
+        fig.update_yaxes(autorange="reversed")
+        fig = style(fig, "", 210, legend=False, ygrid=False)
+        fig.update_layout(margin=dict(t=30))
+        show(fig, f"Expected volatility is {f['vol']:.0%}.")
+        st.caption(f"The result is trimmed by {1 - WIDTH:.0%}, because in tests on older years the range came out slightly too wide.")
+        exact(rf"\sigma={WIDTH}\times\sigma_{{3m}}^{{\,{w[0]:.2g}}}\times\sigma_{{1y}}^{{\,{w[1]:.2g}}}\times {f['vol_typical'] * 100:.0f}\%^{{\,{w[2]:.2g}}}")
+
     label("**3. Monte Carlo simulation**", "monte_carlo")
     st.caption(f"We play out {len(f['endings']):,} possible futures, day by day, using surprises {T} has really had before."
                + (f" Earnings days get bigger moves, about {f['earnings_mult']:.1f} times a normal day." if f["earnings_mult"] > 1.05 else "")
                + " Dropping the lowest 10% and the highest 10% of the endings leaves the 80% range.")
+    with st.expander("See some of the simulated futures"):
+        fig, step = go.Figure(), max(1, horizon // 84)
+        for k in range(40):
+            fig.add_trace(go.Scatter(x=future[::step], y=P[k, ::step], mode="lines", line=dict(color=BLUE, width=1), opacity=.3, name="One possible future", showlegend=k == 0, hoverinfo="skip"))
+        for k, nm in ((10, "80% range"), (90, None)):
+            fig.add_trace(go.Scatter(x=future, y=q[k], mode="lines", line=dict(color=ORANGE, width=2.5), name=nm, showlegend=bool(nm), hoverinfo="skip"))
+        fig = style(fig, "", 320, ",.0f")
+        fig.update_layout(hovermode=False)
+        show(fig, "Forty of the simulated futures, with the 80% range.")
+        read_this(f"each blue line is one possible future, and 40 of the {len(f['endings']):,} are drawn. 1 in 10 end above the top orange line and 1 in 10 end below the bottom one.")
+        exact(r"P_t=P_{t-1}\,e^{\,\mu_d-\sigma_d^2/2+\sigma_d z_t}\qquad z_t\sim\text{this stock's own past surprises}")
     terms(("Risk-free rate", "rf"), ("Beta", "beta"), ("Equity risk premium", "erp"), ("Volatility", "volatility"))
+    st.caption("How the formula was chosen and tested: [the forecast study](https://github.com/bhavikb123/stock-analyzer/blob/version-4/research/README.md).")
 
 # ================================================================== analysts
 with t_analysts:

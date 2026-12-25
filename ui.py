@@ -40,6 +40,8 @@ CSS = """<style>
 .hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
 .hundred i {aspect-ratio: 1; border-radius: 2px; background: #257de0;}
 .hundred i.miss {background: #f47230;}
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
+@media (max-width: 640px) { .katex-display { font-size: .74em; } }
 </style>"""
 
 
@@ -123,6 +125,13 @@ def equation(*parts):
     boxes = [f"<i>{p}</i>" if isinstance(p, str) else
              f"<div{' class=out' if k == len(parts) - 1 else ''}><span>{p[0]}</span><b>{p[1]}</b>{f'<em>{p[2]}</em>' if len(p) > 2 else ''}</div>" for k, p in enumerate(parts)]
     st.html(f"<div class='eq'>{''.join(boxes)}</div>")
+
+
+def exact(*formulas):
+    """The same thing in proper notation, for anyone who wants it."""
+    st.markdown("**The exact formula**")
+    for x in formulas:
+        st.latex(x)
 
 
 def hundred(share: float, alt: str):
