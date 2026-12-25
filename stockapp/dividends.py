@@ -137,17 +137,20 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
         status, say = "watch", "The company lost money last year, so the dividend wasn't paid from profit."
     else:
         p, c = m["of_profit"], math.inf if m["fcf"] <= 0 else m["of_cash"]
-        say = f"Dividends took {p * 100:.0f} cents of each $1 of profit"
+        cents = lambda x: f"{x * 100:.0f} cent{'' if round(x * 100) == 1 else 's'}"  # noqa: E731
+        say = f"Dividends took {cents(p)} of each $1 of profit"
         if bank or math.isnan(c):
             status = "ok" if p <= .75 else "watch"
             say += ", which leaves room if profit falls." if p <= .75 else ", which leaves little room if profit falls." if p <= 1 else ". That's more than it earned."
         elif c <= 1:
             status = "ok" if p <= .75 and c <= .8 else "watch"
-            say += f" and {c * 100:.0f} cents of each $1 of free cash flow. " + ("That leaves room if business gets worse." if status == "ok" else "That leaves little room if business gets worse.")
+            say += f" and {cents(c)} of each $1 of free cash flow. " + ("That leaves room if business gets worse." if status == "ok" else "That leaves little room if business gets worse.")
         else:
             status = "watch"
             say += ", but " + ("free cash flow was below zero" if c == math.inf else f"{c:.0%} of its free cash flow") + ". So last year's cash didn't cover them, and the rest came from savings or borrowing."
     facts = []
+    if m and not bank and m["profit"] > 0 and m["fcf"] < .75 * m["profit"] and m["of_cash"] > 1:
+        facts.append("Its free cash flow was far below its profit. A big one-time payment can cause that, and the Financials page shows whether the year before was weak too.")
     recent = [c for c in a["cuts"] if c > asof.year - 10]
     years = asof.year - max(a["since"], asof.year - 10)
     if recent:

@@ -1,6 +1,9 @@
 """Risk, benchmark comparison and attribution (where did the return come from?)."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -89,15 +92,39 @@ SECTOR_FUNDS = {"Technology": ("XLK", "XIT.TO"), "Financial Services": ("XLF", "
                 "Real Estate": ("XLRE", "XRE.TO"), "Communication Services": ("XLC", None)}
 
 
-def swing_sources(prices: pd.Series, market: pd.Series, sector: pd.Series | None = None, weeks: int = 104) -> dict[str, float]:
+# Weights of the ten largest holdings in each sector fund, and in a fund that holds each index (SPY and XIC.TO).
+# From Yahoo's fund pages, Dec 25, 2026. They change slowly, so a saved copy is enough.
+FUND_WEIGHTS = json.loads((Path(__file__).parent / "fund_weights.json").read_text())
+INDEX_FUNDS = {"^GSPC": "SPY", "^SP500TR": "SPY", "^GSPTSE": "XIC.TO", "XIC.TO": "XIC.TO", "XIU.TO": "XIC.TO", "SPY": "SPY"}
+
+
+def weight_in(ticker: str, fund: str) -> float:
+    """How much of a fund is this company, 0 if it isn't among the largest. Alphabet has two share classes."""
+    same = {"GOOGL": ("GOOGL", "GOOG"), "GOOG": ("GOOGL", "GOOG")}.get(ticker, (ticker,))
+    held = FUND_WEIGHTS.get(INDEX_FUNDS.get(fund, fund), {})
+    return sum(held.get(t, 0.0) for t in same)
+
+
+def without(fund: pd.Series, stock: pd.Series, weight: float) -> pd.Series:
+    """The fund's log returns with the stock's own part taken out, so a stock isn't compared with itself."""
+    return np.log1p((np.expm1(fund) - weight * np.expm1(stock)) / (1 - weight))
+
+
+def swing_sources(prices: pd.Series, market: pd.Series, sector: pd.Series | None = None, weeks: int = 104,
+                  weights: tuple[float, float] = (0.0, 0.0)) -> dict[str, float]:
     """Split a stock's variance into the market's part, its sector's part and its own. The parts add up to 1.
 
     Uses the same two years of weekly returns as beta. The market comes first: its part is
     beta² x the market's variance. The sector only gets what the market doesn't already explain.
+    `weights`: the stock's own share of the index and of the sector fund, which is taken out first.
+    A sector that moved the opposite way didn't cause the stock's swings, so it gets 0.
     """
     df = pd.concat([prices, market] + ([sector] if sector is not None else []), axis=1, join="inner").dropna().iloc[-(weeks * 5 + 1):]
-    r = np.log(df)
-    r = (r - r.shift(5)).dropna().to_numpy()
+    day = np.log(df).diff().fillna(0)
+    for k, w in enumerate(weights[:df.shape[1] - 1], start=1):
+        if w:
+            day.iloc[:, k] = without(day.iloc[:, k], day.iloc[:, 0], w)
+    r = day.rolling(5).sum().iloc[5:].to_numpy()
     if len(r) < 200:
         return {}
     y, x = r[:, 0] - r[:, 0].mean(), r[:, 1] - r[:, 1].mean()
@@ -106,10 +133,22 @@ def swing_sources(prices: pd.Series, market: pd.Series, sector: pd.Series | None
     if sector is not None:
         z = r[:, 2] - r[:, 2].mean()
         z = z - (x @ z) / (x @ x) * x                       # the sector's moves beyond the market's
-        if z @ z > 1e-12:
+        if z @ z > 1e-12 and z @ rest > 0:
             left = rest - (z @ rest) / (z @ z) * z
             out["sector"] = float((rest @ rest - left @ left) / (y @ y))
     return out | {"own": 1 - out["market"] - out["sector"]}
+
+
+def beta_range(prices: pd.Series, market: pd.Series, weeks: int = 104) -> tuple[float, float]:
+    """Where the true beta probably is: the measured one, give or take two standard errors.
+
+    The error is the average of five regressions, one for weeks ending on each weekday, because overlapping weeks would make it look too small.
+    """
+    r = np.log(pd.concat([prices, market], axis=1, join="inner").dropna()).iloc[-(weeks * 5 + 1):]
+    all_weeks = (r - r.shift(5)).dropna()
+    slope = stats.linregress(all_weeks.iloc[:, 1], all_weeks.iloc[:, 0]).slope
+    err = np.mean([stats.linregress(w.iloc[:, 1], w.iloc[:, 0]).stderr for w in (all_weeks.iloc[k::5] for k in range(5))])
+    return float(slope - 2 * err), float(slope + 2 * err)
 
 
 def report_day_share(days: int, times_bigger: float, horizon: int) -> float:

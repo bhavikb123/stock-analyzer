@@ -67,7 +67,7 @@ def _usual_cash(conv: pd.Series) -> str:
     if not math.isfinite(before):
         return ""
     return (f" It was ${before:.2f} the year before, and one year can mislead." if before >= .9 else
-            f" It was ${before:.2f} the year before too. A big one-time payment, like a tax bill, can do this, so check the cash flow statement.")
+            f" It was ${before:.2f} the year before too, so it isn't a one-year blip. The cash flow statement shows where the rest went.")
 
 
 TIE = "Do the statements tie together?"
@@ -118,8 +118,10 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
         nd, ic = float(ry["Net debt / EBITDA"]), float(ry["Interest coverage"])
         covered = f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else ""
         low = nd < 3 and y["ebitda"] > 0 and not ic < 4
-        text = ("It has more cash than debt." if nd < 0 else f"Paying off its debt, after using its cash, would take about {years_of(nd)} of EBITDA.") if y["ebitda"] > 0 else "EBITDA is negative, so debt can't be paid from earnings."
-        add(MATTERS, "Debt", nd, low, text + covered, text + covered, "EBITDA is profit before interest, tax and depreciation. Under 3 years of it, with interest covered 4 times, is usually comfortable.")
+        held = float(y.get("investments", float("nan"))) / float(y["debt"]) if y["debt"] > 0 else float("nan")
+        text = ("It has more cash than debt." if nd < 0 else f"After using its cash, it would need about {years_of(nd)} of EBITDA to pay off its debt."
+                + (f" It also has long-term investments worth {held:.0%} of that debt." if held >= .25 else "")) if y["ebitda"] > 0 else "EBITDA is negative, so debt can't be paid from earnings."
+        add(MATTERS, "Debt", nd, low, text + covered, text + covered, "EBITDA is a year's profit before interest, tax and depreciation. Under 3 years of it, with interest covered 4 times, is usually comfortable.")
         m = r.loc["Operating margin"].dropna()
         ch = float(m.iloc[-1] - m.iloc[0]) if len(m) >= 3 else float("nan")
         add(MATTERS, "Margins", ch, ch > -0.02, f"Operating margin moved {ch * 100:+.1f} points since {m.index[0].year}." if len(m) else "",

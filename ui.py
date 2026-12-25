@@ -31,6 +31,8 @@ CSS = """<style>
 .r {text-align: right;}
 .answer {font-size: 1.35rem; line-height: 1.4; margin: .2rem 0 .1rem;}
 .answer b {font-weight: 650;}
+/* a row of links to every page, only on a phone, where the menu at the top folds away */
+.st-key-phone_nav {display: none;}
 /* a formula as boxes: name on top, number below */
 .eq {display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: .3rem 0 .5rem;}
 .eq > div:not(.pair), .eq > .pair > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
@@ -47,6 +49,18 @@ CSS = """<style>
 @media (max-width: 640px) {
   /* on a phone the score stays in view while the sliders below it move */
   [data-testid="stLayoutWrapper"]:has(> .st-key-score_top) {position: sticky; top: 3.6rem; z-index: 90; background: white; border-bottom: 1px solid #dbe1e8;}
+}
+@media (max-width: 767px) {
+  .st-key-phone_nav {display: flex; column-gap: 4px !important; row-gap: 2px !important; border-bottom: 1px solid #dbe1e8; padding-bottom: 6px;}
+  [data-testid="stExpandSidebarButton"] {display: none;}
+  .st-key-phone_nav a {padding: 4px 8px; border-radius: 6px;}
+}
+@media (max-width: 640px) {
+  /* small numbers sit two in a row on a phone, not one */
+  [class*="st-key-twoup"] [data-testid="stHorizontalBlock"] {row-gap: .4rem;}
+  [class*="st-key-twoup"] [data-testid="stColumn"] {min-width: calc(50% - .5rem) !important; flex: 1 1 calc(50% - .5rem) !important; width: calc(50% - .5rem) !important;}
+  [class*="st-key-twoup"] [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {display: none;}
+  [class*="st-key-twoup"] .big {font-size: 1.3rem;}
 }
 @media (max-width: 640px) { .katex-display { font-size: .74em; } }
 </style>"""

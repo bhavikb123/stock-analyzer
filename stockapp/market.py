@@ -42,6 +42,10 @@ FUNDS = {"behind": 0.9049, "years": 15, "behind_1y": 0.7869, "to": "June 2026",
 # How often big US companies beat the average analyst estimate, from FactSet. Beating is the norm, not the exception.
 BEATS = {"share": 0.78, "years": 5, "asof": "November 2026", "url": "https://insight.factset.com/sp-500-earnings-season-update-november-6-2026"}
 
+# How analysts rate S&P 500 stocks, from FactSet (13,599 ratings, December 21, 2026). The rest are holds.
+RATINGS_MIX = {"buy": 0.596, "sell": 0.047, "asof": "December 2026",
+               "url": "https://insight.factset.com/where-are-analysts-most-optimistic-and-pessimistic-on-ratings-for-sp-500-companies-heading-into-2027"}
+
 # Consumer prices, yearly averages. Only used if the live figures don't load. 2026 is January to November.
 # US: CPI-U, all items, from the Bureau of Labor Statistics through FRED (CPIAUCSL). Canada: total CPI from Statistics Canada, through the Bank of Canada.
 CPI = {

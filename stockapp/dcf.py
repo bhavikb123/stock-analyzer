@@ -3,7 +3,7 @@
 Free cash flow to the firm for what's left of this financial year and the next 10 years, then a terminal value:
 
     FCF = operating profit x (1 - tax) - reinvestment
-    Value per share = (sum of discounted FCF + terminal value + cash - debt) / shares
+    Value per share = (sum of discounted FCF + terminal value + cash + investments - debt) / shares
 
 Banks and insurers get a different model (excess returns), because debt is their raw material
 and "free cash flow" doesn't mean much for them.
@@ -36,6 +36,7 @@ class DCFInputs:
     fx: float = 1.0           # reporting currency -> trading currency
     age: float = 0.0          # how much of this financial year is already over (0 to 1)
     first: float | None = None    # growth in this financial year. None means the same as in years 1-5
+    investments: float = 0.0  # shares and bonds held for longer than a year
 
 
 def project(i: DCFInputs) -> pd.DataFrame:
@@ -60,8 +61,8 @@ def project(i: DCFInputs) -> pd.DataFrame:
 
 def value(i: DCFInputs) -> dict:
     if i.wacc <= i.terminal_growth + 0.005:
-        raise ValueError("The discount rate must be clearly above long-term growth, "
-                         "or the value becomes infinite.")
+        raise ValueError(f"These DCF assumptions can't work together. The discount rate ({i.wacc:.1%}) has to be clearly above the growth after year 10 "
+                         f"({i.terminal_growth:.1%}), or the value becomes infinite.")
     p = project(i)
     last = p.iloc[-1]
     nopat = last["Revenue"] * (1 + i.terminal_growth) * i.margin_target * (1 - i.tax)
@@ -71,7 +72,7 @@ def value(i: DCFInputs) -> dict:
     pv_tv = tv * (1 + i.wacc) ** -(10.5 - i.age)
     pv = float(p["Present value"].sum())
     ev = pv + pv_tv
-    equity = ev - i.debt - i.minority + i.cash
+    equity = ev - i.debt - i.minority + i.cash + i.investments
     return {"table": p, "pv_fcf": pv, "pv_terminal": pv_tv, "terminal_share": pv_tv / ev if ev else np.nan,
             "enterprise": ev, "equity": equity, "per_share": max(equity, 0) / i.shares * i.fx,
             # Sense check: what multiple of year-10 operating profit does the terminal value imply?
@@ -89,10 +90,13 @@ def grid(i: DCFInputs, x: str, xs, y: str, ys) -> pd.DataFrame:
     return pd.DataFrame([[one(a, b) for a in xs] for b in ys], index=list(ys), columns=list(xs))
 
 
+BEAR, BULL = (-0.04, 0.85, 0.01), (0.04, 1.10, -0.005)      # growth + points, margin x, discount rate + points
+
+
 def scenarios(i: DCFInputs) -> dict[str, dict]:
     """Bear, base and bull. A single number pretends to know more than anyone does."""
     out = {}
-    for name, dg, dm, dw in (("Bear", -0.04, 0.85, 0.01), ("Base", 0, 1, 0), ("Bull", 0.04, 1.10, -0.005)):
+    for name, (dg, dm, dw) in {"Bear": BEAR, "Base": (0, 1, 0), "Bull": BULL}.items():
         j = replace(i, growth=i.growth + dg, margin_target=i.margin_target * dm, wacc=i.wacc + dw)
         try:
             out[name] = {"inputs": j, "per_share": value(j)["per_share"]}
@@ -134,7 +138,7 @@ def _solve(change, price: float, lo: float, hi: float) -> float | None:
     """The x between lo and hi where value(change(x)) equals the price, or None if there isn't one."""
     def gap(x):
         j = change(x)
-        return value(j)["enterprise"] - (price / j.fx * j.shares + j.debt + j.minority - j.cash)
+        return value(j)["enterprise"] - (price / j.fx * j.shares + j.debt + j.minority - j.cash - j.investments)
     try:
         return float(brentq(gap, lo, hi)) if lo < hi else None
     except ValueError:
@@ -173,7 +177,7 @@ def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.72      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
+TYPICAL_RATIO = 0.76      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20
@@ -192,6 +196,17 @@ def wacc(cost_equity, rate, equity_value, debt, interest, tax) -> dict:
 
 def _f(x, default=0.0):
     return float(x) if x is not None and math.isfinite(x) else default
+
+
+def spare_investments(company: dict, y: pd.Series) -> float:
+    """Long-term investments that belong to the owners, such as Apple's bonds or Coca-Cola's stakes in its bottlers.
+
+    Operating profit leaves out what they earn, so a DCF misses them. Health insurers and GE hold theirs to pay
+    future insurance claims, which Yahoo doesn't count as debt, so for them they aren't spare.
+    """
+    if is_financial(company) or company.get("industry") == "Healthcare Plans" or company.get("ticker") == "GE":
+        return 0.0
+    return max(_f(y.get("investments")), 0.0)
 
 
 def usual_margin(margins: pd.Series) -> tuple[float, int]:
@@ -233,10 +248,10 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     near = float(analyst_growth if from_analysts else cagr)
     growth = NEAR_WEIGHT * float(np.clip(near, -0.20, NEAR_CAP)) + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
     tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
-    debt, cash = _f(y["debt"]), _f(y["cash_inv"])
+    debt, cash, held = _f(y["debt"]), _f(y["cash_inv"]), spare_investments(company, y)
     # Money tied up in running the business. Goodwill is left out: it's what was overpaid for past
     # purchases, and growing the business doesn't need it again.
-    invested = _f(y["equity"]) + debt - cash - _f(y.get("goodwill"))
+    invested = _f(y["equity"]) + debt - cash - held - _f(y.get("goodwill"))
     s2c = float(np.clip(rev / invested, 1.0, 4.0)) if invested > 0 else 4.0
     mcap = _f(company["market_cap"]) / fx           # into the reporting currency
     w = wacc(cost_equity, rate, mcap, debt, abs(_f(y["interest"], float("nan"))), tax)
@@ -246,7 +261,7 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     roic = max(w["wacc"] + 0.03, LASTING_RETURN["high" if target >= HIGH_MARGIN else "other"])
     age = (asof - year_end).days / 365.25 if asof is not None and isinstance(year_end, pd.Timestamp) else 0.0
     i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, roic, debt, cash,
-                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None)
+                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held)
     notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
              "year": year_end + pd.DateOffset(years=1) if isinstance(year_end, pd.Timestamp) else None,
              "young": just_profitable(margins)}

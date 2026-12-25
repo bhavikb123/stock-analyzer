@@ -52,6 +52,7 @@ def short(name, v):
 
 
 if not fin:
+    label("The evidence behind the cash and margin checks", None, heading=True)
     c1, c2 = st.columns(2, gap="large")
     with c1:
         fig = go.Figure()
@@ -70,8 +71,9 @@ if not fin:
         read_this("steady or rising lines suggest the company can hold its prices and control its costs.")
 
     label("The three ratios to start with", None, heading=True)
+    needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
     KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
-           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat the cost of capital, often 8% to 10%."),
+           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat what its investors need, the cost of capital" + (f". That's about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%.")),
            "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
 
     def row(n, term, why):
@@ -106,12 +108,13 @@ if b and ok(mine) and ok(index):
     st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
     label("**How volatility makes beta**", "beta")
     st.markdown("Beta is how much the stock tends to move when the market moves.")
+    st.caption(f"It's usually measured on weekly moves over 2 years. That's a longer period than above, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}.")
     # Rounded numbers don't always multiply out exactly
     exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
     equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",
-             ("Measured beta", f"{b['beta']:.2f}", "it has barely followed the market" if abs(b["beta"]) < .25 else f"when the market moves 1%, it moves about {b['beta']:.2f}%"))
-    st.caption("Beta is usually measured on weekly moves over 2 years, so the volatility in these boxes isn't the same as the one above."
-               + (f" The app then nudges beta toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way." if abs(stock.beta - b["beta"]) > .005 else ""))
+             ("Measured beta", f"{b['beta']:.2f}", "it has barely followed the market" if abs(b["beta"]) < .25 else f"when the market moved 1%, it moved about {b['beta']:.1f}% on average"))
+    if abs(stock.beta - b["beta"]) > .005:
+        st.caption(f"The app then nudges beta toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way.")
 
 # ================================================================== the plumbing
 tie = [r for r in every if r["kind"] == fundamentals.TIE]

@@ -61,8 +61,12 @@ too wide. The textbook formula held it 80% of the time, with a range that was a 
 2. **Your weights always add up to 100%.** Moving one slider makes room in the ones you haven't set. No quality can count for more than
    30%, also when another one can't be measured.
 3. **A weak spot can't be hidden.** A company with a quality in the bottom quarter of the scale (under 25) is never called a high match.
-   Paying no dividend doesn't count as weak. Of 57 real companies in December 2026, some mix of weights could give every one of them 65 or
-   more if there were no limits. With both limits, 20 could be called a high match, and none of those scored under 54 with balanced weights.
+   Paying no dividend doesn't count as weak.
+4. **An odd mix can't flatter a company.** Your own mix is only called a high match if at least 3 of the 6 ready-made styles agree, and the
+   balanced score always shows next to it.
+
+Checked on 57 real companies in December 2026: with no limits, some mix of weights could call every one of them a high match. With these
+rules 12 can be, and none of those scores under 60 with balanced weights.
 
 A stock's volatility is the same number on Summary, Financials, Scorecard and Forecast: daily moves over the last year. Beta uses another
 window, 2 years of weekly moves, and the pages say so.

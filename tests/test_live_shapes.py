@@ -115,7 +115,7 @@ def test_after_close_earnings_count_from_the_next_day():
 
 def test_parsing(yahoo):
     c = data.get_company("AAPL")
-    assert np.isnan(c["pe_fwd"]) and np.isnan(c["div_yield"]) and c["shares"] == 1.5e9
+    assert c["pe_fwd"] == pytest.approx(c["price"] / c["eps_fwd"]) and np.isnan(c["div_yield"]) and c["shares"] == 1.5e9
     s = data.get_statements("AAPL")
     assert s.shape[1] == 4 and s.columns.is_monotonic_increasing
     assert data.get_rates(True).iloc[-1] == pytest.approx(0.034) and data.get_rates(False).iloc[-1] == pytest.approx(0.041)
@@ -136,7 +136,7 @@ def test_every_page_runs_on_live_shaped_data(yahoo, ticker):
         if page != "learn":
             assert at.session_state["_stock"].ticker == ticker
         if page == "valuation" and ticker == "SHOP.TO":
-            assert any("1.3800 CAD per USD" in m.value for m in at.caption)
+            assert any("1.3800" in x.proto.body and "USD to CAD" in x.proto.body for x in at.get("html"))
         if page == "dividends":
             words = " ".join(x.proto.body for x in at.get("html"))
             assert ("$6.00 a year" in words and "dividend yield" in words) if ticker == "JPM" else "doesn't pay a dividend" in words

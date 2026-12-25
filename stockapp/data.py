@@ -105,6 +105,21 @@ def _num(info: dict, *keys) -> float:
     return float("nan")
 
 
+def next_12_months(info: dict) -> float:
+    """Expected profit per share over the next 12 months: what's left of this financial year, then the start of the next.
+
+    Yahoo's own forward EPS is for the whole next financial year. Apple's ends in September and Microsoft's in June,
+    so comparing those would compare different periods.
+    """
+    this, following = _num(info, "epsCurrentYear"), _num(info, "forwardEps")
+    end, now = _num(info, "nextFiscalYearEnd"), _num(info, "regularMarketTime")
+    # For companies that report in another currency, Yahoo mixes the two. Then only its own forward EPS is safe.
+    if not all(map(math.isfinite, (this, following, end, now))) or info.get("currency") != info.get("financialCurrency"):
+        return following
+    left = min(max((end - now) / (365.25 * 86400), 0), 1)
+    return left * this + (1 - left) * following
+
+
 def parse_info(ticker: str, info: dict) -> dict:
     price = _num(info, "currentPrice", "regularMarketPrice", "previousClose")
     cap = _num(info, "marketCap")
@@ -112,6 +127,7 @@ def parse_info(ticker: str, info: dict) -> dict:
     shares = _num(info, "impliedSharesOutstanding")
     if not math.isfinite(shares):
         shares = cap / price if price else float("nan")
+    eps_fwd = next_12_months(info)
     return {
         "ticker": ticker, "name": info.get("longName") or info.get("shortName") or ticker,
         "sector": info.get("sector") or "", "industry": info.get("industry") or "",
@@ -119,10 +135,11 @@ def parse_info(ticker: str, info: dict) -> dict:
         "currency": info.get("currency"), "report_currency": info.get("financialCurrency") or info.get("currency"),
         "summary": info.get("longBusinessSummary") or "",
         "price": price, "market_cap": cap, "shares": shares,
-        "eps": _num(info, "trailingEps"), "eps_fwd": _num(info, "forwardEps"),
-        "pe": _num(info, "trailingPE"), "pe_fwd": _num(info, "forwardPE"),
+        "eps": _num(info, "trailingEps"), "eps_fwd": eps_fwd,
+        "pe": _num(info, "trailingPE"), "pe_fwd": price / eps_fwd if eps_fwd > 0 else float("nan"),
         "ps": _num(info, "priceToSalesTrailing12Months"), "pb": _num(info, "priceToBook"),
         "ev_ebitda": _num(info, "enterpriseToEbitda"),
+        "ebitda": _num(info, "ebitda"), "total_debt": _num(info, "totalDebt"), "total_cash": _num(info, "totalCash"),
         "gross_margin": _num(info, "grossMargins"), "op_margin": _num(info, "operatingMargins"),
         "net_margin": _num(info, "profitMargins"), "rev_growth": _num(info, "revenueGrowth"),
         "roe": _num(info, "returnOnEquity"),
@@ -135,12 +152,12 @@ def parse_info(ticker: str, info: dict) -> dict:
     }
 
 
-def one_forward_eps(company: dict, analyst: dict | None) -> dict:
-    """Yahoo gives next year's EPS twice, a cent or three apart. Use the analysts' average everywhere, so every page agrees."""
-    avg = (((analyst or {}).get("estimates") or {}).get("eps") or {}).get("+1y", {}).get("avg", float("nan"))
-    if company["currency"] != company["report_currency"] or not avg > 0 or not company["eps_fwd"] > 0 or not abs(avg / company["eps_fwd"] - 1) < .05:
-        return company
-    return {**company, "eps_fwd": avg, "pe_fwd": company["price"] / avg}
+def one_currency(company: dict, fx: float) -> dict:
+    """Yahoo divides a price in one currency by accounts in another: ASML's EV/EBITDA comes out at 1,768x.
+    So rebuild it with the exchange rate (accounts -> trading). P/E is fine, because Yahoo converts EPS first."""
+    ebitda = company["ebitda"] * fx
+    ev = company["market_cap"] + (company["total_debt"] - company["total_cash"]) * fx
+    return {**company, "ev_ebitda": ev / ebitda if ebitda else float("nan"), "ps": float("nan"), "pb": float("nan")}
 
 
 def get_company(ticker: str) -> dict | None:
@@ -168,6 +185,7 @@ ROWS = {
     "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
     "cfo": ["Operating Cash Flow"], "capex": ["Capital Expenditure"],
     "goodwill": ["Goodwill And Other Intangible Assets", "Goodwill"],
+    "investments": ["Investments And Advances"],                    # held for longer than a year, so not part of cash
     "sbc": ["Stock Based Compensation"], "buybacks": ["Repurchase Of Capital Stock"],
     "div_paid": ["Common Stock Dividend Paid"], "div_all": ["Cash Dividends Paid"], "cash_change": ["Changes In Cash"],
     "fx_effect": ["Effect Of Exchange Rate Changes"],
@@ -176,7 +194,7 @@ ROWS = {
 _IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
        "net_income", "diluted_shares")
 _BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt",
-       "cash_bs", "cash_inv", "goodwill")
+       "cash_bs", "cash_inv", "goodwill", "investments")
 
 
 def _norm(s) -> str:

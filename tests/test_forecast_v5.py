@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from stockapp import risk
-from stockapp.model import RANGES, ModelConfig, expected_vol, textbook_range
+from stockapp.model import RANGES, ModelConfig, expected_vol, raw_beta, textbook_range
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -132,10 +132,29 @@ def test_the_pages_show_it():
     at.run()
     at.switch_page("views/forecast.py").run()
     said = " ".join(m.value for m in at.markdown)
-    assert not at.exception and "No useful range is always right" in said and "80% range" in said
+    assert not at.exception and "80% is the middle ground" in said and "80% range" in said
     at.switch_page("views/track_record.py").run()
     said = " ".join(m.value for m in at.markdown)
     assert not at.exception and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
     table = next(t.value for t in at.table if "Earnings days" in t.value.columns)
     pts = table[["Real move", "Market", "Earnings days", "The rest"]].map(lambda v: int(re.sub(r"[*%+]", "", v)))
     assert (pts.iloc[:, 1:].sum(axis=1) == pts.iloc[:, 0]).all()
+
+
+def test_a_stock_is_not_compared_with_itself(world):
+    fund = world["sector"]
+    heavy = np.exp((.3 * np.log(world["stock"]).diff().fillna(0) + .7 * np.log(fund).diff().fillna(0)).cumsum())     # 30% of this fund is the stock
+    clean, fooled, fixed = (risk.swing_sources(world["stock"], world["market"], x, weights=(0, w)) for x, w in ((fund, 0), (heavy, 0), (heavy, .3)))
+    assert fooled["sector"] > clean["sector"] + .1 and fixed["sector"] == pytest.approx(clean["sector"], abs=.02)
+    assert risk.weight_in("GOOGL", "XLC") > .15 and risk.weight_in("SHOP.TO", "XIT.TO") > .2 and risk.weight_in("KO", "XLK") == 0
+
+
+def test_a_sector_that_moved_the_other_way_gets_nothing(world):
+    against = np.exp(2 * np.log(world["market"]) - np.log(world["sector"]))
+    out = risk.swing_sources(world["stock"], world["market"], against)
+    assert out["sector"] == 0 and sum(out.values()) == pytest.approx(1)
+
+
+def test_beta_range_holds_the_true_beta(world):
+    lo, hi = risk.beta_range(world["stock"], world["market"])
+    assert lo < 1.5 < hi and lo < raw_beta(world["stock"], world["market"]) < hi

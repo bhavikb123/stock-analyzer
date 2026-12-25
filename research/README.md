@@ -97,8 +97,9 @@ The cut points are for 2013 onward. The older years are split into thirds at the
 that it says little, only 34% landed in the middle half, and almost every miss was a price that rose above the range.
 
 **What drives the range.** `stockapp/risk.py` splits a stock's variance into the market (beta² × the market's variance), its sector (a sector fund,
-after taking out the market) and the company itself, using 2 years of 5-day moves. The parts add up to 100%. It explains the range after the fact
-and doesn't change it. Each past miss is split the same way into the market, earnings days and the rest.
+after taking out the market) and the company itself, using 2 years of 5-day moves. The parts add up to 100%. A large stock is part of its own index and
+sector fund, so it's taken out of both first (`stockapp/fund_weights.json`). Shopify is 26% of its sector fund: with it left in, the sector seemed to explain
+45% of its swings, and without it 21%. A sector that moved the opposite way gets 0%. The split explains the range after the fact and doesn't change it. Each past miss is split the same way into the market, earnings days and the rest.
 
 The middle of the one-year range was typically 17% away from the real price. The range is useful. The middle is a rough guide.
 
@@ -146,7 +147,7 @@ There's no official formula. We read what professionals do, then tested mixes ou
 
 | Source | What it says |
 |---|---|
-| [Pinto, Robinson and Stowe, 2019](https://econpapers.repec.org/RePEc:wly:revfec:v:37:y:2019:i:2:p:219-233), 1,980 CFA Institute members ([full 2015 draft](https://forum.valuepickr.com/uploads/short-url/9U6YjRODsuuOpEsJtnT1cEmUwsl.pdf), Exhibit 3) | 92.8% use market multiples and 78.8% use present value methods like a DCF |
+| [Pinto, Robinson and Stowe, 2019](https://econpapers.repec.org/RePEc:wly:revfec:v:37:y:2019:i:2:p:219-233), 1,980 CFA Institute members | 92.8% use market multiples and 78.8% use present value methods like a DCF. The journal page shows only the abstract. We read the numbers in Exhibit 3 of the [2015 draft](https://forum.valuepickr.com/uploads/short-url/9U6YjRODsuuOpEsJtnT1cEmUwsl.pdf), kept on an investing forum. The survey asks who uses each method, not how much weight they give it |
 | [Asquith, Mikhail and Au](https://www.nber.org/papers/w9246.pdf), US analyst reports | 99.1% mention an earnings multiple and 12.8% a DCF. About 54% of targets were reached. The method made no difference |
 | [Liu, Nissim and Thomas](https://business.columbia.edu/sites/default/files-efs/pubfiles/318/Equity_Valuation_Using_Multiples.pdf) | Multiples of forecast profit explain prices best, and peers from the same industry help |
 | [Kaplan and Ruback](https://nber.org/papers/w4724) | In 51 large buyouts, a DCF was at least as accurate as comparing companies |
@@ -160,18 +161,24 @@ The table shows the middle gap to the share price. Lower is closer.
 
 | Weight on the DCF | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 80% | 100% |
 |---|---|---|---|---|---|---|---|---|---|
-| Steady companies (2,367) | .320 | .303 | **.295** | .296 | .297 | .301 | .307 | .316 | .350 |
+| Growing under 10% a year (2,367) | .320 | .303 | **.295** | .296 | .297 | .301 | .307 | .316 | .350 |
+| - no close peer (754) | .339 | .317 | .308 | **.298** | .303 | .308 | .323 | .330 | .364 |
+| - one or two close peers (1,236) | .324 | .307 | .302 | .299 | .296 | .293 | **.290** | .302 | .334 |
+| - three close peers (377) | .262 | **.260** | .261 | .278 | .292 | .300 | .314 | .340 | .380 |
 | Growing over 10% a year (1,094) | **.384** | .386 | .392 | .393 | .405 | .414 | .419 | .447 | .515 |
-| No close peer (1,212) | .359 | .358 | **.352** | .354 | .360 | .362 | .364 | .402 | .432 |
-| One or two close peers (1,736) | .350 | .330 | .327 | .318 | .318 | **.313** | .318 | .326 | .366 |
-| Three close peers (513) | .275 | **.265** | .272 | .276 | .279 | .297 | .314 | .343 | .382 |
+| - no close peer (523) | **.390** | .401 | .429 | .435 | .458 | .470 | .474 | .519 | .586 |
+| - one or two close peers (478) | .418 | .395 | .388 | **.375** | .379 | .390 | .390 | .405 | .458 |
+| - three close peers (93) | .271 | .274 | .273 | **.246** | .254 | .264 | .306 | .345 | .417 |
 | A loss in the last 4 years (319) | .469 | .484 | .500 | .489 | .475 | **.465** | .474 | .512 | .558 |
 
 Bold marks the smallest gap in each row, not our choice. **The starting weights are judgements inside the range the test allows:**
 
-- **Steady companies start at 40% DCF.** Anything from 10% to 50% was within one point of the best. The best was 20% in 2011-2018 and 30% in 2019-2025.
-- **Fast growers start at 20%.** Up to 30% was within one point of the best, and more was worse. A little DCF is kept because it's the only method here that looks at the business itself.
-- **With no close peer, the start is 50/50.** With three close peers, leaning on them beat half and half by about 3 points. With none, it didn't (.359 against .362), so nothing supports giving peers more.
+- **Companies growing under 10% a year start at 40% DCF.** Anything from 10% to 50% was within one point of the best. The best was 20% in 2011-2018 and 30% in 2019-2025.
+- **Faster growers start at 20%.** Up to 30% was within one point of the best, and more was worse. A little DCF is kept because it's the only method here that looks at the business itself.
+- **Peers that don't match well don't change the weights.** They make every mix less certain, so the page adds a warning. An earlier draft moved to 50/50 when no peer was close. That was wrong for fast growers:
+  there the DCF made it worse (.429 at 20%, .470 at 50%), and the table that mixed fast and slow companies hid it.
+- **How far to trust one value.** With these weights, 92% of the past values were less than 2.5 times away from the price and about 3 in 4 less than 1.75 times. Beyond the first the app says there's no reliable value,
+  and beyond the second that it's shaky. It also says shaky when the two methods are over 2 times apart (26% of cases), because those missed by .414 against .295 for the rest.
 - **A high margin alone doesn't change the weights.** For slow growers with margins over 20%, anything up to 40% was within about one point (.243 to .255).
 - **After a recent loss, every mix missed by about half again as much.** So the app keeps the weights and says plainly that the value isn't reliable.
 
@@ -190,28 +197,38 @@ Analyst targets start at 0%, because they're opinions built from the same method
 | Both | | 0.64 |
 | It starts from this year's expected sales. Before, next year's growth was applied to the last annual report, so this year's own growth was never counted | Analysts expected NVIDIA's sales to grow 96% this year and 72% next year. Only the 72% was used, and a year too early | |
 | Growth over 40% counts as 40% (before: 60%), and margins under half the latest are left out | See the tables above | |
-| All of them | | **0.72** |
+| Long-term investments are counted, such as Apple's $80 billion of bonds and Coca-Cola's $20 billion of stakes in its bottlers | Operating profit leaves out what they earn, so they were counted nowhere. Left out for health insurers and GE, which hold them to pay insurance claims | |
+| All of them | | **0.76** |
 
-The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $170 with a price of $346, so it's still far below. NVIDIA's went above its price, and 10 of the 45 are now above.
+The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 11 of the 45 are now above.
 A gap below is normal: over the same test, the DCF of the typical US company worth over $100 billion went from 1.64 times the price in March 2012 to 0.66 times in March 2025, while 10-year rates went from about 2% to 4% and prices climbed.
 Buybacks aren't added, because they split the same value over fewer shares after spending the cash.
 
 ### Peers
 
-For each company we list its direct rivals and rank them by the gap in size, revenue growth and operating margin. Share prices play no part.
-The closest two or three are used. A third is left out if it isn't a real rival or has little in common. Keurig Dr Pepper isn't used for Coca-Cola: it has just bought a coffee company, so its 71% growth and its P/E don't describe the business.
+For each company we list its direct rivals and rank them by the gap in size, revenue growth and operating margin. Share prices and P/E ratios play no part. The closest two or three are used,
+but a more direct rival goes before a slightly closer match:
 
-A tick on the page needs the same industry, a size between half and twice, growth within 5 points, or margin within 5 points (return on equity for banks). Three of the four make a close match.
-On Dec 24, 2026, 19 of the 55 companies had no close match, Apple among them. These limits are tighter than the first version's (5 times the size, 10 points), because those let nearly everything through.
-In the test, the middle miss with three close peers was 0.27, against 0.36 with none. McKinsey's advice is about return on capital. That needs every rival's full accounts, so margin stands in for it.
+- **Apple:** Google (phones), Microsoft (computers) and Meta. Amazon is closer in size and growth, but it's mostly a shop that keeps 13% of sales, against 38% for Meta and 33% for Apple.
+- **Microsoft and Amazon:** each other and Google, the three big cloud companies, then Apple for Microsoft and Walmart for Amazon.
+- **Meta:** Google and Amazon, the other two big sellers of online ads, then Microsoft.
+- **Tesla:** GM, Toyota and BYD, the biggest maker of electric cars. All are over 5 times smaller, so nothing matches.
+- **Coca-Cola:** Pepsi, Monster and Keurig Dr Pepper, the other big US drinks companies. Keurig Dr Pepper has just bought a coffee company, so its 71% growth doesn't get a tick, but its forward P/E already counts the bigger company on both sides.
+- NVIDIA and Intel for AMD, AMD for Broadcom, and BJ's for Costco.
 
-In a few cases a slightly less similar company is a more direct rival and was used instead: Meta over Amazon for Apple (a near tie, and Meta's margin is closer), NVIDIA and Intel for AMD, AMD for Broadcom,
-and BJ's for Costco.
+A tick on the page needs the same industry on Yahoo Finance (or a place on our short list of direct rivals from other industries, `RIVALS` in `stockapp/tickers.py`), a size between half and twice,
+growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match, unless one company is more than 5 times the size of the other.
+On Dec 24, 2026, 19 of the 55 companies had no close match, among them Microsoft, NVIDIA, Amazon and Tesla.
+
+Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends in September 2028 for Apple and in December 2027 for Google, so comparing those would mix periods.
+For companies that report in another currency than they trade in, Yahoo mixes the two, so there we keep its own number.
+
+McKinsey's advice is about return on capital. That needs every rival's full accounts, so margin stands in for it.
 
 ### Limits
 
 - Most companies that failed or were bought are missing, which flatters the results.
-- Past sales growth stands in for the analyst forecasts the app uses, and trailing P/E for forward P/E.
+- Past sales growth stands in for the analyst forecasts the app uses, and trailing P/E for forward P/E. The past DCFs leave out long-term investments.
 - Filings can include later corrections, and only 11 to 48 companies a year were worth over $100 billion.
 
 ## 3. Beating the index

@@ -27,20 +27,20 @@ NAMES = dict(zip(TOP_50, [
 # The two or three direct rivals most like each company in size, growth and margin (Dec 2026).
 # research/weights_study.py --peers lists the rivals and picks them the same way for all.
 PEERS = {
-    "AAPL": ["MSFT", "GOOGL", "META"], "MSFT": ["GOOGL", "META", "AAPL"], "NVDA": ["AVGO", "TSM", "AMD"],
-    "GOOGL": ["META", "AAPL", "MSFT"], "AMZN": ["WMT", "COST", "MSFT"], "META": ["GOOGL", "MSFT", "AAPL"],
-    "BRK-B": ["CB", "PGR", "TRV"], "AVGO": ["NVDA", "TSM", "AMD"], "TSLA": ["TM", "F", "GM"],
+    "AAPL": ["GOOGL", "MSFT", "META"], "MSFT": ["GOOGL", "AMZN", "AAPL"], "NVDA": ["AVGO", "TSM", "AMD"],
+    "GOOGL": ["META", "AAPL", "MSFT"], "AMZN": ["GOOGL", "MSFT", "WMT"], "META": ["GOOGL", "AMZN", "MSFT"],
+    "BRK-B": ["CB", "PGR", "TRV"], "AVGO": ["NVDA", "TSM", "AMD"], "TSLA": ["GM", "TM", "BYDDY"],
     "LLY": ["NVO", "ABBV", "MRK"], "JPM": ["BAC", "C", "MS"], "V": ["MA", "AXP"],
     "WMT": ["COST", "TGT", "AMZN"], "XOM": ["CVX", "SHEL", "TTE"], "UNH": ["ELV", "CVS", "CI"],
     "MA": ["V", "AXP"], "ORCL": ["SAP", "IBM", "CRM"], "COST": ["WMT", "TGT", "BJ"],
     "HD": ["LOW", "TJX"], "PG": ["UL", "CL", "KMB"], "JNJ": ["AZN", "MRK", "ABBV"],
     "NFLX": ["DIS", "SPOT"], "ABBV": ["AMGN", "MRK", "GILD"], "BAC": ["WFC", "C", "USB"],
-    "KO": ["PEP", "MNST"], "CRM": ["SAP", "INTU", "WDAY"], "CVX": ["SHEL", "XOM", "TTE"],
+    "KO": ["PEP", "MNST", "KDP"], "CRM": ["SAP", "INTU", "WDAY"], "CVX": ["SHEL", "XOM", "TTE"],
     "MRK": ["AMGN", "GILD", "ABBV"], "AMD": ["NVDA", "INTC", "MRVL"], "PEP": ["KO", "MDLZ", "KHC"],
     "TMO": ["DHR", "IQV", "A"], "ADBE": ["INTU", "ADSK", "CRM"], "CSCO": ["MSI", "ANET"],
     "LIN": ["APD", "ECL", "SHW"], "ACN": ["IBM", "CTSH", "INFY"], "MCD": ["YUM", "SBUX", "CMG"],
     "WFC": ["BAC", "C", "USB"], "ABT": ["DHR", "MDT", "SYK"], "IBM": ["ACN", "CTSH", "CSCO"],
-    "PM": ["BTI", "MO"], "GE": ["RTX", "HON", "HWM"], "QCOM": ["AMD", "ADI", "NXPI"],
+    "PM": ["BTI", "MO"], "GE": ["RTX", "HWM"], "QCOM": ["AMD", "ADI", "NXPI"],
     "TXN": ["ADI", "NXPI"], "INTU": ["ADBE", "ADP", "CRM"], "CAT": ["DE", "CMI", "PCAR"],
     "DIS": ["NFLX", "CMCSA", "SPOT"], "VZ": ["T", "TMUS"], "AMGN": ["MRK", "GILD", "BMY"],
     "NOW": ["WDAY", "CRM", "INTU"], "GS": ["MS", "JPM", "C"],
@@ -48,6 +48,16 @@ PEERS = {
     "RY.TO": ["TD.TO", "CM.TO", "BNS.TO"], "TD.TO": ["BNS.TO", "BMO.TO", "CM.TO"], "SHOP.TO": ["MELI", "AMZN"],
     "CNR.TO": ["CP.TO", "UNP", "CSX"], "ENB.TO": ["OKE", "KMI", "WMB"],
 }
+
+# Direct rivals that Yahoo Finance files under different industries, and what they compete in. Judged by hand and kept short.
+RIVALS = {frozenset(k.split()): v for k, v in {
+    "AAPL GOOGL": "phones", "AAPL MSFT": "computers", "MSFT GOOGL": "cloud computing", "MSFT AMZN": "cloud computing",
+    "GOOGL AMZN": "cloud computing", "META AMZN": "online ads", "AMZN WMT": "shopping", "AMZN COST": "shopping",
+    "AMZN SHOP.TO": "online shopping", "ORCL SAP": "business software", "ORCL CRM": "business software", "CSCO ANET": "network equipment",
+    "JPM MS": "investment banking", "JPM GS": "investment banking", "GS C": "investment banking", "BAC USB": "everyday banking", "WFC USB": "everyday banking",
+    "BRK-B CB": "insurance", "BRK-B PGR": "insurance", "BRK-B TRV": "insurance", "DIS CMCSA": "films and theme parks",
+    "PEP MDLZ": "snacks", "ABT DHR": "medical tests", "CAT CMI": "engines",
+}.items()}
 
 # Same company, two listings: the prices differ because the currencies differ.
 CROSS_LISTED = {

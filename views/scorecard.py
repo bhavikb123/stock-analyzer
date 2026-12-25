@@ -28,18 +28,19 @@ metrics = loaders.rate_stock(s)
 factors = sc.factor_scores(metrics)
 score, share = sc.total(factors, W)
 shown = round_100(share.to_dict())      # after anything unmeasured drops out
-others = {n: sc.total(factors, w)[0] for n, w in sc.STYLES.items()}
+others = sc.styles(factors)
 if not ok(score):
     st.info("There isn't enough data to score this company right now.")
     st.stop()
-weak = sc.weak_spots(factors)
-word = sc.verdict(score, weak)
+_, word, weak, agree = sc.judge(factors, W)
 RULE = {"High match": f"{sc.HIGH} or more, with no weak spot", "Low match": f"Under {sc.PARTIAL}",
-        "Partial match": f"{sc.HIGH} or more, but it has a weak spot" if round(score) >= sc.HIGH else f"Between {sc.PARTIAL} and {sc.HIGH - 1}"}[word]
+        "Partial match": f"Between {sc.PARTIAL} and {sc.HIGH - 1}" if round(score) < sc.HIGH else f"{sc.HIGH} or more, but it has a weak spot" if weak else
+        f"{sc.HIGH} or more, but only {agree} of the 6 investing styles {'agrees' if agree == 1 else 'agree'}" if agree else f"{sc.HIGH} or more, but none of the 6 investing styles agree"}[word]
+beside = "" if match else f" <span class='sub' style='white-space:nowrap'>Balanced gives {others['Balanced']:.0f}</span>"
 
 box = st.container()                    # the score stays in view on a phone for as long as this box is on screen
 with box.container(key="score_top"):
-    stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100 · {word}", f"{RULE}. Uses your {match or 'custom'} weights. Not a view on whether to buy.", big=True)
+    stat(st.container(), f"{s.name} against your weights", "scorecard", f"{score:.0f} / 100 · {word}{beside}", f"{RULE}. Uses your {match or 'custom'} weights. Not a view on whether to buy.", big=True)
 if weak:
     box.markdown(f":orange[:material/warning:] **Weak spot{'s' if len(weak) > 1 else ''}:** " + ", ".join(f"{f} scores {factors[f]:.0f}" for f in weak)
                  + f". Anything under {sc.WEAK} is a weak spot, and your weights can't hide it.")
@@ -53,7 +54,7 @@ with left:
             st.button(n, key=f"style_{n}", help=sc.STYLE_NOTES[n], on_click=apply_style, args=(n,), type="primary" if n == match else "secondary", width="content")
     st.caption(f"**{match}:** {sc.STYLE_NOTES[match]}" if match else "**Custom:** your own mix of weights.")
     split_100(KEYS, sc.STYLES["Balanced"], sc.FACTORS, cap=sc.MAX_WEIGHT)
-    st.caption(f"**Why stop at {sc.MAX_WEIGHT}%?** So one or two good qualities can't carry a weak company.")
+    st.caption(f"**Why stop at {sc.MAX_WEIGHT}%?** So one or two good qualities can't carry a weak company. For the same reason, your own mix is only a high match if at least {sc.AGREE} of the 6 styles agree.")
 with right:
     d = pd.DataFrame({"score": factors, "share": share}).iloc[::-1]
     fig = go.Figure(go.Bar(y=d.index, x=d["score"].fillna(0), orientation="h", width=0.55,
@@ -69,14 +70,22 @@ with right:
     if un:
         st.caption(f"Not measured for this company: {', '.join(un).lower()}. "
                    f"Its weight is shared among the others, and none goes over {sc.MAX_WEIGHT}%.")
+    thin = metrics.groupby("factor")["score"].agg(["count", "size"])
+    for f in thin.index[(thin["count"] == 1) & (thin["size"] > 1)]:
+        gone = [x.label[0].lower() + x.label[1:] if not x.label[:2].isupper() else x.label for x in metrics[metrics["factor"] == f].itertuples() if not ok(x.score)]
+        st.caption(f"**{f}** rests on one number here, because Yahoo doesn't have its {' or '.join(gone)}.")
     if s.is_bank:
         st.caption("**Banks and insurers** get one test of financial strength, the equity cushion. Yahoo doesn't have their bad loans or official capital ratio, so read this score as less complete.")
     lo, hi = min(others.values()), max(others.values())
     label("**How much does the score depend on your weights?**", "scorecard")
-    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**."
-                + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else
-                   " That's a wide gap, so the answer depends on what you want from a stock." if hi - lo >= 20 else " That's a narrow gap, so the weights don't change the answer much."))
-    st.dataframe(pd.DataFrame({n: [f"{v:.0f}"] for n, v in others.items()}, index=["Score"]))
+    says = {n: sc.verdict(v, weak) for n, v in others.items()}
+    counts = [(w, list(says.values()).count(w)) for w in ("High match", "Partial match", "Low match") if w in says.values()]
+    split = " and ".join(f"{k}{' of 6 styles' if i == 0 else ''} call{'s' * (k == 1)} it a {w.lower()}" for i, (w, k) in enumerate(counts))
+    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**. "
+                + (f"All six styles call it a **{counts[0][0].lower()}**" + (", so the weights don't change the answer much." if hi - lo < 20 else ", but the scores are far apart, so it depends on what you want from a stock.")
+                   if len(counts) == 1 else f"**{split}**, so the answer depends on what you want from a stock.")
+                + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else ""))
+    st.dataframe(pd.DataFrame({n: [f"{v:.0f}", says[n].split()[0]] for n, v in others.items()}, index=["Score", "Match"]))
 
 t1, t2, t3 = st.tabs(["What's behind the score", "Compare companies", "What counts as good"])
 with t1:
@@ -87,7 +96,7 @@ with t1:
         if rows.empty:
             continue
         st.markdown(f"**{f}**  \n:gray[{sc.FACTORS[f]}]")
-        for x, col in zip(rows.itertuples(), st.columns(4)):
+        for x, col in zip(rows.itertuples(), st.container(key=f"twoup_{f.replace(' ', '_')}").columns(4)):
             v = "Loss expected" if x.key == "pe_fwd" and x.value == float("inf") else "Negative" if x.value == float("inf") else fmt[x.unit](x.value)
             stat(col, x.label, x.term, v, f"scores {x.score:.0f}" if ok(x.score) else "no data, left out")
     with st.expander("How this is calculated"):
@@ -108,7 +117,8 @@ with t1:
         fig.update_xaxes(visible=False, range=[0, max(pts["points"].max(), 1) * 1.7])
         show(style(fig, f"Score × weight = points, adding up to {pts['points'].sum():.1f}", 90 + 34 * len(pts), legend=False, ygrid=False))
         st.markdown(f"**3. Give it a word.** {sc.HIGH} or more is a high match, and {sc.PARTIAL} to {sc.HIGH - 1} is a partial match. A quality in the bottom quarter of the scale, under {sc.WEAK}, is a weak spot. "
-                    "A company with one is never called a high match, whatever your weights. A low dividend isn't a weak spot, because many strong companies choose not to pay one.")
+                    "A company with one is never called a high match, whatever your weights. "
+                    f"Your own mix also needs at least {sc.AGREE} of the 6 styles to agree, so an odd mix can't make a company look better than it is. A low dividend isn't a weak spot, because many strong companies choose not to pay one.")
         st.caption("Anything that can't be measured drops out and its weight is shared. Banks and insurers use return on equity, price to book and the equity cushion in place of ROIC, cash flow and debt ratios.")
 with t2:
     st.markdown("Rank other companies with the same weights.")
@@ -127,8 +137,8 @@ with t2:
         rows = {}
         for tk, (nm, bank, v) in got.items():
             fs = sc.factor_scores(sc.score_metrics(v, bank, loaders.scale()))
-            total, bad = sc.total(fs, W)[0], sc.weak_spots(fs)
-            rows[tk] = {"Company": nm, "Your score": total, "Match": sc.verdict(total, bad).split()[0] if ok(total) else "n/a", "Weak spots": ", ".join(bad) or "None", **fs.to_dict()}
+            total, said, bad, _ = sc.judge(fs, W)
+            rows[tk] = {"Company": nm, "Your score": total, "Match": said.split()[0] if ok(total) else "n/a", "Weak spots": ", ".join(bad) or "None", **fs.to_dict()}
         tab = pd.DataFrame(rows).T
         nums = ["Your score", *sc.FACTORS]
         tab[nums] = tab[nums].apply(pd.to_numeric)
@@ -137,7 +147,7 @@ with t2:
         st.dataframe(tab, height=min(35 * len(tab) + 38, 560), column_config={
             "Your score": st.column_config.ProgressColumn("Your score", format="%.0f", min_value=0, max_value=100)}
             | {c: st.column_config.NumberColumn(c, format="%.0f") for c in nums[1:]})
-        st.caption(f"A company can score {sc.HIGH} or more and still be a partial match, if one of its qualities is under {sc.WEAK}.")
+        st.caption(f"A company can score {sc.HIGH} or more and still be a partial match, if one of its qualities is under {sc.WEAK}" + ("." if match else f" or fewer than {sc.AGREE} of the 6 styles agree with your mix."))
         if s.ticker in tab.index and len(tab) > 1:
             st.markdown(f"**{s.name}** ranks **{tab.loc[s.ticker, 'Rank']} of {len(tab)}** with your weights.")
         gone = [t for t in ask[1] if t not in got]

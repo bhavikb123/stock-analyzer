@@ -73,13 +73,12 @@ def test_one_weak_cash_year_is_put_in_context():
     assert "$0.57 the year before too" in next(c for c in fundamentals.statement_checks(s) if c["name"] == "Cash behind the profit")["text"]
 
 
-def test_next_years_eps_is_one_number():
-    c = {"currency": "USD", "report_currency": "USD", "eps_fwd": 10.573, "pe_fwd": 26.0, "price": 275.0}
-    view = {"estimates": {"eps": {"+1y": {"avg": 10.60}}}}
-    assert data.one_forward_eps(c, view)["eps_fwd"] == 10.60 and data.one_forward_eps(c, view)["pe_fwd"] == pytest.approx(275 / 10.6)
-    for other in ({**c, "currency": "CAD"}, {**c, "eps_fwd": 6.0}, {**c, "eps_fwd": float("nan")}, {**c, "eps_fwd": 0.0}):
-        assert data.one_forward_eps(other, view) is other           # another currency or another year: leave Yahoo's own
-    assert data.one_forward_eps(c, {}) is c and data.one_forward_eps(c, None) is c
+def test_forward_eps_covers_the_same_12_months_for_every_company():
+    year = 365.25 * 86400
+    info = {"currency": "USD", "financialCurrency": "USD", "epsCurrentYear": 8.0, "forwardEps": 12.0, "regularMarketTime": 1e9, "nextFiscalYearEnd": 1e9 + .75 * year}
+    assert data.next_12_months(info) == pytest.approx(9.0)                                 # nine months of this year, three of the next
+    assert data.next_12_months({**info, "nextFiscalYearEnd": 1e9 + 1e4}) == pytest.approx(12, abs=.01)
+    assert data.next_12_months({**info, "financialCurrency": "DKK"}) == 12 == data.next_12_months({**info, "epsCurrentYear": None})
 
 
 @pytest.fixture
@@ -135,7 +134,6 @@ def test_a_half_answer_from_yahoo_is_named_and_not_kept(monkeypatch):
         get_statements = staticmethod(lambda tk: "reports")
         get_earnings = staticmethod(lambda tk: None)
         get_analyst = staticmethod(lambda tk: {"targets": {"mean": 1.0}, "estimates": {"eps": {}, "revenue": {"0y": {}}}})
-        one_forward_eps = staticmethod(lambda c, a: c)
     monkeypatch.setattr(loaders, "_api", lambda: Api)
     assert loaders.live_facts("AAPL")["missing"] == ["company ratios"]
     loaders.forget_partial()
@@ -144,3 +142,27 @@ def test_a_half_answer_from_yahoo_is_named_and_not_kept(monkeypatch):
     loaders.live_facts("AAPL")
     assert len(calls) == 2                  # the full answer was kept
     st.cache_data.clear()
+
+
+def test_ev_ebitda_never_mixes_two_currencies():
+    c = {"market_cap": 520e9, "ebitda": 16e9, "total_debt": 2e9, "total_cash": 12e9, "ev_ebitda": 1767.8, "pb": 1154.0, "ps": 13.0}
+    got = data.one_currency(c, 1.2)
+    assert got["ev_ebitda"] == pytest.approx((520 - 12) / 19.2) and np.isnan(got["pb"])
+    assert np.isnan(data.one_currency(c, float("nan"))["ev_ebitda"])                     # no exchange rate: no number
+
+
+def test_long_term_investments_are_named_next_to_debt():
+    s = fake_statements(3)
+    s.loc["debt"], s.loc["cash_inv"] = s.loc["ebitda"], s.loc["ebitda"] * .5
+    say = lambda: next(c for c in fundamentals.statement_checks(s) if c["name"] == "Debt")["text"]  # noqa: E731
+    s.loc["investments"] = s.loc["debt"] * .8
+    assert "long-term investments worth 80% of that debt" in say()
+    s.loc["investments"] = float("nan")
+    assert "long-term" not in say()
+
+
+def test_learn_starts_with_a_few_terms(app):
+    at = app.switch_page("views/learn.py").run()
+    assert not at.exception and at.expander[0].label.startswith("Start here") and len(at.expander[0].markdown) == 8
+    at.text_input[0].set_value("beta").run()
+    assert not any(e.label.startswith("Start here") for e in at.expander)

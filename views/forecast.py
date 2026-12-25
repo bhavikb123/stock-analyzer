@@ -75,8 +75,8 @@ with t_main:
 
     # ---- why 80%
     label("Why 80%, and not 100%?", "conf_level", heading=True)
-    st.markdown("**No useful range is always right.** To never miss, it would have to run from $0 to almost any price, and that tells you nothing. "
-                "So we leave out the most extreme 1 in 10 futures at each end. About 20 misses in 100 are built in.")
+    st.markdown("**80% is the middle ground between a range that's often wrong and one that says too little.** A 50% range is a coin flip. A 95% range is rarely wrong, but it's very wide. "
+                "And to be right 100% of the time, it would have to run from $0 to almost any price.")
     ends = {n: tuple(price * np.exp(f[k]) for k in RANGES[n]) for n in RANGES}
     fig = go.Figure()
     for (n, (a_, b_)), c in zip(ends.items(), ("#9dc8f7", BLUE, "#9dc8f7")):
@@ -91,11 +91,9 @@ with t_main:
     show(fig, "The 50% range is narrow and often wrong. The 95% range is rarely wrong, and too wide to say much.")
     short = [n for n in RANGES if ev["levels"][str(n)] < n / 100 - .005]
     older = ev["older"]
-    st.markdown("**The 50% range is a coin flip. The 95% range is rarely wrong, but it's so wide that it says little.** We show 80% as the middle ground. "
+    st.markdown("So 80% leaves out the most extreme 1 in 10 futures at each end, and about 20 misses in 100 are expected. "
                 + (f"The {short[0]}% range was right a bit less often than it promised, so it was slightly overconfident." if short else
-                   "What matters is that each one was right at least as often as it promised, so none of them was overconfident."))
-    st.caption(f"On the older years we chose the formula from, {older['from']} to {older['to']}, the three were right " + ", ".join(f"{older['levels'][str(n)] * 100:.0f}" for n in (50, 80))
-               + f" and {older['levels']['95'] * 100:.0f} times in 100.")
+                   "Whichever level you pick, what matters is that it keeps its promise, and all three were right at least that often."))
     st.caption("Others pick their own level too. The [US Federal Reserve](https://www.federalreserve.gov/monetarypolicy/2026-07-mpr-part3-accessible.htm) uses about 70% for its economic projections, the "
                "[Bank of England](https://www.bankofengland.co.uk/inflation-report/2018/november-2018/prospects-for-inflation) drew 90% fan charts, and a "
                "[standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
@@ -107,40 +105,45 @@ with t_main:
     st.caption("The idea behind CAPM, the capital asset pricing model: riskier stocks should pay more.")
     equation(("Risk-free rate", pct(f["rate"]), "from a government bond"), "+", ("Beta", f"{f['beta']:.2f}", "moves with the market"), "×",
              ("Equity risk premium", pct(f["erp"]), "extra return for owning stocks"), "=", ("Expected return", pct(f["capm_return"]), "a year, on average"))
+    st.caption("This is the average of all the futures. The median outcome is lower, because a few big winners pull an average up.")
     if W["capm"] != 100:
         st.markdown(f"You added other views, which makes it **{pct(f['expected_return'])} a year**.")
     with st.expander("Where beta comes from"):
         a, b = st.columns([3, 2], gap="large", vertical_alignment="center")
-        w = np.log(pd.concat([s.prices, s.market], axis=1, join="inner").dropna()).iloc[-521:].iloc[::-5].iloc[::-1].diff().dropna()
+        w = np.log(pd.concat([s.prices, s.market], axis=1, join="inner").dropna()).iloc[-521:]
+        w = (w - w.shift(5)).dropna()               # the same weeks raw_beta uses, so the line is the best fit through these dots
         x, y = w.iloc[:, 1], w.iloc[:, 0]
         with a:
             ax = np.array([x.min(), x.max()])
-            fig = go.Figure(go.Scatter(x=x, y=y, mode="markers", name="One week", marker=dict(size=7, color=BLUE, opacity=.55), hovertemplate="market %{x:+.1%}, stock %{y:+.1%}<extra></extra>"))
+            fig = go.Figure(go.Scatter(x=x, y=y, mode="markers", name="One week", marker=dict(size=5, color=BLUE, opacity=.4), hovertemplate="market %{x:+.1%}, stock %{y:+.1%}<extra></extra>"))
             fig.add_trace(go.Scatter(x=ax, y=y.mean() + s.beta_raw * (ax - x.mean()), mode="lines", name=f"Slope: {s.beta_raw:.2f}", line=dict(color=ORANGE, width=3), hoverinfo="skip"))
             fig = style(fig, "", 300, "+.0%", "+.0%")
             fig.update_layout(hovermode="closest")
-            fig.update_xaxes(title="Market's move that week")
+            fig.update_xaxes(title="Market's move over 5 days")
             fig.update_yaxes(title=f"{T}'s move")
             show(fig, f"{T}'s weekly moves against the market's over two years. The slope is {s.beta_raw:.2f}.")
         with b:
-            st.markdown(f"Each dot is one week from the last 2 years. The line's slope is the **measured beta**: " + (
-                f"when the market moves 1%, {T} tends to move about {s.beta_raw:.2f}%." if s.beta_raw > .15 else f"it's {s.beta_raw:.2f}, so {T} has hardly followed the market."))
-            st.markdown("Betas drift toward 1 over time, so we pull it a third of the way there.")
+            b_lo, b_hi = risk.beta_range(s.prices, s.market)
+            st.markdown(f"Each dot is one 5-day week from the last 2 years, with a week ending on every trading day. The best line through them has a slope of {s.beta_raw:.2f}, the **measured beta**. "
+                        + (f"So when the market moves 1%, {T} moves about {s.beta_raw:.1f}% on average." if s.beta_raw > .15 else f"So {T} has hardly followed the market."))
+            st.markdown(f"**It's an estimate.** The dots are spread out, so the true beta could be roughly {b_lo:.1f} to {b_hi:.1f}. Betas also drift toward 1 over time, so we pull it a third of the way there.")
         equation(("Measured beta", f"67% × {s.beta_raw:.2f}"), "+", ("The market's beta", "33% × 1.00"), "=", ("Beta used", f"{s.beta:.2f}"))
         exact(r"E(r)=r_f+\beta\,(E(r_m)-r_f)", r"\beta=0.67\,\frac{\mathrm{Cov}(r_{stock},\,r_{market})}{\mathrm{Var}(r_{market})}+0.33")
 
     label("**2. Expected volatility**", "vol_mix")
     st.caption("Volatility is how much a price usually swings in a year. More volatile stocks get a wider range.")
     w, v = [W[k] / 100 for k in ("recent", "year", "typical")], [f["vol_now"], f["vol_long"], f["vol_typical"]]
-    powers = [f"{pct(a)}<sup>{b:.2g}</sup>" for a, b in zip(v, w)]
-    equation(("Last 3 months", powers[0], f"counts {w[0]:.0%}"), "×", ("Last year", powers[1], f"counts {w[1]:.0%}"),
-             "×", ("Typical large stock", powers[2], f"counts {w[2]:.0%}"), "=", ("Expected volatility", pct(f["vol"]), "for the year ahead"))
-    st.caption(f"This is a weighted average. The small raised numbers are the weights. It multiplies instead of adding, which is called a geometric average, so that doubling and halving count the same. "
-               f"A plain average would give {sum(a * b for a, b in zip(v, w)):.1%}.")
-    with st.expander("Why these three"):
+    equation(("Last 3 months", pct(v[0]), f"counts {w[0]:.0%}"), "&", ("Last year", pct(v[1]), f"counts {w[1]:.0%}"),
+             "&", ("Typical large stock", pct(v[2]), f"counts {w[2]:.0%}"), "=", ("Expected volatility", pct(f["vol"]), "for the year ahead"))
+    plain = sum(a * b for a, b in zip(v, w))
+    if round(plain, 3) != round(f["vol"], 3):
+        st.caption(f"This is a geometric average, which lets one very high number count for a bit less. A plain average would give {plain:.1%}.")
+    with st.expander("Why these three, and the exact sum"):
         st.markdown("Recent swings say the most about the near future, but unusually calm or wild times fade. So we mix in the last year and what's typical for a large stock.")
         st.markdown(f"We tested this on {older['tests']:,} forecasts from {older['from']} to {older['to']}. The mix did better than any one of the three alone. Counting all three equally did about as well, "
                     "so the exact weights matter less than using all of them.")
+        st.markdown("A geometric average multiplies the numbers instead of adding them. The small raised numbers are the weights:")
+        st.markdown(" × ".join(f"{pct(a)}<sup>{b:.2g}</sup>" for a, b in zip(v, w)) + f" = **{pct(f['vol'])}**", unsafe_allow_html=True)
         exact(rf"\sigma=\sigma_{{3m}}^{{\,{w[0]:.2g}}}\times\sigma_{{1y}}^{{\,{w[1]:.2g}}}\times {f['vol_typical'] * 100:.0f}\%^{{\,{w[2]:.2g}}}")
 
     label("**3. Monte Carlo simulation**", "monte_carlo")

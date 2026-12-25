@@ -8,7 +8,7 @@ import loaders
 from stockapp import scorecard
 from stockapp.data import consensus
 from stockapp.fundamentals import after_reports
-from stockapp.market import BEATS
+from stockapp.market import BEATS, RATINGS_MIX
 from ui import BLUE, ORANGE, equation, esc, info, label, money, ok, pct, read_this, show, stat, style, times
 
 s = loaders.current()
@@ -34,20 +34,22 @@ def tile(col, title, term, value, note, page, link):
 
 m = loaders.rate_stock(s)
 factors = scorecard.factor_scores(m) if m is not None else None
-sc, note = scorecard.total(factors, loaders.weights())[0] if m is not None else float("nan"), "company data didn't load"
+sc, word, weak, _ = scorecard.judge(factors, loaders.weights()) if m is not None else (float("nan"), "", [], 0)
+note = "company data didn't load"
 if ok(sc):
-    weak = scorecard.weak_spots(factors)
-    note = f"{scorecard.verdict(sc, weak)} with your weights." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
+    note = f"{word} with your weights." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
 tile(cols[0], "Your score", "scorecard", f"{sc:.0f} / 100" if ok(sc) else "n/a", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
-note = "not enough data"
+big, note = money(fair, s.cur), "not enough data"
 if ok(fair):
-    doubts = loaders.doubts(s, share, values)
-    note = f"{pct(fair / s.price - 1, 0, True)} against today's price. " + (
-        f"Shaky: {doubts[0][0].lower() if doubts[0].startswith(('None', 'The ')) else doubts[0][0]}{doubts[0][1:]}" if doubts else
-        "Our method is careful, so it often lands below the price." if fair < s.price else "")
-tile(cols[1], "Our fair value", "fair_value", money(fair, s.cur), note, "valuation", "See why")
+    level, reasons = loaders.fair_note(s, fair, share, values)
+    note = f"{pct(fair / s.price - 1, 0, True)} against today's price. "
+    if level == "none":
+        big, note = "Not reliable", f"Our methods give {big}. {reasons[0]}"
+    else:
+        note += ("This one is shaky. " if level == "shaky" else "A rough guide. ") + (reasons[0] if reasons else "")
+tile(cols[1], "Our fair value", "fair_value", big, note, "valuation", "See why")
 f = loaders.get_forecast(s, 252)
 tile(cols[2], "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
      f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations", "forecast", "See the forecast")
@@ -58,16 +60,17 @@ tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", "
 bench = s.bench if s.sample else f"the {s.bench}"
 label("Key numbers", None, heading=True)
 if c:
-    r = st.columns(4)
+    key_numbers = st.container(key="twoup_key")
+    r = key_numbers.columns(4)
     rank = loaders.size_rank(s)
     stat(r[0], "Market cap", "market_cap", money(c["market_cap"], s.cur), f"#{rank[0]} {rank[1]}" if rank else "",
          f"{money(s.price, s.cur)} × {c['shares'] / 1e9:.2f}B shares = {money(c['market_cap'], s.cur)}" if ok(c["shares"]) else None)
     stat(r[1], "P/E ratio", "pe", times(c["pe"]), "last 12 months",
          f"You'd pay about ${c['pe']:.0f} for each $1 {s.name} earned last year." if ok(c["pe"]) else "No P/E usually means the company lost money.")
-    stat(r[2], "Forward P/E", "fwd_pe", times(c["pe_fwd"]), "next financial year, forecast")
+    stat(r[2], "Forward P/E", "fwd_pe", times(c["pe_fwd"]), "next 12 months, forecast")
     pays = loaders.dividend_yield(s)
     stat(r[3], "Dividend yield", "div_yield", pct(pays) if pays else "None", "a year, paid in cash" if pays else "it doesn't pay a dividend")
-    r = st.columns(4)
+    r = key_numbers.columns(4)
     stat(r[0], "Revenue growth", "rev_growth", pct(c["rev_growth"], sign=True), "latest quarter, year over year")
     stat(r[1], "Net profit margin", "margin", pct(c["net_margin"]), "of sales, last 12 months",
          f"{s.name} keeps about {c['net_margin'] * 100:.0f} cents of each $1 in sales." if ok(c["net_margin"]) else None)
@@ -145,8 +148,12 @@ with b:
             stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now", big=True)
         if rt and sum(rt.values()):
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
+            st.caption(f"Ratings lean positive: {RATINGS_MIX['buy']:.0%} of those on S&P 500 stocks are buys and {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})). So read the target too.")
         st.markdown("**What they look at, and why it matters**")
         insurer = "insurance" in ((c or {}).get("industry") or "").lower()
+        st.markdown("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
+                    "Loans, the interest margin and credit losses decide most of a bank's profit, so they matter most." if s.is_bank else
+                    "Profit is sales × margin, so those two drive most of an estimate.")
         st.table(pd.DataFrame([("What the company says", "Its own forecast (guidance) is the starting point"), *([
             ("Premiums", "What customers pay for cover. More customers or higher prices raise it"),
             ("Claims", "What it pays out. Storms and accidents can wipe out a year's profit"),
@@ -157,8 +164,8 @@ with b:
             ("Credit losses", "Loans that won't be paid back. They rise in a recession"),
             ("Fees and trading", "Income from cards, advice and markets, which jumps around"),
         ] if s.is_bank else [
-            ("Sales", "How many it sells × the price, for each product"),
-            ("Costs and margins", "How much of each sale is left as profit"),
+            ("Sales", "Units sold × price. Everything else is a share of this number"),
+            ("Costs and margins", "They decide how much of each sale is left as profit"),
             ("The economy and interest rates", "Customers spend less in a slowdown, and debt costs more when rates rise"),
         ]),
             ("Number of shares", "Fewer shares means more profit for each one"),
@@ -167,7 +174,7 @@ with b:
             st.markdown(("Income minus costs, losses and tax" if s.is_bank else "Sales minus costs, interest and tax") + " gives profit. Divided by the number of shares, that's the **EPS estimate**. "
                         "Many analysts then multiply it by the **P/E ratio** they think is fair, and others use a **DCF**.")
             if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
-                equation(("EPS estimate, next year", money(nxt["avg"], s.cur), f"average of {nxt['numberOfAnalysts']:.0f} analysts" if ok(nxt.get("numberOfAnalysts", float("nan"))) else "average"), "×",
+                equation(("EPS estimate, next financial year", money(nxt["avg"], s.cur), f"average of {nxt['numberOfAnalysts']:.0f} analysts" if ok(nxt.get("numberOfAnalysts", float("nan"))) else "average"), "×",
                          ("P/E that fits", f"{tg['mean'] / nxt['avg']:.1f}x", "target ÷ estimate"), "=", ("Average price target", money(tg["mean"], s.cur), "a year from now"))
             if tg.get("low") and tg.get("high"):
                 st.markdown(esc(f"They don't agree: targets run from {money(tg['low'], s.cur)} to {money(tg['high'], s.cur)}. The average hides that."))

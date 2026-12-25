@@ -75,6 +75,12 @@ def live_facts(tk) -> dict:
         return e.args[0]
 
 
+def _one_currency(c: dict) -> dict:
+    """Ratios that mix the price's currency with the accounts' currency, put right."""
+    a, b = c["report_currency"], c["currency"]
+    return c if a == b else _api().one_currency(c, maybe(live_fx, a, b, default=float("nan")))
+
+
 def _fetch_facts(tk) -> dict:
     """Company facts, statements, earnings and analyst views, fetched side by side."""
     d = _api()
@@ -84,7 +90,7 @@ def _fetch_facts(tk) -> dict:
         out = {k: j.result() for k, j in jobs.items()}
     if out["company"] is None:
         raise LookupError(tk)          # errors aren't cached, so the next visit tries again
-    out["company"] = d.one_forward_eps(out["company"], out["analyst"])
+    out["company"] = _one_currency(out["company"])
     out["missing"] = missing_parts(tk, out)
     return out
 
@@ -98,7 +104,7 @@ def live_earnings(tk):
 def _full_companies(tks: tuple) -> dict:
     with ThreadPoolExecutor(4) as ex:
         got = dict(zip(tks, ex.map(_api().get_company, tks)))
-    got = {k: v for k, v in got.items() if v and (ok(v["op_margin"]) or k not in NAMES)}
+    got = {k: _one_currency(v) for k, v in got.items() if v and (ok(v["op_margin"]) or k not in NAMES)}
     if len(got) < len(tks):
         raise Partial(got)
     return got
@@ -451,26 +457,20 @@ def kind(s: Stock) -> tuple[str, float, float]:
     return comps.kind(s.is_bank, s.statements)
 
 
-def closeness(s: Stock) -> dict[str, dict]:
-    """{peer: which of the four checks it passes}."""
-    return {p["ticker"]: comps.alike(s.company, p) for p in load_peers(s, peer_list(s))} if s.company else {}
-
-
 def has_close_peer(s: Stock) -> bool:
     """False only when peers loaded and none is a close match."""
-    marks = closeness(s).values()
-    return not marks or any(comps.is_close(m) for m in marks)
+    ps = load_peers(s, peer_list(s)) if s.company else []
+    return not ps or any(comps.is_close(s.company, p) for p in ps)
 
 
 def start_mix(s: Stock) -> dict[str, int]:
     """The weights we suggest, in %."""
-    return comps.start_weights(kind(s)[0], has_close_peer(s))
+    return comps.KINDS[kind(s)[0]]
 
 
 def mix_keys(s: Stock) -> dict[str, str]:
-    """Method -> the setting that holds its weight. Each starting point keeps its own."""
-    group = kind(s)[0] if has_close_peer(s) else "even"
-    return {m: f"mix_{group}_{m}" for m in METHODS}
+    """Method -> the setting that holds its weight. Each kind of company keeps its own."""
+    return {m: f"mix_{kind(s)[0]}_{m}" for m in METHODS}
 
 
 def mix(s: Stock) -> dict[str, float]:
@@ -506,21 +506,28 @@ def blended(s: Stock) -> tuple[float, dict, dict]:
     return fair, share, v
 
 
-NO_CLOSE_PEER = "None of its peers is a close match."
+# From our test on 3,461 past values (research/README.md): 92 in 100 were closer to the share price than TOO_FAR times,
+# and 3 in 4 closer than FAR times. When the methods were over APART times from each other, the result missed by 40% more.
+TOO_FAR, FAR, APART = 2.5, 1.75, 2.0
 
 
-def doubts(s: Stock, share: dict, values: dict) -> list[str]:
-    """Plain reasons not to lean on this fair value, worst first."""
-    out, used = [], [values[k] for k in share if values[k] > 0]
-    if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
-        out.append("Yahoo didn't send enough data on its peers, so they aren't counted.")
+def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[str]]:
+    """How far to trust this fair value: ("none", "shaky" or "rough", the reasons, worst first). Summary and Valuation both use it."""
+    used = [values[k] for k in share if values[k] > 0]
+    none, shaky, mild = [], [], []
+    if not 1 / TOO_FAR < fair / s.price < TOO_FAR:
+        none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, which is too far apart to trust.")
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
-        out.append(f"{s.ticker} lost money until recently, so a DCF has too little history to go on.")
+        none.append(f"{s.ticker} lost money until recently, so there's too little history to go on.")
+    if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
+        shaky.append("Yahoo didn't send enough data on its peers, so they aren't counted.")
+    if len(used) > 1 and max(used) / min(used) > APART:
+        shaky.append("The methods disagree a lot.")
+    if not none and not 1 / FAR < fair / s.price < FAR:
+        shaky.append("In our tests, 3 in 4 fair values landed closer to the price than this.")
     if "Peer multiples" in share and not has_close_peer(s):
-        out.append(NO_CLOSE_PEER)
-    if len(used) > 1 and max(used) / min(used) > 1.6:
-        out.append("The methods disagree a lot.")
-    return out
+        mild.append("None of its peers is a close match.")
+    return "none" if none else "shaky" if shaky else "rough", none + shaky + mild
 
 
 # ------------------------------------------------------------------ scorecard

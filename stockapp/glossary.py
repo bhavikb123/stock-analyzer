@@ -185,7 +185,7 @@ TERMS = {
     'fwd_pe': {
         'term': 'Forward vs trailing P/E',
         'group': 'Valuation',
-        'what': 'Trailing uses the past 12 months of earnings. Forward uses what analysts expect for its next financial year.',
+        'what': 'Trailing uses the past 12 months of earnings. Forward uses what analysts expect for the next 12 months.',
         'why': 'A lower forward P/E means analysts expect earnings to grow.',
         'watch': 'Forward P/E is only as good as the forecasts behind it.',
     },

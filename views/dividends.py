@@ -9,11 +9,12 @@ from ui import AQUA, BLUE, GREY, INK, ORANGE, answer, equation, esc, info, keep,
 
 s = loaders.current()
 history = loaders.dividends(s)
+CLOSE_CALL = .0025          # a quarter of a point a year either way counts as keeping pace, not as winning or losing
 
 
 def per(x: float) -> str:
-    """Dividends are often fractions of a cent, so $0.2775 keeps its digits."""
-    digits = f"{x:.4f}".rstrip("0")
+    """A dividend under $1 is often in fractions of a cent, so $0.2775 keeps its digits."""
+    digits = f"{x:.4f}".rstrip("0") if x < 1 else f"{x:.2f}"
     return money(0, s.cur).replace("0.00", digits if len(digits.split(".")[1]) >= 2 else f"{x:.2f}")
 
 
@@ -42,7 +43,7 @@ def pays():
 
     m = dv.afford(s.statements)
     payout = m["of_profit"] if m else (s.company or {}).get("payout")
-    r = st.columns(4)
+    r = st.container(key="twoup_div").columns(4)
     stat(r[0], "Payout ratio", "payout", pct(payout, 0) if ok(payout) else "n/a", "of profit goes to dividends" if ok(payout) else "no profit to compare with" if m or s.company else "company data didn't load",
          f"In its {m['year'].year} year it paid {money(m['paid'], rep)} from {money(m['profit'], rep)} of profit."
          + (" The total includes dividends on preferred shares." if m["with_preferred"] else "") if m else None, big=True)
@@ -70,12 +71,12 @@ def pays():
     # ================================================================== history, as paid and in today's dollars
     label("Did it keep up with prices?", "real", heading=True)
     if real:
-        won = real["real"] > .001
-        same = abs(real["real"]) <= .001
-        st.markdown(esc(f"**{'About the same as prices' if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
+        won = real["real"] > CLOSE_CALL
+        same = abs(real["real"]) <= CLOSE_CALL
+        st.markdown(esc(f"**{('Just about' if real['real'] >= 0 else 'Not quite') if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
                         f"It was {per(end)}, so it buys {'about the same' if same else 'more than before' if won else 'less than before'}."))
-        equation((f"1 + dividend growth", f"{1 + a['growth']:.4f}", f"{pct(a['growth'], 2, True)} a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", f"{pct(real['prices'], 2, True)} a year"), "− 1 =",
-                 ("Growth after inflation", f"{pct(real['real'], 2, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
+        equation(("1 + dividend growth", f"{1 + a['growth']:.4f}", "a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", "a year"), "− 1 =",
+                 ("Growth after inflation", f"{pct(real['real'], 1, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
     y = a["yearly"]
     y = y.reindex(range(max(y.index[0], s.asof.year - 14), y.index[-1] + 1), fill_value=0.0)
     paid_now = int((dv.split_special(history)[0].index.year == s.asof.year).sum())

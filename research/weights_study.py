@@ -189,7 +189,7 @@ def close_peers(x: pd.DataFrame, r, distance) -> float:
         return np.nan
     checks = (o.sic == r.sic).astype(int) + (np.log(o.mcap / r.mcap).abs() <= np.log(comps.SIZE_LIMIT)) + ((o.near - r.near).abs() <= comps.POINTS_LIMIT) \
         + ((o.margin3 - r.margin3).abs() <= comps.POINTS_LIMIT)
-    return float((checks >= comps.CLOSE).sum())
+    return float(((checks >= comps.CLOSE) & (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR))).sum())
 
 
 WEIGHTS = np.arange(0, 1.01, .1)
@@ -215,10 +215,16 @@ def mix_test(p: pd.DataFrame) -> None:
     d = d[d.peer.notna() & (d.dcf > 0)]
     fast = d.near > comps.FAST
     print(f"\n{len(d):,} company-years, {d.cik.nunique()} companies. Middle gap to the share price for 0%, 10% ... 100% DCF, the rest peers")
-    for name, x in (("steady", d[~fast]), ("  margin over 20%", d[~fast & (d.margin3 > .20)]), ("fast-growing", d[fast]), ("no close peer", d[d.close == 0]),
-                    ("one or two close peers", d[d.close.between(1, 2)]), ("three close peers", d[d.close == 3]), ("a loss in the last 4 years", d[d.loss])):
+    match = {"no close peer": d.close == 0, "one or two": d.close.between(1, 2), "three": d.close == 3}
+    for name, x in (("steady", d[~fast]), *((f"  {k}", d[~fast & m]) for k, m in match.items()), ("  margin over 20%", d[~fast & (d.margin3 > .20)]),
+                    ("fast-growing", d[fast]), *((f"  {k}", d[fast & m]) for k, m in match.items()), ("a loss in the last 4 years", d[d.loss])):
         for when, y in (("2011-2018", x[x.year <= 2017]), ("2019-2025", x[x.year >= 2018]), ("all", x)):
             print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)), f" ({len(y)}, {y.cik.nunique()} companies)")
+    # How far to trust one value: the limits in loaders.fair_note
+    k = np.where(fast, *(comps.KINDS[x]["Cash flow model"] / 100 for x in ("fast", "steady")))
+    miss, apart = np.log((k * d.dcf + (1 - k) * d.peer) / d.mcap).abs(), np.log(d.dcf / d.peer).abs() > np.log(2)
+    print(f"\nWith the app's weights, {(miss < np.log(2.5)).mean():.0%} of values were less than 2.5 times away from the price, and {(miss < np.log(1.75)).mean():.0%} less than 1.75 times. "
+          f"Middle miss {miss[apart].median():.3f} when the methods were over 2 times apart ({apart.mean():.0%} of cases), {miss[~apart].median():.3f} otherwise")
     print("\nDoes a low price against the mix lead to better returns? Rank correlation with beating the index (0 = no)")
     for w in (0, .2, .4, 1):
         gap = np.log((w * d.dcf + (1 - w) * d.peer) / d.mcap)
@@ -246,13 +252,13 @@ def bank_test(p: pd.DataFrame) -> None:
 # ------------------------------------------------------------------ today's peers
 
 RIVALS = """AAPL:MSFT GOOGL AMZN META DELL HPQ|MSFT:GOOGL AMZN ORCL AAPL META CRM|NVDA:AMD AVGO TSM QCOM INTC MRVL|GOOGL:META MSFT AMZN AAPL
-AMZN:WMT COST MSFT GOOGL MELI|META:GOOGL MSFT NFLX SPOT AAPL|BRK-B:PGR CB TRV ALL AIG|AVGO:NVDA AMD QCOM TXN MRVL TSM|TSLA:GM F TM RACE
+AMZN:WMT COST MSFT GOOGL MELI|META:GOOGL MSFT AMZN NFLX SPOT AAPL|BRK-B:PGR CB TRV ALL AIG|AVGO:NVDA AMD QCOM TXN MRVL TSM|TSLA:GM F TM RACE BYDDY
 LLY:NVO ABBV MRK JNJ AZN AMGN|JPM:BAC WFC C GS MS|V:MA AXP PYPL|MA:V AXP PYPL|WMT:COST TGT KR BJ AMZN|COST:WMT TGT BJ KR
 XOM:CVX SHEL TTE BP COP|CVX:XOM SHEL TTE BP COP|UNH:ELV CI CVS HUM|ORCL:MSFT SAP CRM NOW IBM|HD:LOW TJX COST|PG:CL KMB UL CHD EL
 JNJ:ABBV MRK ABT PFE AMGN NVO AZN MDT|NFLX:DIS SPOT WBD CMCSA|ABBV:AMGN MRK BMY JNJ GILD PFE|BAC:JPM WFC C USB PNC|KO:PEP KDP MNST
 CRM:ADBE NOW ORCL SAP WDAY INTU|MRK:PFE BMY ABBV AMGN GILD JNJ AZN|AMD:NVDA INTC QCOM AVGO MRVL|PEP:KO KDP MDLZ KHC GIS|TMO:DHR A IQV WAT
 ADBE:CRM INTU NOW ADSK WDAY|CSCO:ANET HPE MSI|LIN:APD ECL SHW DD|ACN:IBM CTSH INFY|MCD:YUM SBUX CMG|WFC:JPM BAC C USB PNC|ABT:MDT SYK BSX JNJ DHR
-IBM:ACN ORCL HPE CTSH CSCO|PM:MO BTI|GE:RTX HON HWM|QCOM:AVGO TXN AMD NXPI ADI|TXN:ADI NXPI MCHP ON QCOM|INTU:ADBE ADP PAYX CRM NOW|CAT:DE CMI PCAR
+IBM:ACN ORCL HPE CTSH CSCO|PM:MO BTI|GE:RTX HWM|QCOM:AVGO TXN AMD NXPI ADI|TXN:ADI NXPI MCHP ON QCOM|INTU:ADBE ADP PAYX CRM NOW|CAT:DE CMI PCAR
 DIS:NFLX WBD CMCSA SPOT|VZ:T TMUS CMCSA CHTR|AMGN:GILD REGN BMY ABBV VRTX MRK|NOW:CRM ADBE WDAY ORCL SAP INTU|GS:MS JPM C
 RY.TO:TD.TO BMO.TO BNS.TO CM.TO|TD.TO:RY.TO BMO.TO BNS.TO CM.TO|SHOP.TO:MELI AMZN XYZ WIX GDDY|CNR.TO:CP.TO UNP CSX NSC|ENB.TO:TRP.TO KMI WMB OKE PPL.TO"""
 

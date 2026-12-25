@@ -81,6 +81,17 @@ def test_no_mix_calls_a_company_with_a_weak_spot_a_high_match(v, w):
         assert sc.verdict(score, weak) != "High match"
 
 
+def test_an_odd_mix_needs_the_styles_to_agree():
+    """Coca-Cola, December 2026: the three best qualities at 30% gave 81, while only the Low risk style called it a high match."""
+    ko = factors([27, 29, 58, 63, 93, 96, 56])
+    odd = {"Financial strength": 30, "Momentum": 30, "Stability": 30, "Profitability": 10}
+    score, word, weak, agree = sc.judge(ko, odd)
+    assert score > 80 and not weak and agree < sc.AGREE and word == "Partial match"
+    low_risk = sc.judge(ko, sc.STYLES["Low risk"])
+    assert agree == 1 and low_risk[1] == "High match"                                    # a ready-made style stands on its own
+    assert sc.judge(factors([80] * 7), odd)[1] == "High match"
+
+
 def test_paying_no_dividend_is_not_a_weak_spot():
     f = factors([80, 80, 80, 80, 80, 80, 0])
     assert sc.weak_spots(f) == [] and sc.verdict(sc.total(f, sc.STYLES["Balanced"])[0], []) == "High match"

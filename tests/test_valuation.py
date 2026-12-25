@@ -23,7 +23,7 @@ def statements(growth, margin, end="2025-12-31"):
 # ---- weights
 
 def test_every_kind_of_company_starts_at_100_percent_with_no_weight_on_opinions():
-    for _, w in peers.KINDS.values():
+    for w in peers.KINDS.values():
         assert sum(w.values()) == 100 and w["Analyst targets"] == 0
 
 
@@ -51,13 +51,28 @@ def company(**kw):
     return {"industry": "Chips", "market_cap": 100e9, "rev_growth": .10, "op_margin": .30} | kw
 
 
-def test_peers_count_for_less_when_none_is_a_close_match():
-    for k, (_, w) in peers.KINDS.items():
-        assert peers.start_weights(k, True) == w
-        far = peers.start_weights(k, False)
-        assert sum(far.values()) == 100 and far["Peer multiples"] == 50 < w["Peer multiples"]
-    assert peers.is_close({"Business": True, "Size": False, "Growth": True, "Margin": True})
-    assert not peers.is_close({"Business": True, "Size": False, "Growth": None, "Margin": True})
+def test_a_close_match_needs_three_ticks_and_a_size_that_is_not_far_off():
+    me = company()
+    assert peers.is_close(me, company(market_cap=400e9)) and peers.is_close(me, company(market_cap=21e9))
+    assert not peers.is_close(me, company(market_cap=600e9)) and not peers.is_close(me, company(market_cap=5e9))     # Ford isn't Tesla
+    assert not peers.is_close(me, company(market_cap=400e9, rev_growth=float("nan")))
+
+
+def test_direct_rivals_from_another_industry_count_as_the_same_business():
+    apple, google = company(ticker="AAPL", industry="Consumer Electronics"), company(ticker="GOOGL", industry="Internet")
+    assert peers.alike(apple, google)["Business"] and peers.alike(google, apple)["Business"] and peers.rivalry(apple, google) == "phones"
+    assert not peers.alike(apple, company(ticker="XOM", industry="Oil"))["Business"]
+
+
+def table(mine, theirs):
+    base = {"name": "x", "pe": 20.0, "pe_fwd": 15.0, "ev_ebitda": 10.0, "gross_margin": .5, "net_margin": .2}
+    return peers.peer_table(company(ticker="ME", **base) | mine, [company(ticker=t, **base) | theirs for t in "ABC"])
+
+
+def test_banks_are_described_by_return_on_equity_and_never_by_margin():
+    text = " ".join(peers.reading(table({"roe": .16, "op_margin": .45}, {"roe": .10, "op_margin": .30}), bank=True))
+    assert "It earns **6 cents more** a year" in text and "return on equity" in text and "margin" not in text
+    assert "It keeps **15 cents more** of each" in " ".join(peers.reading(table({"op_margin": .45}, {"op_margin": .30})))
 
 
 def test_banks_are_compared_on_return_on_equity():
@@ -78,6 +93,17 @@ def test_alike_uses_the_same_four_checks_with_the_same_limits():
 
 
 # ---- DCF
+
+def test_long_term_investments_belong_to_the_owners_unless_they_back_insurance():
+    s = statements(.05, .30)
+    s.loc["investments"] = 8e10
+    with_, none = (dcf.default_inputs(x, {"market_cap": 500e9, "shares": 1e9, "industry": k}, .10, .045, .06, 1.0)[0]
+                   for x, k in ((s, "Consumer Electronics"), (s, "Healthcare Plans")))
+    assert with_.investments == 8e10 and none.investments == 0 == go(statements(.05, .30))[0].investments
+    assert dcf.value(with_)["equity"] == pytest.approx(dcf.value(replace(with_, investments=0.0))["equity"] + 8e10)
+    price = dcf.value(with_)["per_share"] * 1.3
+    assert dcf.value(replace(with_, **dcf.price_needs(with_, price)["together"]))["per_share"] == pytest.approx(price, rel=1e-6)
+
 
 def test_time_since_the_annual_report_counts():
     """A year later the same company is worth one year's return more, less the cash it already paid out."""
@@ -167,3 +193,20 @@ def test_reverse_dcf_holds_for_any_company(g, m, w, age, k):
     need = dcf.price_needs(i, price)["together"]
     if need["growth"] is not None:
         assert dcf.value(replace(i, **need))["per_share"] == pytest.approx(price, rel=1e-5)
+
+
+# ---- one scale of trust, for Summary and Valuation
+
+@pytest.mark.parametrize("fair, model, peer, level", [(80, 80, 80, "rough"), (120, 100, 130, "rough"), (90, 50, 110, "shaky"), (55, 50, 58, "shaky"), (190, 185, 195, "shaky"),
+                                                      (16, 15, 17, "none"), (300, 310, 290, "none")])
+def test_how_far_to_trust_a_value(monkeypatch, fair, model, peer, level):
+    from types import SimpleNamespace
+
+    import loaders
+    monkeypatch.setattr(loaders, "has_close_peer", lambda s: True)
+    monkeypatch.setattr(loaders, "peer_list", lambda s: ["B"])
+    monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
+    s = SimpleNamespace(price=100.0, is_bank=True, company={"x": 1}, ticker="A")
+    got, reasons = loaders.fair_note(s, fair, {"Cash flow model": .4, "Peer multiples": .6}, {"Cash flow model": model, "Peer multiples": peer})
+    assert got == level and bool(reasons) == (level != "rough")
+    assert loaders.fair_note(s, 80, {"Cash flow model": 1.0}, {"Cash flow model": 80})[0] == "shaky"       # Yahoo sent no peers

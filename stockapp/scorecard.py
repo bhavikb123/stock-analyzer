@@ -61,9 +61,10 @@ METRICS = [
 ]
 
 # Checked on 57 real companies in December 2026. With no limits, some mix of weights could call every one of them a high match.
-# With these two, 20 could be, and none of those scored under 54 with Balanced weights.
+# The first two bring that down to 20, but one of them scored only 54 with Balanced weights. With the third it's 12, and none is under 60.
 MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
 WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
+AGREE = 3           # a custom mix is only a high match if this many of the six styles say so too
 HIGH, PARTIAL = 65, 45
 
 # How much each quality counts, in %. Each style adds up to 100.
@@ -191,9 +192,22 @@ def weak_spots(factors: pd.Series) -> list[str]:
     return list(f[f < WEAK].sort_values().index)
 
 
-def verdict(score: float, weak: list[str]) -> str:
+def styles(factors: pd.Series) -> dict[str, float]:
+    """The score each investing style would give."""
+    return {n: total(factors, w)[0] for n, w in STYLES.items()}
+
+
+def verdict(score: float, weak: list[str], agree: int | None = None) -> str:
+    """The score in a word. `agree`: for a custom mix, how many styles call it a high match."""
     score = round(score)        # what the reader sees
-    return "High match" if score >= HIGH and not weak else "Partial match" if score >= PARTIAL else "Low match"
+    return "High match" if score >= HIGH and not weak and (agree is None or agree >= AGREE) else "Partial match" if score >= PARTIAL else "Low match"
+
+
+def judge(factors: pd.Series, weights: dict[str, float]) -> tuple[float, str, list[str], int]:
+    """(score, word, weak spots, how many of the six styles call it a high match). Every page uses this one."""
+    score, weak = total(factors, weights)[0], weak_spots(factors)
+    agree = sum(verdict(x, weak) == "High match" for x in styles(factors).values())
+    return score, verdict(score, weak, None if weights in STYLES.values() else agree), weak, agree
 
 
 def add_up(values: pd.Series) -> pd.Series:

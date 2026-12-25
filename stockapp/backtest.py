@@ -173,29 +173,6 @@ def versus_index(prices: pd.Series, market: pd.Series, rates=None,
     return pd.DataFrame(rows)
 
 
-def time_machine(prices, market, rates=None, earnings=None,
-                 windows=((126, "6 months ago"), (252, "1 year ago"), (504, "2 years ago")),
-                 n_sims: int = 3000, cfg: ModelConfig | None = None) -> pd.DataFrame:
-    """The range the model would have given N months ago for today's price."""
-    cfg = replace(cfg or ModelConfig(), n_sims=n_sims, range_scale=1.0, target_return=None)
-    df = pd.concat([prices, market], axis=1, join="inner").dropna()
-    p, m = df.iloc[:, 0], df.iloc[:, 1]
-    rows = []
-    for h, label in windows:
-        i = len(p) - 1 - h
-        if i < MIN_HISTORY:
-            continue
-        f = forecast(p.iloc[:i + 1], m.iloc[:i + 1], p.index[i], h, cfg,
-                     rates, earnings, seed=h)
-        s0, now = float(p.iloc[i]), float(p.iloc[-1])
-        lo, hi = s0 * np.exp(f["q10"]), s0 * np.exp(f["q90"])
-        rows.append({"When": label, "Date": p.index[i], "Price then": s0, "Range low": lo,
-                     "Range middle": s0 * np.exp(f["q50"]), "Range high": hi, "Price now": now,
-                     "Inside range": bool(lo <= now <= hi), "Stock return": now / s0 - 1,
-                     "Index return": float(m.iloc[-1] / m.iloc[i] - 1)})
-    return pd.DataFrame(rows)
-
-
 def portfolio(df: pd.DataFrame, pick: pd.Series, horizon: int, cost: float = 0.001) -> dict:
     """Each period, hold every picked stock equally, paying `cost` on whatever is traded.
 

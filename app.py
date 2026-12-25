@@ -43,8 +43,8 @@ PAGES = [("summary", "Summary"), ("scorecard", "Scorecard"), ("financials", "Fin
          ("dividends", "Dividends"), ("forecast", "Forecast"), ("track_record", "Track record"), ("learn", "Learn")]
 # The Method page became part of Forecast and Financials. Its old address stays, out of the menu, and leads to Forecast.
 old_method = st.Page(lambda: None, title="Method", url_path="method", visibility="hidden")
-page = st.navigation([st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary")
-                      for f, t in PAGES] + [old_method], position="top")
+pages = [st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary") for f, t in PAGES]
+page = st.navigation(pages + [old_method], position="top")
 if _updated:
     st.rerun()              # only now, or Streamlit forgets which page a link asked for
 if page is old_method:
@@ -63,6 +63,11 @@ def find_ticker(text) -> str:
 def use_samples():
     st.session_state["keep_sample"] = True
 
+
+# On a phone Streamlit folds the menu into a small arrow, which is easy to miss. This row shows only there (see ui.CSS).
+with st.container(key="phone_nav", horizontal=True, gap="xxsmall"):
+    for p in pages:
+        st.page_link(p, label=f"**{p.title}**" if p is page else p.title, width="content")
 
 # ------------------------------------------------------------------ stock picker
 
