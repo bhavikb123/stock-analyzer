@@ -136,13 +136,24 @@ def exact(*formulas):
 
 
 def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str], cap: int = 100):
-    """Sliders that share out 100%. Moving one moves the others. keys: name -> setting, start: name -> default %."""
+    """Sliders that share out 100%. Moving one moves the ones the user hasn't set. keys: name -> setting, start: name -> default %."""
+    group = "held_" + "_".join(keys.values())
+
     def moved(name):
         now = {n: st.session_state.get(f"keep_{k}", start[n]) for n, k in keys.items()}
-        for n, v in rebalance(now, name, cap).items():
+        held = [n for n in st.session_state.get(group, []) if n != name]
+        for n, v in rebalance(now, name, cap, held).items():
             st.session_state[f"keep_{keys[n]}"] = v
+        st.session_state[group] = [name, *held]
+
+    def reset():
+        for n, k in keys.items():
+            st.session_state[f"keep_{k}"] = start[n]
+        st.session_state.pop(group, None)
     for n, k in keys.items():
         st.slider(n, 0, cap, format="%d%%", key=keep(k, start[n]), help=notes[n], on_change=moved, args=(n,))
+    if any(kept(k, start[n]) != start[n] for n, k in keys.items()):
+        st.button("Reset the weights", icon=":material/restart_alt:", key=f"reset_{group}", on_click=reset)
 
 
 def hundred(share: float, alt: str):
