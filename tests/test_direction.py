@@ -139,13 +139,15 @@ def test_the_pages_formula_is_the_default_one(monkeypatch):
     assert loaders.analyst_view(s) == {"target": s.analyst["targets"]["mean"], "plain": s.analyst["targets"]["mean"], "firms": None, "old": None}
 
 
-def test_an_out_of_date_list_gives_way_to_the_plain_average():
+def test_an_out_of_date_list_still_weighs_the_firms_around_todays_plain_average():
     from dataclasses import replace
     s = loaders.load("DEMO01", True)
     firms = s.analyst["firms"]
     late = replace(s, analyst=s.analyst | {"firms": firms[firms["date"] < s.asof - pd.Timedelta(days=40)]})
     v = loaders.analyst_view(late)
-    assert v["old"] is not None and v["target"] == s.analyst["targets"]["mean"] and len(v["firms"]) >= 5
+    f, plain = v["firms"], s.analyst["targets"]["mean"]
+    assert v["old"] is not None and len(f) >= 5
+    assert v["target"] == pytest.approx(plain * (f["target"] * f["share"]).sum() / f["target"].mean()) and v["target"] != plain
     assert loaders.analyst_view(s)["old"] is None
 
 

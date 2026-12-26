@@ -156,10 +156,10 @@ def live_fx(a, b):
 
 
 @st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
-def live_factors():
+def live_factors(canadian: bool = False):
     """Daily size, value and momentum returns from Ken French's library, which adds a month at a time."""
     from stockapp import factors
-    return factors.download()
+    return factors.download(canadian)
 
 
 def forget_partial():
@@ -385,10 +385,8 @@ def formula_weights() -> dict[str, int]:
 
 
 def factors(s: Stock) -> pd.DataFrame | None:
-    """Size, value and momentum. They're for US stocks, so a Canadian listing goes without, and so does everyone if French's site doesn't answer."""
-    if is_canadian(s.ticker):
-        return None
-    return sample_data()["factors"] if s.sample else _quiet("factors", None, lambda _: live_factors())
+    """Size, value and momentum: for US stocks, or for the US and Canada together for a Canadian listing. None if French's site doesn't answer."""
+    return sample_data()["factors"] if s.sample else _quiet("factors", is_canadian(s.ticker), live_factors)
 
 
 def firm_targets(s: Stock) -> pd.DataFrame | None:
@@ -401,14 +399,13 @@ def firm_targets(s: Stock) -> pd.DataFrame | None:
 def analyst_view(s: Stock) -> dict | None:
     """What analysts expect: {target, plain, firms, old}. `target` weights each firm by how fresh its target is and by its record.
     `firms` is None, and `target` is Yahoo's plain average, if there aren't enough firms with a date and a price.
-    `old` is the list's newest date if that's over a month ago: Yahoo sometimes sends an old copy. Then the plain average, which is newer, is the target."""
+    `old` is the list's newest date if that's over a month ago (see analysts.now)."""
     plain, t = (s.analyst.get("targets") or {}).get("mean"), firm_targets(s)
     if t is not None:
         w = analysts.weigh(t, s.price, s.asof, analyst_study()["records"])
         if ok(analysts.average(w)):
-            newest = w["date"].max()
-            old = newest if ok(plain) and (s.asof - newest).days > analysts.STALE else None
-            return {"target": float(plain) if old is not None else analysts.average(w), "plain": plain, "firms": w, "old": old}
+            target, old = analysts.now(w, float(plain) if ok(plain) else float("nan"), s.asof)
+            return {"target": target, "plain": plain, "firms": w, "old": old}
     return {"target": float(plain), "plain": plain, "firms": None, "old": None} if ok(plain) else None
 
 

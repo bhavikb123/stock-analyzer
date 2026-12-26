@@ -81,9 +81,12 @@ def against(k: str) -> tuple[str, int]:
 
 
 label(f"The {len(mine)} most important ratios", None, heading=True)
-versus = {k: against(k) for k in mine}
+# Buybacks shrink the owners' money on the books, so every ratio that divides by it looks bigger than the business deserves.
+boosted = not fin and s.loc["buybacks"].iloc[-1] < 0 and s.loc["equity"].iloc[-1] < .3 * s.loc["assets"].iloc[-1] and (mine["roic"] > .5 or mine["roe"] > .5 or not ok(mine["roe"]))
+versus = {k: ("pushed up by buybacks", 0) if boosted and k in ("roe", "roic", "debt_equity") and ok(mine[k]) else against(k) for k in mine}
 up, down = ([fundamentals.KEY_RATIOS[k][0] for k, (_, x) in versus.items() if x == w] for w in (1, -1))
 st.markdown(f"{stock.name} looks better than the typical {like} on **{f"all {len(mine)}" if len(up) == len(mine) else f"{len(up)} of {len(mine)}"}**{f" and worse on **{len(down)}**" if down else ""}. Hover over or press an ⓘ to see what a ratio means.")
+st.caption(f"These cover the full fiscal year ending {s.columns[-1]:%b %Y}. Summary uses newer quarters, so some numbers there differ. {'Payout ratio, P/E and price to book' if fin else 'P/E'} also use{'' if fin else 's'} the latest share price or the last 12 months." + (f" **Compared with all {like.replace('company', 'companies')}:** {odd}" if (odd := scorecard.ODD_ONES.get((stock.company or {}).get('industry'))) else ""))
 for title, keys in RATIOS.items():
     st.markdown(f"**{title}**")
     keys = [k for k in keys if k in mine]
@@ -94,11 +97,11 @@ notes = []
 if ok(mine.get("roic", float("nan"))):
     needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
     notes.append("**ROIC** should beat the cost of capital, the return its investors need" + (f", which is about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%."))
-if not fin and s.loc["buybacks"].iloc[-1] < 0 and s.loc["equity"].iloc[-1] < .3 * s.loc["assets"].iloc[-1] and (mine["roic"] > .5 or mine["roe"] > .5 or not ok(mine["roe"])):
-    notes.append("Buybacks have shrunk the owners' money on its books, which pushes up return on equity, ROIC and debt to equity.")
+if boosted:
+    notes.append("**Buybacks** have shrunk the owners' money on its books. That pushes up return on equity, ROIC and debt to equity, so we don't count those as better or worse.")
 if notes:
     st.caption(esc(" ".join(notes)))
-st.caption(f"\"Typical\" is the middle {like}" + (" in the S&P 500" if group != scorecard.ALL else "") + f", {scorecard.GOOD['asof'][:4]}. {stock.name}'s numbers are from the fiscal year ending {s.columns[-1]:%b %Y}, and P/E uses the latest share price.")
+st.caption(f"\"Typical\" is the middle {like}" + (f" of {scorecard.GOOD['groups'][group]['n']} in the S&P 500" if group != scorecard.ALL else "") + f", {scorecard.GOOD['asof'][:4]}.")
 with st.expander("How these changed over the last few years"):
     past = {"Revenue growth": pct, "Net margin": pct} if fin else {"Revenue growth": pct, "Operating margin": pct, "Net margin": pct, "ROIC": pct, "FCF margin": pct, "Interest coverage": times}
     tab = pd.DataFrame({y: [f(float(v)) for f, v in zip(past.values(), r.loc[list(past)].iloc[:, n])] for n, y in enumerate(yrs)}, index=pd.Index([x.replace("FCF", "Free cash flow") for x in past], name="Ratio"))
@@ -117,10 +120,11 @@ if b and ok(mine) and ok(index):
                 "The accounts above show how risky the business is. This shows how risky it feels to own the shares.")
     st.caption(f"It's measured on daily moves. The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead, which also counts the last 3 months and what's typical for a large stock.")
 
-    label("**Beta: how much of that risk comes from the market**", "beta")
+    label("**Beta: how much it moves when the market moves**", "beta")
     twice, step, beta = b["stock"] / b["market"], b["correlation"], b["beta"]           # 2 years of weekly moves
     st.markdown(f"Some of {T}'s swings come from its own news. If you own many stocks, those mostly cancel out. The rest come from the whole market moving, and you can't avoid those. "
-                f"**Beta measures only that second part.**" + (f" Over the last 2 years {T} swung {twice:.1f} times as much as the market, but only some of that was in step with it, so its beta is just {beta:.1f}." if twice - beta > .15 else ""))
+                f"**Beta measures that second part:** how much {T} moves, on average, when the market moves 1%." + (f"\n\n**So a stock can swing a lot and still have a beta near 1.** Over the last 2 years {T} swung {twice:.1f} times as much as the market, but only some of that was in step with it, so its beta is {beta:.1f}." if twice - beta > .15 else "")
+                + (f" (The {ratio:.1f} times above is for the last year only.)" if abs(ratio - twice) >= .1 else ""))
     exact = round(round(twice, 1) * round(step, 2), 1) == round(beta, 1)
     equation(("How much it swings", f"{twice:.1f}x", "its volatility ÷ the market's, over 2 years"), "×", ("How closely it follows the market", f"{step:.2f}", "the correlation: 1 is always together, 0 is no link"), "=" if exact else "≈",
              ("Beta", f"{beta:.1f}", "it barely followed the market" if abs(beta) < .25 else f"when the market moved 1%, it moved about {beta:.1f}% on average"))

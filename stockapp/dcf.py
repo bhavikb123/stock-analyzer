@@ -51,6 +51,15 @@ def growth_path(near: float, proven: float) -> list[float]:
     return [lasting + (near - lasting) * FADE ** t for t in range(5)]
 
 
+# What really happened to companies like that: (at least this much next year, at least this much proven, the middle company's growth in years 1 to 5, cases).
+# research/growth_study.py, US companies with over $1 billion of sales, starting in 2011 to 2023.
+BEFORE = ((.40, .30, (.521, .268, .154, .121, .128), 122), (.20, .20, (.275, .188, .156, .142, .135), 305))
+
+
+def happened_before(near: float, proven: float) -> tuple[tuple, int] | None:
+    return next(((path, n) for a, b, path, n in BEFORE if near >= a and proven > b), None)
+
+
 def average_growth(path: list[float]) -> float:
     return float(np.prod([1 + g for g in path]) ** (1 / len(path)) - 1)
 

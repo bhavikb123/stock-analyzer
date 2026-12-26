@@ -57,7 +57,7 @@ with t_acc:
     st.markdown(f"**It was relatively inaccurate in a crash.** One-year forecasts made in {bad[0]} and {bad[1]}, around the 2008 financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
                 f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range.")
     st.caption(f"This is {e1['tests']:,} one-year forecasts made from {e1['from']} to {e1['to']}, for companies in the S&P 500 at the time. On the older years we chose the formula from, {o1['from']} to {o1['to']}, it was right "
-               f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. "
+               f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. At one year it was right closer to 80% of the time, but its range was {e1['textbook_width'] / e1['width'] - 1:.0%} wider, so it told you less. "
                f"Yahoo's analyst targets start in 2012, so they count in {e1['with_analysts']:.0%} of the new forecasts and none of the older ones. Their weight was set with these years in view, but it hardly matters here: with CAPM alone the range was right {e1['capm_alone']['caught']:.0%} of the time. Some companies that later disappeared are missing from free price data, "
                f"so the real figures could be a little lower. Dividends are counted in both the ranges and the results.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
 

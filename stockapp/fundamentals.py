@@ -54,7 +54,7 @@ def cushion(s: pd.DataFrame) -> float:
 
 # The ratios on the Financials page: key -> (name, glossary entry, unit, is higher better?, which kind of company).
 KEY_RATIOS = {
-    "rev_growth": ("Revenue growth", "rev_growth", "%", True, "all"),
+    "rev_growth": ("Revenue growth, full year", "rev_growth", "%", True, "all"),
     "op_margin": ("Operating margin", "margin", "%", True, "company"),
     "net_margin": ("Net margin", "margin", "%", True, "all"),
     "roe": ("Return on equity", "roe", "%", True, "all"),

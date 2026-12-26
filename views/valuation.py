@@ -62,7 +62,7 @@ name = "Fair value"
 label("Fair value: what is a share worth?", "fair_value", heading=True)
 with st.container():            # one block whatever happens, so the tabs below stay where they are
     if ok(fair):
-        answer(f"There's no reliable fair value here. {'Your' if mine else 'The default'} settings give <b>{money(fair, cur)}</b> a share." if level == "none" else
+        answer(f"There's no reliable fair value here. {'Your' if mine else 'The default'} settings give {money(fair, cur)} a share, which is too far from the price to trust." if level == "none" else
                f"Mostly analyst targets: <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}." if level == "opinion" else
                f"With {'your' if mine else 'the default'} settings, fair value is about <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}.")
         if level != "opinion" and fair < price * .9:
@@ -140,7 +140,7 @@ with t_all:
                "- **What we tested:** on 13 big US banks in past years, adding the stock's own past made no clear difference. We still use it, because that's what professionals do.\n" if bank else
                "- **What we tested:** we valued 395 US companies in past years. Adding the stock's own past cut the typical gap to the share price from 28% to 23% for slower growers, and from 35% to 29% for companies growing over 10% a year. "
                "Part of that is built in, because a usual P/E comes from the stock's own old prices.\n")
-            + ("" if bank else "- **Why peers use two price tags:** P/E ignores debt, and EV/EBITDA counts it. In the same kind of test on 505 companies, averaging the two cut the average gap to the share price from 44% to 40%. "
+            + ("" if bank else "- **Why peers use two price tags:** P/E ignores debt, and EV/EBITDA counts it. In the same kind of test on 505 companies, averaging the two cut the middle gap between the peer value and the share price from 40% to 37%. "
                "It helped in 2011 to 2018 and in 2019 to 2025. We also tried raising the P/E for faster growth, but that wasn't clearly closer, so we left it out.\n")
             + "- **Why analysts start at 0%:** a target is an opinion built from these same methods, so it would count them twice. In a "
             "[study of analyst reports](https://www.nber.org/digest/apr03/information-equity-analyst-reports), only a little over half of targets were reached within a year. Raise it if you trust them.\n"
@@ -293,6 +293,8 @@ with t_cash:
             set_, whole = loaders.dcf_inputs(s), lambda gs: f"{', '.join(pct(g, 0) for g in gs[:-1])} and {pct(gs[-1], 0)}"  # noqa: E731
             st.caption(f"How much sales grow a year, on average, for the next 5 years. Year by year: {whole([dcf.growth_in(set_, t) for t in range(1, 6)])}.")
             path, proven = notes["path"], notes["proven"]
+            if (seen := dcf.happened_before(notes["near"], proven)):
+                st.caption(f"**Is that realistic?** We found {seen[1]} past cases of a company that had already grown fast like {T} and grew fast again the next year. The middle one grew {whole(seen[0])} in those five years.")
             settles = dcf.TYPICAL_GROWTH + dcf.PROVEN_SHARE * proven
             why_g = (f"**Revenue growth, {d['g']:.1f}% a year on average:** " + (f"Analysts expect sales to {direction(notes['near'])} next year, so that's the first year. " if notes["from_analysts"] else
                                                                       f"Sales {'grew' if notes['near'] >= 0 else 'fell'} {pct(abs(notes['near']))} a year recently, so that's the first year. ")
@@ -305,7 +307,7 @@ with t_cash:
         with x[1]:
             label("Operating margin", "margin")
             st.slider("Margin", *lim["m"], step=0.1, format="%.1f%%", key=dkey("m"), label_visibility="collapsed")
-            st.caption(f"Profit kept from each \\$1 of sales, before interest and tax. Latest: {pct(base.margin_now)}.")
+            st.caption(f"Profit kept from each \\$1 of sales, before interest and tax. Last annual report: {pct(base.margin_now)}.")
             why_m = (f"**Operating margin, {d['m']:.1f}%:** " + (
                 "It's the last 12 months. Sales jumped this year and analysts expect some of that to reverse, which usually means prices moved, such as oil or gas. Margins move with them, so older years don't fit" if notes["swing"] else
                 "It's the average of its last 3 annual reports, which predicted later margins better than the latest one alone" if notes["kept"] == 3 else

@@ -45,7 +45,7 @@ if ok(sc):
     line = abs(sc - scorecard.HIGH) < 1 and not weak
     note = f"{word}{', right on the line,' if line else ''} with {'your own settings' if 'score' in own else 'the default Balanced weights'}" + (f", held back by {', '.join(weak).lower()}." if held else "." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")) \
         + (" Much of this score comes from your settings and not the company." if "score" in own and sc - plain >= 10 else "")
-tile(cols[0], "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} balanced" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
+tile(cols[0], "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} default" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
 big, note = money(fair, s.cur), "not enough data"
@@ -129,7 +129,7 @@ with a:
         fig.update_yaxes(ticksuffix="%")
         show(style(fig, f"Beat the estimate in {int((recent['surprise_pct'] > 0).sum())} of the last {len(recent)} reports", 270, legend=False))
         if now["eps_estimate"] > 0:
-            eps = lambda x: money(x, eps_cur) if money(now["eps_reported"], eps_cur) != money(now["eps_estimate"], eps_cur) else money(x, eps_cur).split("$")[0] + f"${x:.3f}"  # noqa: E731
+            eps = lambda x: money(x, eps_cur) if round(now["eps_estimate"], 2) and abs(round(now["eps_reported"], 2) / round(now["eps_estimate"], 2) - 1 - now["surprise_pct"] / 100) < .005 else money(x, eps_cur).split("$")[0] + f"${x:.3f}"  # noqa: E731
             equation((f"Actual EPS, {now['report_date']:%b %Y}", eps(now["eps_reported"])), "÷", ("Average estimate", eps(now["eps_estimate"])), "− 1 =",
                      ("Surprise", f"{now['surprise_pct']:+.0f}%"))
             if eps_cur != s.cur:
@@ -168,7 +168,7 @@ with a:
         st.markdown("Analysts forecast " + ("income, then take off costs, losses and tax" if s.is_bank else "sales, then take off costs, interest and tax") + ". What's left is profit. Profit ÷ number of shares is the **EPS estimate**.")
         sales = (((s.analyst.get("estimates") or {}).get("revenue") or {}).get("+1y") or {}).get("avg", float("nan"))
         if c and not s.is_bank and eps_cur == s.cur and ok(sales) and has_eps and ok(c["shares"]):
-            equation(("Sales estimate", money(sales, s.cur), by), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=",
+            equation(("Sales estimate", money(sales, s.cur), by), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=" if abs(sales * round(nxt["avg"] * c["shares"] / sales, 3) / (round(c["shares"] / 1e9, 2) * 1e9) / nxt["avg"] - 1) < .002 else "≈",
                      ("EPS estimate", money(nxt["avg"], s.cur), by))
         with st.expander("What they look at, and why it matters"):
             rows = lambda x: st.table(pd.DataFrame(x, columns=["Factor", "Why it matters"]).set_index("Factor"))  # noqa: E731

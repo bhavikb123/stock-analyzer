@@ -49,6 +49,6 @@ def test_the_page_shows_them_and_beta_follows_from_the_swings(bank):
     for name, _, _, _, who in fundamentals.KEY_RATIOS.values():
         assert (name in names) == (who in ("all", "bank" if bank else "company")), name
     assert f"The {8 if bank else 10} most important ratios" in [x.value for x in at.subheader]
-    assert "Beta: how much of that risk comes from the market" in said and "beta sets the return investors need" in said
+    assert "Beta: how much it moves when the market moves" in said and "beta sets the return investors need" in said
     p = fundamentals.beta_parts(u["prices"][tk], u["market"])
     assert p["stock"] / p["market"] * p["correlation"] == pytest.approx(p["beta"])

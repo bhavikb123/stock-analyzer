@@ -81,7 +81,7 @@ def implied_prices(company: dict, typ: pd.Series) -> dict[str, float]:
 
 def peer_value(company: dict, typ: pd.Series) -> float:
     """The average of those prices. On 505 US companies in 2011 to 2025, the average of the two was closer to the share price than P/E
-    alone, in the earlier years and the later ones (research/weights_study.py). On one day in December 2026 it was about a tie (multiples_study.py)."""
+    alone, in the earlier years and the later ones (research/weights_study.py). On one day in December 2026 P/E alone was closer, except for companies over $100 billion, where it was a tie (multiples_study.py). We went with the 15 years."""
     got = implied_prices(company, typ)
     return sum(got.values()) / len(got) if got else float("nan")
 
@@ -137,7 +137,7 @@ TOO_FAR = 5         # beyond this many times the size, passing the other three i
 ALIKE = {
     "Business": "A rival on our own list, or a company Yahoo Finance puts in the same industry. We made the list from annual reports, and the table says what they compete in. They share customers, costs and risks.",
     "Size": f"Between half and twice the market value. Giants are safer but have less room to grow. More than {TOO_FAR} times bigger or smaller is never a close match.",
-    "Growth": f"The sales growth analysts expect next year, within {POINTS_LIMIT * 100:.0f} points. Forward P/E looks ahead, so growth should too: across 128 companies, a higher P/E went with faster expected growth, but not with faster growth in the latest quarter.",
+    "Growth": f"The sales growth analysts expect next year, within {POINTS_LIMIT * 100:.0f} points. Forward P/E looks ahead, so growth should too: across 484 S&P 500 companies, a higher forward P/E went with faster expected growth.",
     "Margin": f"Operating margin over the last 12 months within {POINTS_LIMIT * 100:.0f} points. Companies that keep a similar share of each sale tend to run a similar business.",
 }
 ROE_CHECK = f"Return on equity within {POINTS_LIMIT * 100:.0f} points. Banks that earn a similar profit on their owners' money tend to run a similar business."

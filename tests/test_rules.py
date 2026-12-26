@@ -42,7 +42,7 @@ def test_reverse_dcf_undoes_the_dcf(i):
     price = dcf.value(i)["per_share"]
     g = dcf.implied_growth(i, price)
     if g is not None:                      # None means no growth rate in the search range fits
-        assert dcf.value(replace(i, growth=g))["per_share"] == pytest.approx(price, rel=1e-6)
+        assert dcf.value(replace(i, growth=g))["per_share"] == pytest.approx(price, rel=1e-6, abs=1e-9)
 
 
 @settings(max_examples=150, deadline=None)

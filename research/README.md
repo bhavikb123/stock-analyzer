@@ -1,77 +1,116 @@
 # Where the formulas come from
 
-Three studies stand behind the app. The first two set its starting numbers, and the third checks whether a rule can beat the index.
-All use free data, and you can rerun them.
+These studies set the app's default numbers and check them. All use free data, and you can rerun them. Only totals are saved here, never the
+downloaded prices, targets or filings.
+
+| Part | Scripts |
+|---|---|
+| 1. The forecast | `forecast_study.py`, `factor_study.py`, `analyst_study.py` |
+| 2. The valuation | `weights_study.py`, `growth_study.py`, `valuation_study.py`, `multiples_study.py` |
+| 3. The scorecard | `scale_study.py` |
+| 4. Beating the index | `index_study.py` |
 
 ## 1. The forecast
 
 ```bash
 python research/forecast_study.py download   # price histories, once (several minutes)
+python research/analyst_study.py download    # past analyst targets, once (about 15 minutes)
+python research/factor_study.py download     # Ken French's factors, once
+python research/analyst_study.py             # how right analysts were, writes analyst_results.json
+python research/factor_study.py              # size, value and momentum, writes factor_results.json
 python research/forecast_study.py race       # compares versions of the formula, 1996-2011 only
-python research/forecast_study.py            # tests the app's formula on 2013 onward, writes results.json
+python research/forecast_study.py            # tests the default formula on 2013 onward, writes results.json
 ```
 
-**The formula**
+**The default formula**
 
-- Direction: `10-year bond yield + beta × equity risk premium` (CAPM).
+- Direction, 80%: `10-year bond yield + beta × equity risk premium + half × (size + value + momentum)`. Each of the three is what that group has paid
+  since 1963, times how much the stock moves with it (2 years of 5-day returns, pulled a third of the way to 0). This is a simpler version of the Carhart four-factor model: beta is measured on its own, as in CAPM, and the premiums count at half.
+- Direction, 20%: analysts' 12-month price targets, plus the dividend yield, because targets leave dividends out.
 - Swings: `recent^0.5 × year^0.2 × 32%^0.3`, a weighted geometric average. *Recent* is the stock's volatility over the last 3 months,
   *year* is its last 12 months, and 32% is typical for a large US stock in 1996 to 2011.
 - Shape: 5,000 futures built from the stock's own past daily surprises, with bigger moves on earnings days (tested separately, below).
 
-**Why this one.** Every choice was made on forecasts from 1996 to 2010, which had all played out by the end of 2011.
-Only then was the formula tested on 2013 onward. Forecasts are for companies that were in the S&P 500 on that date, not today's winners.
-Scores use the Winkler interval score, which rewards ranges that are both narrow and right.
+Canadian listings use French's North American factors (US and Canada, from 1990) after his US ones. That was only tested on US companies.
 
-| Expected volatility, one year ahead, 1996-2010 (3,957 forecasts) | Held the real price (goal 80%) | Score against the app's (95% interval) |
-|---|---|---|
-| **The app's mix (50 / 20 / 30)** | 81.0% | |
-| The same, made 5% narrower | 78.7% | 0.1% better (-0.3 to 0.6) |
-| The same, as a plain average | 81.9% | 1.0% worse (-1.4 to -0.6) |
-| Equal parts | 81.2% | 0.2% worse (-0.5 to 0.2) |
-| No typical stock (71 / 29 / 0) | 79.2% | 3.3% worse |
-| Last 3 months only | 78.7% | 3.6% worse |
-| Typical stock only | 80.9% | 4.8% worse |
-| Last year only | 80.1% | 5.7% worse |
+**The result.** Forecasts are for companies that were in the S&P 500 on that date, not today's winners. Ranges and results are total returns, with dividends
+counted in both.
 
-- **Mixing matters. The exact weights don't.** Equal parts did as well, within luck.
-- **No trim.** Up to December 2026 the app made every range 5% narrower. These older years don't support that: the gain is within luck,
-  and without it the 80% range is closer to 80%. So it was removed.
-- **Geometric, not plain.** A plain average is easier to check by hand but did slightly worse. The app shows the sum either way.
-
-| Expected return, same forecasts | Score against CAPM (95% interval) | Middle typically missed by |
-|---|---|---|
-| **CAPM** | | 21.5% |
-| The same return for every stock (beta of 1) | the same (-0.2 to 0.1) | 21.3% |
-| Bond yield only | 1.0% worse (-2.1 to 0.1) | 22.5% |
-| The stock's own last 3 years continue | 17.2% worse (-20.9 to -13.9) | 23.4% |
-
-So the honest case for CAPM is that it's far better than assuming the past repeats. It wasn't better than giving every stock the same return.
-We keep it because it's the standard way to price risk and it costs nothing.
-
-The first version 4 formula, GARCH(1,1), was in an earlier race on the same data (code in commit `6c6feaa`). The mix scored about 5%
-better on the older years and tied it on the newer ones. It replaced GARCH because it's as accurate and far easier to explain.
-
-**The result on years it had never seen.** Ranges and results are total returns, with dividends counted in both. The app takes the dividend yield out before it shows a share price.
-
-| Range | Forecasts | Held the real price (goal 80%) | 95% interval | Textbook | Better by | Typical width, ours / textbook |
+| Range | Forecasts from 2013 on | Held the real price (goal 80%) | 95% interval | Textbook | Better by | Typical width, ours / textbook |
 |---|---|---|---|---|---|---|
-| 1 month | 3,648 | 81.3% | 79.0 to 83.4% | 82.9% | 2.4% | 20 / 20 points |
-| 3 months | 3,604 | 84.0% | 82.1 to 85.8% | 84.4% | 3.8% | 34 / 36 points |
-| 6 months | 3,538 | 84.4% | 82.6 to 86.2% | 83.7% | 5.9% | 50 / 53 points |
-| **1 year** | 3,407 | **84.3%** | 82.7 to 85.8% | 79.8% | 10.3% | 72 / 80 points |
+| 1 month | 3,648 | 81.4% | 79.2 to 83.6% | 82.9% | 2.4% | 20 / 20 points |
+| 3 months | 3,604 | 84.2% | 82.2 to 86.0% | 84.4% | 4.0% | 35 / 36 points |
+| 6 months | 3,538 | 84.7% | 82.9 to 86.5% | 83.7% | 6.0% | 50 / 53 points |
+| **1 year** | 3,407 | **84.5%** | 82.9 to 86.0% | 79.8% | 10.3% | 73 / 80 points |
 
-The one-year range has been a little too wide lately: 84.3% against a goal of 80%. It stays as it is, because narrowing it now would be
-tuning on the test years.
+*Better by* uses the Winkler interval score, which rewards ranges that are both narrow and right. The one-year range has been a little too wide lately.
+It stays as it is, because narrowing it now would be tuning on the test years.
 
-**The textbook formula** takes the average and volatility of past returns and assumes a bell curve. We give it 3 years, which is the history
-our formula gets and was also its best window on the older years. Up to December 2026 this page used 2 years by mistake while saying 3,
-which made our lead look bigger (18.9%) than it was.
+**The textbook formula** takes the average and volatility of the past 3 years and assumes a bell curve. Three years was its best window, on the older years and on the newer ones.
 
-| Textbook window, one year ahead | Held, 1996-2010 | We score better by | Held, 2013 onward | We score better by |
-|---|---|---|---|---|
-| 1 year | 69.7% | 28% | 67.7% | 30% |
-| 2 years | 74.8% | 22% | 74.8% | 18% |
-| 3 years | 77.2% | 19% | 79.8% | 10% |
+### Do size, value, momentum and analysts help?
+
+**Hardly. They tie with CAPM alone.** We include them because the reasons are well documented, not because they make the forecast sharper.
+
+| One year ahead | Default formula | CAPM alone |
+|---|---|---|
+| Held the real price, 2013 on | 84.5% | 84.3% |
+| Middle typically missed by | 17.3% | 17.3% |
+| Range score, 2013 on | | the same (95% interval -0.3% to 0.5%) |
+| Range score, 1996-2010, without analysts | | 0.5% better (0.3 to 0.7) |
+
+**Size, value and momentum.** Every S&P 500 member got an expected return each month, using only what was known then.
+
+| | Average miss, 1999-2011 (43,530 forecasts) | 2013-2025 (66,943) | Rank correlation with what happened |
+|---|---|---|---|
+| CAPM | 26.66% | 21.97% | .003 and -.009 |
+| **+ half of all three (the app)** | 26.62% | 21.94% | .010 and .010 |
+| + all of all three | 26.64% | 21.94% | .009 and .019 |
+| + momentum only | 26.67% | 21.94% | .013 and .026 |
+
+Since 1963 size paid 1.5% a year, value 3.8% and momentum 7.1%. We count half, because [McLean and Pontiff](https://doi.org/10.1111/jofi.12365) found that 97 such patterns
+paid 58% less after they were published.
+
+**Analysts.** We checked 155,990 targets from 276 firms on 606 companies against the share price a year later.
+
+- A typical target was **19.9%** away.
+- **Newer targets are better.** Letting a target's weight halve every 90 days cut the average miss from 22.8% to 21.7% (2013-2018) and from 28.6% to 28.0% (2019-2025).
+- **Firms differ by 1 to 2 points.** Among the 25 with enough targets in both periods, good ones partly stayed good (rank correlation .40). Weighing firms by their record changed the average miss
+  by 0.01 points at most. The app does it a little, and shows each firm's usual miss.
+- **Small firms weren't worse** than the rest (2,902 targets).
+- **Why 20%.** Mixed with a steady 5% a year, which is about what the formula expects, 0 to 10% was best in 2013-2018 (19.8%) and 20% in 2019-2025 (26.4%, against 26.5% without). All the differences are tiny, and the choice was made with these years in view.
+
+Targets start in 2012, so they count in 79% of the one-year forecasts from 2013 on and in none of the older ones. Firms' records are the ones known at the start of each year.
+Yahoo's list of firms is often weeks older than its plain average. When its newest target is over 30 days old, the app takes how far the weighting moves the list's own average and moves today's plain average by the same. With fewer than 5 firms it uses the plain average.
+
+### Which mix of swings?
+
+Chosen on forecasts from 1996 to 2010, which had all played out by the end of 2011.
+
+| Expected volatility, one year ahead (3,957 forecasts) | Held the real price (goal 80%) | Score against the app's (95% interval) |
+|---|---|---|
+| **The app's mix (50 / 20 / 30)** | 81.2% | |
+| The same, made 5% narrower | 78.8% | 0.2% better (-0.3 to 0.6) |
+| Equal parts | 81.4% | 0.1% worse (-0.4 to 0.2) |
+| The same, as a plain average | 82.0% | 1.0% worse (-1.4 to -0.6) |
+| No typical stock (71 / 29 / 0) | 79.3% | 3.2% worse |
+| Last 3 months only | 78.7% | 3.5% worse |
+| Typical stock only | 81.0% | 4.9% worse |
+| Last year only | 80.3% | 5.6% worse |
+
+Mixing matters. The exact weights don't: equal parts did as well, within luck.
+
+| Expected return, same forecasts | Score against the app's (95% interval) | Middle typically missed by |
+|---|---|---|
+| **CAPM + size, value and momentum (the app, without analysts)** | | 21.4% |
+| CAPM alone | 0.5% better (0.3 to 0.7) | 21.5% |
+| The same return for every stock (beta of 1) | 0.5% better (0.2 to 0.7) | 21.3% |
+| Bond yield only | 0.5% worse (-1.6 to 0.6) | 22.5% |
+| The stock's own last 3 years continue | 16.7% worse (-20.3 to -13.3) | 23.4% |
+
+So what matters is not assuming that the past repeats. Among the sensible choices, no one stands out.
+
+### More about the range
 
 **Why 80%.** A range that never missed would have to run from zero to almost any price. The app shows 80% as the middle ground between
 a 50% range (a coin flip) and a 95% range (rarely wrong, but very wide). On the newer years each was right at least as often as it promised.
@@ -79,10 +118,10 @@ The older years are in brackets, and there the one-year 95% range was slightly o
 
 | Range | Goal 50% | Goal 80% | Goal 95% |
 |---|---|---|---|
-| 1 month | 51.7% (53.2%) | 81.3% (83.0%) | 95.1% (95.4%) |
-| 3 months | 53.1% (53.4%) | 84.0% (83.0%) | 96.2% (94.6%) |
-| 6 months | 55.7% (53.3%) | 84.4% (82.4%) | 96.0% (94.7%) |
-| 1 year | 52.1% (50.3%) | 84.3% (81.0%) | 95.8% (93.7%) |
+| 1 month | 52.0% (53.4%) | 81.4% (83.1%) | 95.3% (95.2%) |
+| 3 months | 54.1% (53.3%) | 84.2% (83.1%) | 96.2% (94.5%) |
+| 6 months | 56.2% (53.5%) | 84.7% (82.7%) | 96.2% (94.4%) |
+| 1 year | 52.3% (50.4%) | 84.5% (81.2%) | 95.9% (93.8%) |
 
 **Earnings days.** Free earnings dates don't go back far enough for the study above, so it leaves them out. We tested that part on the app's 50 companies from 2019 to 2026
 (`forecast_study.py earnings`). They're today's winners, so only compare the columns with each other.
@@ -92,65 +131,74 @@ The older years are in brackets, and there the one-year 95% range was slightly o
 | 1 month, with a report in it | 1,349 | 79.8% | 82.9% | 0.2% better |
 | 1 month, no report | 3,201 | 85.2% | 82.1% | 0.3% better |
 | 3 months | 1,550 | 82.1% | 81.6% | the same |
-| 1 year | 350 | 77.1% | 77.1% | the same |
+| 1 year | 350 | 77.1% | 77.1% | 0.2% worse |
 
 So they hardly change the average result, but a month with a report gets a wider range and a month without one a narrower range, and both come closer to 80%. Expected volatility already
-includes about one report every 63 trading days, so that much is taken out first. Before December 2026 the app didn't do that for one-month ranges, and they were too wide when a report was coming (85.9%).
+includes about one report every 63 trading days, so that much is taken out first.
 
-**The financial crisis.** The averages hide the worst case. One-year forecasts made in 2007 and 2008 held the real price only 62.1% and 67.7% of
-the time (264 and 263 forecasts), and six-month ones made in 2008 only 59.3%. About 36% and 30% of the prices ended *below* the one-year range, and 2% above it,
-because almost everything fell together. The formula had even been chosen on these years.
-In the newer years the worst was 2020, at 78.4%. The Track record page shows this.
+**Crashes.** The averages hide the worst case. One-year forecasts made in 2007 and 2008 held the real price only 62% and 67% of
+the time, and six-month ones made in 2008 only 60%, because almost everything fell together. The formula had even been chosen on these years.
+In the newer years the worst was 2021, at 79%. The Track record page shows this.
 
-**Risky stocks.** The one-year forecasts were split into three equal groups by the volatility the formula expected. The last row is part of the wild group.
+**Risky stocks.** The one-year forecasts from 2013 on, split into three equal groups by the volatility the formula expected. The last row is part of the wild group.
 
 | Group | Expected volatility | Held the real price (goal 80%) | Ended below / above | Older years | Typical width |
 |---|---|---|---|---|---|
-| Calm | under 24.0% | 84.4% | 7% / 9% | 82.3% | 57 points |
-| Normal | 24.0 to 29.7% | 84.3% | 7% / 9% | 77.8% | 72 points |
-| Wild | over 29.7% | 84.2% | 6% / 10% | 82.8% | 94 points |
-| The wildest | over 45% (169 forecasts) | 82.2% | 1% / 17% | 84.2% | 136 points |
+| Calm | under 24.0% | 85.1% | 7% / 8% | 82.6% | 57 points |
+| Normal | 24.0 to 29.7% | 84.6% | 7% / 8% | 78.0% | 73 points |
+| Wild | over 29.7% | 83.8% | 7% / 9% | 83.0% | 96 points |
+| The wildest | over 45% (169 forecasts) | 83.4% | 2% / 15% | 84.4% | 138 points |
 
-The cut points are for 2013 onward. The older years are split into thirds at their own cut points. For the wildest stocks the range is so wide
-that it says little, only 34% landed in the middle half, and almost every miss was a price that rose above the range.
+The older years are split into thirds at their own cut points. For the wildest stocks the range is so wide that it says little.
 
-**What drives the range.** `stockapp/risk.py` splits a stock's variance into the market (beta² × the market's variance), its sector (a sector fund,
-after taking out the market) and the company itself, using 2 years of 5-day moves. The parts add up to 100%. A large stock is part of its own index and
-sector fund, so it's taken out of each one where it's among the ten largest holdings (`stockapp/fund_weights.json`). Smaller holdings, such as
-JPMorgan in the S&P 500 at under 2%, stay in, which hardly changes the answer. Shopify is 26% of its sector fund: with it left in, the sector seemed to explain
-45% of its swings, and without it 21%. A sector that moved the opposite way gets 0%. The split explains the range after the fact and doesn't change it. Each past miss is split the same way into the market, earnings days and the rest.
-
-The middle of the one-year range was typically 17% away from the real price. The range is useful. The middle is a rough guide.
+**What drives the range, and what caused a miss.** `stockapp/risk.py` splits a stock's swings into three parts, using 2 years of 5-day moves: the whole market (beta² × the market's variance), its
+industry (a fund such as SMH for chip makers, after taking out the market) and the company itself. The parts add up to 100%. Each past miss is split the same way, and the largest part is called its main cause.
+A large stock is part of its own index and fund, so it's taken out of each one where it's among the ten largest holdings (`stockapp/fund_weights.json`). An industry that moved the opposite way gets 0%
+of the swings. The split explains the range after the fact and doesn't change it.
 
 **Limits.** Only companies in the S&P 500 were tested, so the results may not carry over to the Canadian stocks in the app.
 Free price data leaves out some companies that went bust or were bought, so the real result would be a little worse.
 One-year forecasts made a month apart overlap, so there's less independent evidence than the counts suggest, and the one-year intervals above are a little too narrow.
+The analysts' past targets are for companies in the list we could still find on Yahoo.
 
 ## 2. The valuation
 
 ```bash
-python research/valuation_study.py          # growth and margins
-python research/weights_study.py            # weights and the return on new money (run forecast_study.py first)
+python research/growth_study.py             # how fast sales growth fades
+python research/valuation_study.py          # profit margins
+python research/weights_study.py            # weights, peers and the return on new money (run forecast_study.py first)
 python research/weights_study.py --today    # the app's DCF against today's price for the 50 big companies
-python research/weights_study.py --peers    # how today's peers were picked
+python research/multiples_study.py          # P/E and EV/EBITDA against today's prices
 ```
 
-### Growth and margins
+### Sales growth
 
-This uses SEC filings from US companies with sales of at least $5 billion, starting in 2011 to 2020, each followed for five years.
+The old rule took a third of next year's expected growth and two thirds of a typical 4%, every year. That was far too low for a company like NVIDIA, which has grown fast before.
+SEC filings show why. These are the middle companies with sales over $1 billion, starting in 2011 to 2020:
 
-| Guess for the next five years of sales growth | Miss, 2011-2015 starts | Miss, 2016-2020 starts |
-|---|---|---|
-| Next year's growth keeps going | 7.8 points | 10.7 points |
-| Half next year's growth, half 4% | 5.2 | 6.3 |
-| **A third next year's growth, two thirds 4%** | **5.0** | **5.4** |
-| 4% for everyone | 6.3 | 5.7 |
+| Growth in the next five years | Year 1 | Year 2 | Year 3 | Year 4 | Year 5 |
+|---|---|---|---|---|---|
+| Growing over 20%, and did so in the last year and the last 3 years too | 34% | 19% | 15% | 14% | 12% |
+| Growing over 20%, but under 10% the year before | 31% | 12% | 1% | 2% | 6% |
+| Everyone else | 3% | 4% | 4% | 4% | 4% |
 
-The study uses what growth turned out to be next year, because free data has no old analyst forecasts. Real forecasts would miss by more.
-The rule also holds for fast growers. Of the companies that had grown over 15% a year for three years and again the next year, no weight missed by less.
+**The rule.** Year 1 is what analysts expect next year. After that, a fifth of what's above the company's *lasting rate* is left each year.
+The lasting rate is 4%, plus 0.3 times the growth it has already proven: the lower one of its growth last year and over the last 3 years, counted up to 40%.
+NVIDIA in December 2026 goes 72%, 27%, 18%, 16%, 16%, an average of 28.4% a year.
 
-Growth above 40% counts as 40%. After a year like that (190 cases, 145 companies) the middle company grew 15% a year over five years. The rule missed by 9.1 points with the cap at 40%, 10.0 at 60% and
-13.0 without one. Averaging this year's and next year's growth didn't help either (5.3 against 5.1 points).
+| Average miss in years 2 to 5, points a year | All, 2011-2016 starts | All, 2017-2020 starts | Proven fast growers, 2011-2016 | 2017-2020 |
+|---|---|---|---|---|
+| **The app** | 6.8 | **6.1** | **11.0** | **8.4** |
+| The old rule | **6.6** | 7.2 | 11.3 | 9.0 |
+| 4%, whatever it has proven | 6.7 | 6.4 | 13.2 | 11.6 |
+| Next year's growth lasts | 10.1 | 13.4 | 19.2 | 20.7 |
+
+It's better for proven fast growers and in the later years, and slightly worse for everyone in the earlier ones. There are 259 cases of proven fast growers, so that part rests on little data.
+The study uses what growth turned out to be in year 1, because free data has no old analyst forecasts, so years 2 to 5 are the fair test.
+
+### Profit margins
+
+US companies with sales of at least $5 billion.
 
 | Guess for the profit margin five years later | Miss, all 3,301 cases | Miss, when a year was under half the latest margin (421) |
 |---|---|---|
@@ -171,145 +219,91 @@ There's no official formula. We read what professionals do, then tested mixes ou
 | [Liu, Nissim and Thomas](https://business.columbia.edu/sites/default/files-efs/pubfiles/318/Equity_Valuation_Using_Multiples.pdf) | Multiples of forecast profit explain prices best, and peers from the same industry help |
 | [Kaplan and Ruback](https://nber.org/papers/w4724) | In 51 large buyouts, a DCF was at least as accurate as comparing companies |
 | [Brownen-Trinh and others, 2023](https://www.bayes.city.ac.uk/__data/assets/pdf_file/0010/729694/Brownen-Trinh-et-al-2023-How-equity-research-analysts-value-banks.pdf), bank analysts | Where the whole bank was valued at once (1,764 reports), multiples were used 1,704 times, residual income 80 times and dividend models 94 times. A report can use more than one |
-| [McKinsey](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) | Pick peers with similar growth and return on capital, even if few, and use forward multiples. It prefers a DCF as the main method. It also calls P/E flawed, because debt and one-off items distort it, and prefers EV/EBITA. We use P/E because beginners can follow it, and show EV/EBITDA next to it as a check |
+| [McKinsey](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) | Pick peers with similar growth and return on capital, even if few, and use forward multiples. It prefers a DCF as the main method. It also calls P/E flawed, because debt and one-off items distort it, and prefers EV/EBITA. We use P/E because beginners can follow it, and average it with EV/EBITDA |
 | [Ben-David and Chinco, NBER 2024](https://www.nber.org/system/files/working_papers/w32942/w32942.pdf) | In 513 analyst reports, 74.1% priced a stock against its peers, 63.5% against its own past P/E and 30.2% with a DCF or dividend model. **The starting weights come from here** |
 | [CFRA on Apple, March 2026](https://go.cfraresearch.com/hubfs/Events/FUND_LGen_stockreport_AAPL_20260324.pdf) | A $310 target at 32.5 times expected profit, against a usual 28 to 29 times, with a DCF as support |
 | [Yin, Peasnell and Hunt](https://www.research.lancs.ac.uk/portal/en/publications/how-do-sellside-analysts-obtain-priceearnings-multiples-to-value-firms(27f8ea5b-42ef-4857-99fe-79165f84dfb4).html) | Analysts start from a firm's own past multiple, then go higher for better growth and lower for more risk |
 | [OTP Bank's method](https://www.otpbank.hu/static/elemzesikozpont/other/elemzesek/12826_equityvaluationmethodology.pdf) | A target can be a weighted average, and the reason for the weights must be explained |
 | [Henry Fund, University of Iowa, on Apple, Nov 2025](https://henryfund.tippie.uiowa.edu/sites/henryfund.tippie.uiowa.edu/files/2025-11/f25_AAPL.pdf) | 50% DCF, 30% dividends, 20% peers. Its DCF gave $206 when the price was about $270 |
 
-Our test valued 562 US companies (3,461 company-years, priced in March 2011 to 2025) with the app's DCF and with the P/E of the three most alike companies in their industry.
-As in the app, each peer counts once for every check it passes, and once at most if it's over 5 times bigger or smaller or over 30 points apart in margin.
-That last limit is a judgement too: it hardly changed this test, but without it American Express, with a 19% margin, was 40% of Visa's peer value, with 66%. The table shows the middle gap to the share price. Lower is closer.
+**The default weights come from the study of analysts, not from our test.** 74.1% of 513 reports used peers, 63.5% the stock's own past and 30.2% a DCF or dividend model. Scaled to 100% in steps of 5, that's 45%, 35% and 20%.
+The study counts how often each method is used, not how much weight it gets, so the scaling is our own step. Every company starts there, because one rule with a stated source is easier to explain than several fitted ones.
+Analyst targets start at 0%, because they're built from the same methods and would count them twice.
 
-| Weight on the DCF | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 80% | 100% |
-|---|---|---|---|---|---|---|---|---|---|
-| Growing under 10% a year (2,367) | .321 | .308 | .300 | .298 | **.295** | .299 | .301 | .316 | .350 |
-| - no close peer (754) | .340 | .326 | .316 | .313 | **.301** | .311 | .316 | .338 | .364 |
-| - one or two close peers (1,236) | .316 | .302 | .292 | .291 | .288 | **.287** | .290 | .300 | .334 |
-| - three close peers (377) | .292 | **.278** | .281 | .297 | .295 | .310 | .319 | .341 | .380 |
-| Growing over 10% a year (1,094) | **.384** | .384 | .394 | .397 | .398 | .405 | .414 | .447 | .515 |
-| - no close peer (523) | **.418** | .425 | .450 | .453 | .464 | .472 | .473 | .511 | .586 |
-| - one or two close peers (478) | .399 | .381 | **.374** | .376 | .380 | .379 | .387 | .393 | .458 |
-| - three close peers (93) | **.201** | .203 | .206 | .222 | .233 | .251 | .291 | .358 | .417 |
-| A loss in the last 4 years (319) | .435 | **.424** | .456 | .445 | .450 | .448 | .449 | .501 | .558 |
+Then we checked the weights on 562 US companies (3,461 company-years, priced in March 2011 to 2025). The tables show the middle gap to the share price, as a log ratio: .30 is about 35%. Lower is closer.
+On the 395 companies (2,332 company-years) where all three methods have an answer:
 
-Bold marks the smallest gap in each row. With two methods, 10% to 50% DCF was within about one point of the best for slower growers, and less was better for fast ones. So moving weights around hardly helped. A third method did.
+| Weights: DCF / peers / own past | Under 10% growth, 2011-2018 | 2019-2025 | All years | Over 10%, 2011-2018 | 2019-2025 | All years | Over $100B, all years |
+|---|---|---|---|---|---|---|---|
+| 100 / 0 / 0 | .296 | .358 | .334 | .425 | .464 | .457 | .336 |
+| 0 / 100 / 0 | .245 | .327 | .302 | .333 | .350 | .347 | .268 |
+| 40 / 60 / 0 | .242 | .306 | .277 | .318 | .372 | .361 | .264 |
+| **20 / 45 / 35 (the app)** | .193 | .254 | **.227** | .268 | .305 | **.293** | **.183** |
+| A third each | .202 | .263 | .238 | .270 | .299 | .296 | .191 |
+| 10 / 45 / 45 | .187 | .246 | .222 | .255 | .287 | .277 | .183 |
 
-**The third method: the stock's own usual P/E.** Analysts compare a stock with its own past nearly as often as with its peers, and the app didn't. It takes the middle P/E of the last 5 years, once a month, times the profit per share of the last 4 reported
-quarters. It needs 12 quarters, and months with a loss, a P/E under 4 or one over 100 are skipped. If more than 4 months in 10 are skipped, or the company reports in another currency than its share price, the method drops out.
-It also drops out when analysts expect over twice the profit of those 4 quarters, or under half. Then they weren't a normal year: Merck earned $3.12 a share after two loss-making quarters, with $8.86 expected. That limit is a judgement we couldn't test, because old estimates aren't free.
-
-**The starting weights come from the study, not from the test.** 74.1% of 513 reports used peers, 63.5% the stock's own past and 30.2% a DCF or dividend model. Scaled to 100% in steps of 5, that's 45%, 35% and 20%. The study counts how often each
-method is used, not how much weight it gets, so the scaling is our own step. Every company starts there, because one rule with a stated source is easier to explain than several fitted ones.
-The page then shows whether each method suits the company: a steady operating margin and growth under 10% for the DCF, a close match among the peers, and growth and a P/E close to their past for the own P/E.
-
-Then we checked it on 395 companies (2,331 company-years) where all three have an answer. Middle gap to the share price:
-
-| Weights: DCF / peers / own past | Under 10% growth, 2011-2018 | 2019-2025 | All years | Over 10%, 2011-2018 | 2019-2025 | All years |
-|---|---|---|---|---|---|---|
-| 40 / 60 / 0 (before, slower growers) | .258 | .314 | .288 | .298 | .374 | .365 |
-| 20 / 80 / 0 (before, fast growers) | .271 | .319 | .299 | .308 | .368 | .359 |
-| **20 / 45 / 35 (the app)** | .205 | .259 | **.237** | .278 | .312 | **.305** |
-| A third each | .217 | .268 | .241 | .283 | .314 | .309 |
-| 10 / 45 / 45 | .208 | .249 | .233 | .261 | .286 | .282 |
-
+- **Three methods beat one or two. The exact weights hardly matter.**
 - **Part of the gain is built in.** A usual P/E comes from the stock's own old prices, so it follows the price more than the other two. It also can't tell if a stock was always too expensive.
-- **For banks and insurers it made no clear difference:** .179 against .185 to .188 for banks (13 of the 15 have enough history), and .201 against .195 to .212 for insurers (33 of 40).
-- **It fails when buyers change their minds.** In December 2026 Salesforce cost 9 times its profit, against 31 usually, so this method says it's worth 3.6 times its price. The page then says the value is shaky and why. Dropping such cases didn't make the test closer.
-- **After a recent loss, every mix missed by about half again as much.** So the app says plainly that the value isn't reliable.
-- **Far from the price with no close peer means "not reliable".** The limit is the distance 3 in 4 values stayed within. It's a judgement.
+- **For banks and insurers it made no clear difference:** .179 against .185 to .188 without the own P/E for banks, and .201 against .195 to .212 for insurers. They start at the same weights as everyone else.
+- **Close to the price isn't the same as right.** No mix could tell which stocks would beat the index over the next 1, 3 or 5 years (rank correlations between -.06 and .00).
 
-**Growth is what analysts expect next year.** Before, the peer check used the latest quarter's growth. Forward P/E looks ahead, so growth should too. Across 128 companies in the app in December 2026, the rank correlation between forward P/E and
-growth was .40 with next year's expected sales growth and .02 with the latest quarter's. For margin it was .03, so margin says how alike two businesses are more than what they should cost. The test above still uses past growth, because old estimates aren't free.
+**The stock's own usual P/E** is the middle P/E of the last 5 years, once a month, times the profit per share of the last 4 reported quarters. It needs 12 quarters. Months with a loss, a P/E under 4 or one over 100 are skipped, and if that's more than
+4 in 10 the method drops out. It also drops out when the company reports in another currency than its share price, or when analysts expect over twice or under half the profit of those 4 quarters, because then they weren't a normal year. That limit is a judgement.
 
-**Apple's peers.** Google passes three of the four checks and Microsoft two. We also looked at Meta (sells ads, margin fits), Amazon (size fits), Samsung (Yahoo has no forward P/E), and Sony, Dell and HP (tiny next to Apple).
+**Peers use two price tags: forward P/E and EV/EBITDA.** P/E ignores debt, and EV/EBITDA counts it. On 505 companies (2,886 company-years), the average of the two came closer to the share price than P/E alone:
 
-**How the peers are averaged.** A plain middle value ignored how alike they were. In 21 of the app's 45 three-peer lists, the least alike peer set the number. Now each one counts once per check it passes. A company that passes none doesn't count, and with fewer than two that do, there's no peer value.
+| Gap to the share price, middle / average | 2011-2018 | 2019-2025 | Over $100B | Over 10% growth | All |
+|---|---|---|---|---|---|
+| Peers, P/E only | .299 / .395 | .373 / .461 | .240 / .332 | .391 / .480 | .339 / .437 |
+| **Peers, half and half (the app)** | .270 / .343 | .345 / .429 | .239 / .320 | .374 / .457 | .317 / .398 |
+| Fair value, P/E only | .243 / .335 | .317 / .403 | .200 / .284 | .384 / .456 | .291 / .379 |
+| **Fair value, half and half (the app)** | .226 / .309 | .312 / .388 | .202 / .282 | .371 / .445 | .278 / .360 |
 
-| With the app's weights | 2011-2018 | 2019-2025 | All years |
-|---|---|---|---|
-| **Once per check passed** | .239 | .304 | .284 |
-| The middle one | .242 | .312 | .286 |
-| All the same | .245 | .312 | .284 |
-| Once per check, harmonic average | .233 | .304 | .280 |
+On a single day, December 26, 2026, it didn't help: for 382 S&P 500 companies compared with their whole industry, forward P/E alone was 24% off, EV/EBITDA 35% and the average 28%. For the 93 over $100 billion, P/E and the average tied at 27%.
+We went with the 15 years. Banks and insurers use P/E only, because debt is their raw material.
 
-So it's about as accurate as the middle one. We use it because the reader can see how much each peer counts. The harmonic average was slightly closer, but it's harder to follow and check by hand.
-A P/E over 100 is left out, as in the test. On the page, a peer over 5 times bigger or smaller counts once at most, however many checks it passes. Otherwise BJ's ($12 billion) would count the most for Costco ($467 billion).
-
-**The model for banks and insurers** uses return on common equity: profit after preferred dividends ÷ the average equity of ordinary shareholders. For Goldman Sachs that gives a figure close to the 15% it reports. The value is then moved
-forward from the report date to today, by the return owners need less the dividends paid. The test below doesn't do that, because it values each bank soon after its report.
-
-**For banks and insurers** the test has 15 banks (164 company-years) and 40 insurers (387), without health plans. For banks nearly every mix did about equally well (.166 to .176 up to 90% for the model).
-For insurers 20% to 90% was within about two points (.214 to .237). They start at the same 20 / 45 / 35 as everyone else. Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
-
-**How far to trust one value.** Banks sit closer to their value than other companies do, so each group has its own limits. Past the first the app says the value is shaky, and past the second that there's no reliable one.
+**How far to trust one value.** Past the first limit the app says the value is shaky, and past the second that there's no reliable one. Banks sit closer to their value than other companies do.
 
 | Times away from the price | 3 in 4 values were closer than | 92 in 100 were closer than | Limits in the app |
 |---|---|---|---|
-| Companies | 1.73 | 2.43 | 1.75 and 2.45 |
+| Companies | 1.68 | 2.35 | 1.7 and 2.35 |
 | Banks | 1.38 | 1.60 | 1.4 and 1.6 |
 | Insurers | 1.51 | 1.89 | 1.5 and 1.9 |
 
-It also says shaky when the methods are over 2 times apart (36% of cases), because those missed by .384 against .243 for the rest, or when today's P/E is over 1.5 times away from the usual one. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers,
-though it also owns railways and factories, so treat its value with extra care.
+It also says shaky when the methods are over 2 times apart (35% of cases), because those missed by .349 against .248 for the rest, or when today's P/E is over 1.5 times away from the usual one. After a loss in the last 4 years every mix missed by far more,
+so the app says plainly that the value isn't reliable. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers, though it also owns railways and factories, so treat its value with extra care.
 
-**Close to the price isn't the same as right.** No mix could tell which stocks would beat the index over the next 1, 3 or 5 years (rank correlations between -0.03 and 0.04).
+### The DCF
 
-### What changed in the DCF for version 5
+It starts from this year's expected sales, follows the growth and margin rules above, and uses debt and cash from the newest quarter, without leases. These choices need a reason:
 
-| Change | Why | Middle value ÷ price, 45 non-banks |
-|---|---|---|
-| Version 4 | | 0.56 |
-| Return on new money after year 10 starts at 15%, or 20% with margins above 20% (before: 3 points above the discount rate, at least 10%) | Six to ten years on, big companies earned 13% to 24%, and 18% to 32% with high margins. The ranges depend on how missing takeover figures are treated. We start a little above the low end, because failed companies are missing. Starting at 18% instead of 20% would lower Apple's DCF by about 1.5% | 0.61 |
-| Time since the last annual report now counts | A report can be a year old, and the old version discounted as if it came out today | 0.58 |
-| Both | | 0.64 |
-| It starts from this year's expected sales. Before, next year's growth was applied to the last annual report, so this year's own growth was never counted | Analysts expected NVIDIA's sales to grow 96% this year and 72% next year. Only the 72% was used, and a year too early | |
-| Growth over 40% counts as 40% (before: 60%), and margins under half the latest are left out | See the tables above | |
-| Long-term investments are counted, such as Apple's $80 billion of bonds and Coca-Cola's $20 billion of stakes in its bottlers | Operating profit leaves out what they earn, so they were counted nowhere. Left out for health insurers and GE, which hold them to pay insurance claims | |
-| Debt, cash and long-term investments come from the newest quarter (before: the last annual report) | They have to match today's share count. Companies borrow to buy back shares or other businesses, and the old way missed the debt. Amazon's DCF went from about $76 to $67 and Abbott's from $87 to $76 | |
-| Leases aren't counted as debt | Yahoo includes them, but operating profit is already after rent, so the rent was counted twice. McDonald's DCF went from $256 to about $273. Finance leases come out too, because Yahoo doesn't always show them apart | |
-| When sales jumped over 20% this year and analysts expect them to fall next year, the margin is the last 12 months' (before: the average of 3 annual reports) | That pattern usually means a price moved, such as oil's, and margins move with it. Enbridge's sales rose 41% while its margin fell from 18% to 13%, so the old way gave C$75 a share, and this gives C$38. It applies to Exxon, Chevron, Enbridge, Suncor and Canadian Natural, and the page calls those values shaky | |
-| All of them | | **0.75** |
+- **Return on new money after year 10** starts at 15%, or 20% with margins above 20%. Six to ten years on, big companies earned 13% to 24%, and 18% to 32% with high margins. The ranges depend on how missing takeover figures are treated.
+- **When sales jumped over 20% this year and analysts expect them to fall next year,** the margin is the last 12 months'. That pattern usually means a price moved, such as oil's, and margins move with it. The page calls those values shaky.
+- **Banks and insurers** get a model of the profit they earn above what owners ask for, on common equity. In our test it has 15 banks (164 company-years) and 40 insurers (387), without health plans.
 
-The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 12 of the 45 are now above.
-A gap below has become normal. These are the middle values for US companies worth over $100 billion in the same test:
+On December 26, 2026 the middle DCF for the 45 big non-banks was **0.83 times the price**, and 15 of them were above it. We don't bend the numbers to close the gap. A gap below has become normal. These are the middle values for US companies worth over $100 billion in the same test:
 
-| March of | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| DCF ÷ price | 1.64 | 1.73 | 1.36 | 1.03 | 1.25 | 1.16 | 0.75 | 1.02 | 1.30 | 0.85 | 0.80 | 0.94 | 0.76 | 0.66 |
-| P/E | 17 | 18 | 17 | 20 | 20 | 21 | 28 | 23 | 22 | 34 | 28 | 27 | 30 | 31 |
-| 10-year rate | 2.2% | 1.9% | 2.7% | 1.9% | 1.8% | 2.4% | 2.7% | 2.4% | 0.7% | 1.7% | 2.3% | 3.5% | 4.2% | 4.2% |
-| Companies | 11 | 14 | 15 | 21 | 19 | 19 | 23 | 25 | 24 | 37 | 43 | 42 | 49 | 46 |
-
-Prices rose faster than profits. Rates are only part of it: in 2021 they were lower than in 2012 and the DCF was already below the price. The early years hold few companies, and which ones are that big changes.
-Buybacks aren't added, because they split the same value over fewer shares after spending the cash.
+| March of | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| DCF ÷ price | 1.39 | 1.13 | 1.44 | 1.14 | 0.79 | 1.07 | 1.43 | 0.90 | 0.85 | 1.06 | 0.82 | 0.69 |
+| P/E | 17 | 20 | 19 | 21 | 28 | 22 | 22 | 33 | 26 | 26 | 28 | 31 |
+| 10-year rate | 2.7% | 1.9% | 1.8% | 2.4% | 2.7% | 2.4% | 0.7% | 1.7% | 2.3% | 3.5% | 4.2% | 4.2% |
 
 ### Peers
 
-For each company we list its direct rivals and count how many of the four checks below each one passes (`--peers`). Share prices and P/E ratios play no part. The list holds the two or three that pass the most.
-A rival with one tick is only there when it's in the same business and few others pass two, such as Keurig Dr Pepper for Coca-Cola or AMD for NVIDIA. It counts for less.
+`stockapp/peers.json` lists two to four rivals for each of the app's 66 companies: what they compete in, why they were picked, a source with a link, and who we left out and why.
+Most sources are the company's own annual report. For 123 of the 194 pairs, the source names the other company, sometimes only as a peer for pay or performance. The rest are our judgement. Share prices play no part.
 
-On Dec 26, 2026, 171 of the 185 peers passed at least two checks. Oracle, AMD and Coca-Cola have fewer than two that do.
+The page then checks each peer on four things: the same business (same industry on Yahoo Finance, or a rival from our list), a size between half and twice, next year's expected growth within 5 points, and margin within 5 points (return on equity for banks).
+Each peer counts once for every check it passes. One that passes none doesn't count, and with fewer than two there's no peer value. A peer over 5 times bigger or smaller, or over 30 points apart in margin, counts once at most. A P/E or EV/EBITDA over 100 is left out.
+Three ticks make a close match, if one of them is the business and the size and margin aren't far apart.
 
-- **Apple:** Google (phones, 3 of 4) and Microsoft (computers, 2 of 4). Meta passed one check and sells ads, so it's out. Amazon passed two, but not on business.
-- **Microsoft, Google and Amazon:** each other, the three big cloud companies. Apple joins for Microsoft and Google, Costco for Amazon.
-- **Tesla:** GM, Toyota and BYD, the biggest maker of electric cars. All are over 5 times smaller, so nothing matches.
-- **Coca-Cola:** Pepsi, Monster and Keurig Dr Pepper, the other big US drinks companies.
-- **JPMorgan:** Morgan Stanley, Citigroup and Bank of America. It earns 18% a year on its owners' money, like Morgan Stanley. Bank of America earns 11%, so it counts for less, although its business is closer. A bank's P/E follows what it earns, so we kept the same rule as for everyone else.
-- **Disney and Netflix:** each other. Disney adds Comcast (films and theme parks), and Netflix adds Spotify (streaming). Spotify isn't used for Disney, because the two hardly compete.
-- **Home Depot:** Lowe's and Floor & Decor. TJX passed two checks, but sells mostly clothes.
-- **Canadian banks:** each other. They're so alike that nearly every pair passes all four.
-- **Shopify:** Amazon and eBay, where small shops can sell instead. MercadoLibre passed no check.
+On December 26, 2026, 161 of the 194 peers passed at least two checks, and 20 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching. They're the real rivals, but no company is quite like them.
 
-A tick on the page needs the same industry on Yahoo Finance (or a place on our short list of direct rivals from other industries, `RIVALS` in `stockapp/tickers.py`), a size between half and twice,
-next year's expected growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match if one of them is the business, unless one company is more than 5 times the size of the other or their margins are over 30 points apart.
-On Dec 26, 2026, 18 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
+**How the peers are averaged** hardly matters. With the app's weights, once per check passed missed by .288, the middle peer by .286 and a plain average by .287. We use the first because the reader can see how much each peer counts.
 
-Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends in September 2028 for Apple and in December 2027 for Google, so comparing those would mix periods.
+Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends at a different time for each company, so comparing those would mix periods.
 For companies that report in another currency than they trade in, Yahoo mixes the two, so there we keep its own number.
-
-McKinsey's advice is about return on capital. That needs every rival's full accounts, so margin stands in for it.
 
 ### Limits
 
@@ -317,7 +311,41 @@ McKinsey's advice is about return on capital. That needs every rival's full acco
 - Past sales growth stands in for the analyst forecasts the app uses, and trailing P/E for forward P/E. The past DCFs leave out long-term investments.
 - Filings can include later corrections, and only 11 to 48 companies a year were worth over $100 billion.
 
-## 3. Beating the index
+## 3. The scorecard
+
+```bash
+python research/scale_study.py             # what S&P 500 companies look like, writes stockapp/good_numbers.json
+python research/scale_study.py --weights   # which qualities paid since 1963
+python research/scale_study.py --check     # what the scorecard says about all of them
+```
+
+**What counts as good.** 487 S&P 500 companies in December 2026. The middle one scores 50, one that beats 9 in 10 scores 100 and one that loses to 9 in 10 scores 0. Value, growth, profitability and financial strength are compared inside the company's own sector,
+with banks and insurers as their own groups. Momentum, stability and income are compared with everyone. These numbers say what's normal today, which isn't always healthy. The same data gives the "typical" values on the Financials page.
+
+**Why the Balanced weights aren't equal.** From Ken French's data library: the top fifth of US stocks on each quality, July 1963 to October 2026, a year, beyond what their market risk explains and before trading costs.
+
+| Quality | Extra a year since 1963 (t-stat) | Since 1995 (t-stat) | Best mix since 1963, with hindsight | Balanced |
+|---|---|---|---|---|
+| Profitability | +1.4% (2.7) | +2.0% (2.7) | 32% | 25% |
+| Momentum | +3.7% (3.6) | +1.6% (1.1) | 29% | 20% |
+| Value | +3.3% (3.1) | +2.7% (1.6) | 12% | 15% |
+| Stability | +2.1% (2.9) | +3.4% (2.8) | 12% | 15% |
+| Growth | -1.9% (-2.5) | -2.1% (-1.8) | 0% | 10% |
+| Financial strength | not tested | not tested | | 10% |
+| Income | +2.9% (2.4) | +3.1% (1.6) | 14% | 5% |
+
+We went about halfway from equal shares to the best mix, because the past flatters its own winners. Per unit of risk Balanced did about 9% better than equal shares since 1963 (0.72 against 0.66). That's on the same years the weights were chosen from, so expect less.
+**Growth here is growth in what the company owns** (its assets), because that's what the library has. It isn't the same as growing sales or profit, which is what the scorecard measures, so treat that row with care.
+
+The other styles follow what others measure: [S&P's growth and value indexes](https://www.spglobal.com/spdji/en/documents/methodologies/methodology-sp-us-style.pdf), [S&P's quality index](https://www.spglobal.com/spdji/en/documents/methodologies/methodology-sp-quality-indices.pdf), and studies that found
+rising prices work best together with rising profit. Their exact percentages are our judgement.
+
+**The rules.** With no limit on a weight, everything on a company's best quality gives 96% of them a score of 60 or more. So a high match also needs no quality under 15, and 60 or more in at least 4 of the 7 styles. With both rules 17% are a high match with that kindest mix, the same as with Balanced,
+and none of them scores under 54 with Balanced.
+
+**Limits.** The scorecard as a whole isn't backtested, because free data has no old versions of the accounts. A sector can hold very different businesses: pipelines are compared with all energy companies.
+
+## 4. Beating the index
 
 ```bash
 python research/index_study.py    # about a minute, after the download in part 1. Writes index_results.json

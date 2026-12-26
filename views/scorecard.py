@@ -83,6 +83,8 @@ with right:
     for f in thin.index[(thin["count"] == 1) & (thin["size"] > 1)]:
         gone = [sc.name_in_text(x.label) for x in metrics[metrics["factor"] == f].itertuples() if not ok(x.score)]
         st.caption(f"**{f}** rests on one number here, because Yahoo doesn't have its {' or '.join(gone)}.")
+    if (odd := sc.ODD_ONES.get(s.company.get("industry"))):
+        st.caption(f"**Compared with all {like}.** {odd}")
     if s.is_bank:
         st.caption("**Banks and insurers** get one test of financial strength, the equity cushion. Yahoo doesn't have their bad loans or official capital ratio, so read this score as less complete.")
     lo, hi = min(others.values()), max(others.values())
@@ -90,7 +92,7 @@ with right:
     split = f"{agree} of the {N} styles score{'s' * (agree == 1)} it {sc.HIGH} or more"
     near = round(hi) - round(lo) <= 10
     st.markdown(f"The {N} styles give it **{lo:.0f} to {hi:.0f}**" + (" on the default scale. " if own else ". ")
-                + (f"**{'All' if agree else 'None'} of the {N} styles score it {sc.HIGH} or more**" + (", so the weights don't change the answer much." if hi - lo < 20 else ", but the scores are far apart, so it depends on what you want from a stock.")
+                + (f"**{'All' if agree else 'None'} of the {N} styles score it {sc.HIGH} or more**" + (", so the weights don't change the answer much." if hi - lo < 20 else ", but the scores are far apart, so it depends on what you want from a stock." if agree else ", so it isn't a high match for any of them.")
                    if agree in (0, N) else f"**{split}**. The scores are close, so the styles nearly agree. It just sits near the line." if near else
                    f"**{split}**, so the answer depends on what you want from a stock.")
                 + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else ""))
@@ -100,7 +102,7 @@ with right:
         for f, w in sorted(sc.STYLES["Balanced"].items(), key=lambda x: -x[1]):
             st.markdown(f"**{f}, {w}%.** {sc.WHY[f]}")
         st.caption("\"Extra\" means a year, for the top fifth of stocks on that quality, beyond what their market risk explains, before trading costs. "
-                   "With hindsight the best mix put about a third in profitability and a third in momentum. We went about halfway from equal shares to that, because the past flatters its own winners. "
+                   "With hindsight the best mix put about a third in profitability and a third in momentum. We went about halfway from equal shares to that, because the past flatters its own winners, and gave Income less. "
                    "Per unit of risk, these weights did about 9% better than equal ones, so they help a little and guarantee nothing. "
                    "Prices: [Ken French's data library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html).")
         st.caption("The other styles follow what big index makers look at: [S&P's growth and value indexes](https://www.spglobal.com/spdji/en/documents/methodologies/methodology-sp-us-style.pdf), "
@@ -119,7 +121,7 @@ with t1:
             v = "Loss expected" if x.key == "pe_fwd" and x.value == float("inf") else "Negative" if x.value == float("inf") else "Now a loss" if x.value == float("-inf") else fmt[x.unit](x.value)
             stat(col, x.label, x.term, v, f"scores {x.score:.0f}" if ok(x.score) else "no data, left out")
     with st.expander("How this is calculated"):
-        st.markdown("**1. Score each number.** The middle S&P 500 company scores 50. Beating 9 in 10 of them scores 100, and losing to 9 in 10 scores 0. In between it's a straight line. You can change those numbers under \"What counts as good\".")
+        st.markdown("**1. Score each number.** The middle company in the group scores 50. Beating 9 in 10 of them scores 100, and losing to 9 in 10 scores 0. The group is its sector for value, growth, profitability and financial strength, and the whole S&P 500 for the rest. In between it's a straight line. You can change those numbers under \"What counts as good\".")
         one = next((x for x in metrics.itertuples() if ok(x.score) and x.unit == "%" and 0 < x.score < 100), None)
         if one is not None:
             ends = loaders.scale(group).loc[one.key]
@@ -135,7 +137,7 @@ with t1:
                                textposition="outside", cliponaxis=False, hoverinfo="skip"))
         fig.update_xaxes(visible=False, range=[0, max(pts["points"].max(), 1) * 1.7])
         show(style(fig, f"Score × weight = points, adding up to {pts['points'].sum():.1f}", 90 + 34 * len(pts), legend=False, ygrid=False))
-        st.markdown(f"**3. Give it a word.** {sc.HIGH} or more is a high match, and {sc.PARTIAL} to {sc.HIGH - 1} is a partial match. A quality under {sc.WEAK} is a weak spot, because that's close to the worst of its sector. "
+        st.markdown(f"**3. Give it a word.** {sc.HIGH} or more is a high match, and {sc.PARTIAL} to {sc.HIGH - 1} is a partial match. A quality under {sc.WEAK} is a weak spot, because that's close to the worst of its group. "
                     "A company with one is never called a high match, whatever your weights. "
                     f"At least {sc.AGREE} of the {N} styles must score it {sc.HIGH} or more too, so one kind mix can't make a company look better than it is. A low dividend isn't a weak spot, because many strong companies choose not to pay one.")
         st.caption("Anything that can't be measured drops out and its weight is shared. Banks and insurers use return on equity, price to book and the equity cushion in place of ROIC, cash flow and debt ratios. "
@@ -177,7 +179,7 @@ with t2:
 with t3:
     a, b, c = (loaders.scale(group).loc["rev_cagr", x] for x in sc.ENDS)
     st.markdown(f"These numbers come from {sc.GOOD['companies']} real S&P 500 companies, not from rules of thumb. The **middle** company scores 50. One that **beats 9 in 10** of the others scores 100, and one that **loses to 9 in 10** scores 0.")
-    st.caption(f"Value, growth, profitability and financial strength are compared with {'other ' if group != sc.ALL else ''}{like}{' in the S&P 500' if group != sc.ALL else ''}, because what's normal depends on the business. "
+    st.caption(f"Value, growth, profitability and financial strength are compared with {'other ' if group != sc.ALL else ''}{like}{' in the S&P 500' if group != sc.ALL else ''} ({sc.GOOD['groups'][group]['n']} of them), because what's normal depends on the business. "
                f"For example, sales growth over 3 years scores 0 at {a:.0f}%, 50 at {b:.0f}% and 100 at {c:.0f}% here. Momentum, stability and income are compared with every company, because a fall hurts just as much in any sector.")
     edit = f"scale_edit_{group}"
     if edit not in st.session_state:            # arriving on the page, or a company from another sector: start from the last edits

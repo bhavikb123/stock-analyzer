@@ -18,7 +18,7 @@ import pandas as pd
 
 HALF_LIFE = 90          # days
 OLDEST = 365            # days. After that the year it was about is over
-STALE = 30              # days. With no newer target than this, the list is probably an old copy, so use the plain average
+STALE = 30              # days. With no newer target than this, the list is probably an old copy. See `now`
 FEWEST = 5              # firms. With fewer, use the plain average
 PULL = 300              # targets. A firm with this many past ones gets half its own record and half the average
 POWER = 4
@@ -60,7 +60,8 @@ def weigh(targets: pd.DataFrame, price: float, asof: pd.Timestamp, records: dict
     worse = t["firm"].map(lambda f: firms.get(f, (0, 0.0))[1]).astype(float) * n / (n + PULL)
     t["past"], t["miss"] = n.astype(int), usual + worse
     fresh = 0.5 ** ((asof - t["date"]).dt.days.clip(lower=0) / HALF_LIFE)
-    w = fresh * (.5 + .5 * n / (n + PULL)) * (usual / t["miss"]) ** POWER
+    t["trust"] = (.5 + .5 * n / (n + PULL)) * (usual / t["miss"]) ** POWER
+    w = fresh * t["trust"]
     t["share"] = w / w.sum() if len(t) else w
     return t.sort_values("share", ascending=False, ignore_index=True)
 
@@ -68,6 +69,18 @@ def weigh(targets: pd.DataFrame, price: float, asof: pd.Timestamp, records: dict
 def average(table: pd.DataFrame) -> float:
     """The weighted average target. NaN with too few firms."""
     return float((table["target"] * table["share"]).sum()) if len(table) >= FEWEST else float("nan")
+
+
+def now(table: pd.DataFrame, plain: float, asof: pd.Timestamp) -> tuple[float, pd.Timestamp | None]:
+    """(today's weighted target, the newest date in the list if that's over STALE days ago).
+
+    Yahoo's plain average is up to date, but its list of firms is often weeks old. Then the weights still say how much higher or lower
+    the better firms were than a plain average of the same list, and that gap is put on today's plain average.
+    """
+    newest = table["date"].max()
+    if not math.isfinite(plain) or (asof - newest).days <= STALE:
+        return average(table), None
+    return float(plain * average(table) / table["target"].mean()), newest
 
 
 def expected_return(targets: pd.DataFrame | None, shares: pd.Series, total: pd.Series, asof: pd.Timestamp, records: dict) -> float | None:

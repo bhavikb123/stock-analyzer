@@ -38,6 +38,12 @@ with st.container():            # always here, so the tabs below don't jump back
         st.warning(loaders.rosy(s, horizon) + (" In our tests, betting that the past return repeats did worst of all." if W["past"] else ""))
 
 TABS = ["Forecast", "Analyst expectations", "Change the formula", "Risk"]
+
+def same(shown: float, real: float) -> str:
+    """"=" if the rounded numbers on screen give the result shown, or "≈" if only the exact ones do."""
+    return "=" if round(shown, 3) == round(real, 3) else "≈"
+
+
 t_main, t_analysts, t_yours, t_risk = st.tabs(TABS, default=TABS[1] if st.query_params.get("show") == "analysts" else None)     # other pages link here with ?show=analysts
 
 
@@ -120,7 +126,7 @@ with t_main:
         label("**1. Expected return:** which way will it go?", "exp_return")
         label("CAPM: what riskier stocks should pay", "capm")
         equation(("Risk-free rate", pct(f["rate"]), "from a government bond"), "+", ("Beta", f"{f['beta']:.2f}", "moves with the market"), "×",
-                 ("Equity risk premium", pct(f["erp"]), "extra return for owning stocks"), "=", ("CAPM", pct(f["capm_return"]), "a year"))
+                 ("Equity risk premium", pct(f["erp"]), "extra return for owning stocks"), same(round(f["rate"], 3) + round(f["beta"], 2) * round(f["erp"], 3), f["capm_return"]), ("CAPM", pct(f["capm_return"]), "a year"))
         with st.expander("Where beta comes from"):
             a, b = st.columns([3, 2], gap="large", vertical_alignment="center")
             w = np.log(pd.concat([s.prices, s.market], axis=1, join="inner").dropna()).iloc[-521:]
@@ -149,7 +155,7 @@ with t_main:
             names = {"size": "Size", "value": "Value", "momentum": "Momentum"}
             words = {"size": ("moves with small companies", "moves with big companies"), "value": ("moves with cheap stocks", "moves with expensive stocks"), "momentum": ("moves with recent winners", "moves against recent winners")}
             say = lambda k: words[k][add["loadings"][k] < 0] if abs(add["loadings"][k]) >= .1 else "hardly any link"  # noqa: E731
-            equation(("CAPM", pct(f["capm_return"])), *(x for k in names for x in ("+" if add["parts"][k] >= 0 else "−", (names[k], pct(abs(add["parts"][k])), say(k)))), "=", ("CAPM + the three", pct(fac), "a year"))
+            equation(("CAPM", pct(f["capm_return"])), *(x for k in names for x in ("+" if add["parts"][k] >= 0 else "−", (names[k], pct(abs(add["parts"][k])), say(k)))), same(round(f["capm_return"], 3) + sum(round(add["parts"][k], 3) for k in names), fac), ("CAPM + the three", pct(fac), "a year"))
             with st.expander("Where these numbers come from"):
                 F = loaders.factor_study()
                 st.table(pd.DataFrame({"Paid a year since 1963": [pct(add["premiums"][k] * 2) for k in names], "We count half": [pct(add["premiums"][k]) for k in names],
@@ -160,10 +166,9 @@ with t_main:
                 k0, k1 = list(a_)[:2]
                 st.markdown(f"**Does it help? Hardly.** On S&P 500 companies from 2013 to 2025, the average miss was {b_[k1]['miss'] * 100:.2f}% with the three and {b_[k0]['miss'] * 100:.2f}% with CAPM alone. "
                             f"From 1999 to 2011 it was {a_[k1]['miss'] * 100:.2f}% against {a_[k0]['miss'] * 100:.2f}%. And the 80% range came out about the same, or a touch worse in the older years. We include them because the reasons are well documented, not because they make forecasts sharper.")
-                st.caption("Data: [Ken French's library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html). It comes out a month or two late, so we stop two months before today. This is known as the Carhart four-factor model.")
+                st.caption("Data: [Ken French's library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html). It comes out a month or two late, so we stop two months before today. This is a simpler version of the Carhart four-factor model."
+                           + (" For Canadian stocks it's US data up to 1990, and the US and Canada together after that. We only tested it on US companies." if is_canadian(T) else ""))
                 exact(r"E(r)=r_f+\beta\,(E(r_m)-r_f)+\tfrac12\,(s\cdot SMB+h\cdot HML+u\cdot UMD)")
-        elif is_canadian(T) and W["factor"]:
-            st.caption(f"For US stocks we also add a little for size, value and momentum. That data doesn't cover Canada, so {T} uses CAPM alone.")
         elif W["factor"]:
             st.caption("We usually also add a little for size, value and momentum, but that data didn't load just now. So this uses CAPM alone.")
         said = f["target_return"]
@@ -172,7 +177,7 @@ with t_main:
         if len(parts) > 1:
             label("Mixing them", "target")
             if view and W["target"]:
-                st.caption(esc(f"Analysts' {'weighted ' if view['firms'] is not None and view['old'] is None else ''}average target is {money(view['target'], cur)}. That's {pct(view['target'] / price - 1, 0, True)}"
+                st.caption(esc(f"Analysts' {'weighted ' if view['firms'] is not None else ''}average target is {money(view['target'], cur)}. That's {pct(view['target'] / price - 1, 0, True)}"
                                + (f", and dividends make it {pct(said, 0, True)}" if round(said, 2) != round(view["target"] / price - 1, 2) else "") + "." + (" The Analyst expectations tab shows how each firm is weighted." if view["firms"] is not None else "")))
             tot = sum(w for _, _, w in parts)
             equation(*(x for i, (n, v, w) in enumerate(parts) for x in ((["&"] if i else []) + [(n, pct(v), f"counts {w / tot:.0%}")])), "=", ("Expected return", pct(f["expected_return"]), "a year, on average"))
@@ -185,7 +190,7 @@ with t_main:
                  "&", ("Typical large stock", pct(v[2]), f"counts {w[2]:.0%}"), "=", ("Expected volatility", pct(f["vol"]), "for the year ahead"))
         plain = sum(a * b for a, b in zip(v, w))
         if round(plain, 3) != round(f["vol"], 3):
-            st.caption("This is a weighted average of the three. It lets very high numbers count a bit less, so it can come out slightly below a plain average.")
+            st.caption("This is a weighted average of the three. It lets very high numbers count less, so it comes out below a plain average.")
         with st.expander("Why these three, and the exact sum"):
             st.markdown("Recent swings say the most about the near future, but unusually calm or wild times fade. So we mix in the last year and what's typical for a large stock.")
             st.markdown(f"We tested this on {older['tests']:,} forecasts from {older['from']} to {older['to']}. The mix did better than any one of the three alone. Counting all three equally did about as well, "
@@ -261,10 +266,11 @@ with t_analysts:
                            "Yahoo didn't send enough targets with a date to weigh them one by one."))
         else:
             uses = f"It counts for {W['target']}% of the forecast's direction." if W["target"] else "Your formula doesn't use it."
+            weighted, plain, gap = view["target"], view["plain"], firms["trust"].max() / firms["trust"].min()
             st.markdown(esc("**Newer targets, and firms with a longer and better record, count for more.** " + (
-                f"That gives **{money(analysts.average(firms), cur)}** instead of the plain {money(view['plain'], cur)}. {uses}" if ok(view["plain"]) and view["old"] is None else f"That gives **{money(analysts.average(firms), cur)}**. " + (uses if view["old"] is None else ""))))
-            if view["old"] is not None:
-                st.info(esc(f"The newest target in the list Yahoo sent is from {view['old']:%b %d, %Y}, so the list may be out of date. Until a newer one arrives, the forecast uses the plain average of {money(view['plain'], cur)}."))
+                f"That gives **{money(weighted, cur)}** instead of the plain average of {money(plain, cur)}. {uses}" if ok(plain) else f"That gives **{money(weighted, cur)}**. {uses}")))
+            st.caption((f"On its record alone, the most trusted firm here counts {gap:.1f} times as much as the least trusted one. " if gap >= 1.15 else "") + "The top firms are close together, because big firms have been about equally accurate."
+                       + (f" Yahoo's list of firms ends on {view['old']:%b %d, %Y}, but its plain average is newer. So we take how far the weighting moves the list's average ({pct(weighted / plain - 1, 0, True)}) and move today's plain average by the same." if view["old"] is not None else ""))
             scale = R["typical_miss"] / analysts.record_asof(R["records"], s.asof)[0]
             def firm_table(t):
                 return pd.DataFrame({"Firm": t["firm"], "Price target": [esc(money(v, cur)) for v in t["target"]], "Set on": [f"{d:%b %d, %Y}" for d in t["date"]],
@@ -350,7 +356,7 @@ with t_yours:
         if W["target"] and not has_t:
             st.caption(f"There's no price target for {T} right now, so the others share its weight.")
         if W["factor"] and miss_f:
-            st.caption(f"There's no size, value and momentum data for {T}{', because it covers US stocks only' if is_canadian(T) else ' right now'}. So that part is CAPM alone.")
+            st.caption(f"There's no size, value and momentum data for {T} right now. So that part is CAPM alone.")
     with c2:
         st.markdown("**Volatility:** how much will it swing?")
         split_100({"Last 3 months": "f_recent", "Last year": "f_year", "Typical large stock": "f_typical"}, {"Last 3 months": 50, "Last year": 20, "Typical large stock": 30},

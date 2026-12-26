@@ -94,9 +94,9 @@ WHY = {
     "Momentum": "The biggest extra return since 1963, about 3.7% a year. It has been under half that since 1995, so it isn't first.",
     "Value": "Cheap stocks returned about 3.3% a year extra, but with long bad spells.",
     "Stability": "Calm stocks returned about 2.1% a year more than their risk explains, and they're easier to hold on to.",
-    "Growth": "Fast growth alone hasn't paid: the fastest growing companies returned about 1.9% a year less. It counts a little, because it shows a healthy business.",
-    "Financial strength": "It mostly protects you in a bad year. We have no 60-year test of it, so it gets a small share.",
-    "Income": "High payers did well, but they're often the same stocks that are cheap, which Value already counts.",
+    "Growth": "It counts a little, because it shows a healthy business. We have no 60-year test of sales or profit growth. The closest one found that companies that grew their assets the fastest returned about 1.9% a year less.",
+    "Financial strength": "It mostly protects you in a bad year. We have no 60-year test of it, so its share is our own judgement.",
+    "Income": "High payers did well, and the best mix gave them more. But they're often the same stocks that are cheap, which Value already counts, so we cut it.",
 }
 
 # What each style of investor looks for, shown on hover
@@ -109,6 +109,11 @@ STYLE_NOTES = {
     "Income": "Looks for companies that pay a good dividend and can afford to keep paying it. The risk: a very high dividend can be a sign that a cut is coming.",
     "Low risk": "Looks for calm stocks with strong finances that tend to fall less in bad markets. The risk: they often lag when markets rise.",
 }
+
+
+# Companies whose sector isn't a fair comparison, because there are too few like them in the S&P 500 to make a group of their own.
+ODD_ONES = {"Healthcare Plans": "Health insurers pay out most of what they take in, so next to drug and device makers their margins always look low.",
+            "Oil & Gas Midstream": "Pipelines carry more debt than oil producers, because their income is steadier. So their debt always looks high here."}
 
 
 def name_in_text(label: str) -> str:

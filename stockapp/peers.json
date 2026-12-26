@@ -264,12 +264,13 @@
  "KO": {
   "peers": [
    {"t": "PEP", "in": "soft drinks", "why": "Pepsi, Mountain Dew and Gatorade compete with Coca-Cola's drinks around the world.", "named": true},
-   {"t": "KDP", "in": "soft drinks", "why": "Keurig Dr Pepper sells Dr Pepper, 7UP and other soft drinks in North America, plus coffee.", "named": true}
+   {"t": "KDP", "in": "soft drinks", "why": "Keurig Dr Pepper sells Dr Pepper, 7UP and other soft drinks in North America, plus coffee.", "named": true},
+   {"t": "MNST", "in": "soft drinks", "why": "Monster sells energy drinks against Coca-Cola's own. Coca-Cola also owns about a fifth of it and delivers its drinks, so the two are partners too.", "named": false}
   ],
   "source": "10-K for 2025, Competition",
   "url": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm",
-  "considered": "Monster was dropped because Coca-Cola owns about a fifth of it and distributes its drinks; Nestle is named, but mostly sells coffee, food and pet food.",
-  "note": "Only two peers: PepsiCo also has a huge snack business, and Keurig Dr Pepper is much smaller and recently grew through a big purchase."
+  "considered": "Nestle is named, but mostly sells coffee, food and pet food.",
+  "note": "PepsiCo also has a huge snack business, Keurig Dr Pepper is much smaller and recently grew through a big purchase, and Monster is partly owned by Coca-Cola."
  },
  "CRM": {
   "peers": [
@@ -449,12 +450,11 @@
  "QCOM": {
   "peers": [
    {"t": "NXPI", "in": "car and device chips", "why": "It sells chips for cars and connected devices, where Qualcomm is growing, and names it as a rival.", "named": false},
-   {"t": "SWKS", "in": "phone chips", "why": "It sells the radio parts inside smartphones and names Qualcomm as a rival.", "named": false},
-   {"t": "AMD", "in": "computer processors", "why": "Both design processors for laptops and cars and have other companies make them.", "named": false}
+   {"t": "SWKS", "in": "phone chips", "why": "It sells the radio parts inside smartphones and names Qualcomm as a rival.", "named": false}
   ],
   "source": "NXP's 2025 10-K names Qualcomm as a key competitor, as does Skyworks' fiscal 2026 10-K; Qualcomm's own fiscal 2026 10-K names no rivals",
   "url": "https://www.sec.gov/Archives/edgar/data/1413447/000141344726000008/nxpi-20251231.htm",
-  "considered": "MediaTek of Taiwan is the closest rival in phone chips but has no US listing; Texas Instruments and Analog Devices mostly make simpler chips for factories; Broadcom now earns mainly from AI chips and software.",
+  "considered": "AMD designs processors too, but grows far faster because of AI chips; MediaTek of Taiwan is the closest rival in phone chips but has no US listing; Texas Instruments and Analog Devices mostly make simpler chips for factories; Broadcom now earns mainly from AI chips and software.",
   "note": "No close US-listed peer: phones are about 65% of Qualcomm's chip sales, and its main phone-chip rival trades only in Taiwan."
  },
  "TXN": {
