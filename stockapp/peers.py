@@ -196,6 +196,7 @@ START = {"Cash flow model": 20, "Peer multiples": 45, "Own history": 35, "Analys
 FAR = {"company": (1.75, 2.45), "bank": (1.4, 1.6), "insurer": (1.5, 1.9)}
 
 
+ODD_YEAR = 2.0      # analysts expecting over twice the profit of the last 4 quarters, or under half, says those weren't a normal year
 DIFFERENT = 1.5     # a P/E this many times away from the usual one says buyers changed their minds
 STEADY = 0.05       # growth or return on equity that moved by less than 5 points a year is about what it was
 
@@ -206,7 +207,8 @@ def fits(is_bank: bool, statements: pd.DataFrame | None, expected: float, close:
     `expected`: next year's sales growth from analysts. `close`: peers that are a close match. `hard`: losses, or sales that jump with prices such as oil's. `own`: from own_history.
     """
     p = lambda x: f"{x:.0%}".replace("-0%", "0%")  # noqa: E731
-    out = {"Peer multiples": (bool(close), (" and ".join(close) + (" is a close match" if len(close) == 1 else " are close matches")) if close else "no peer is a close match")}
+    names = f"{', '.join(close[:-1])} and {close[-1]}" if len(close) > 1 else "".join(close)
+    out = {"Peer multiples": (bool(close), f"{names} {'are close matches' if len(close) > 1 else 'is a close match'}" if close else "no peer is a close match")}
     past = float("nan")
     if statements is not None:
         rev = statements.loc["revenue"].dropna()
@@ -233,6 +235,11 @@ def fits(is_bank: bool, statements: pd.DataFrame | None, expected: float, close:
         kept = (statements.loc["op_income"] / statements.loc["revenue"]).dropna() if statements is not None else pd.Series(dtype=float)
         out["Cash flow model"] = (kept.max() - kept.min() <= STEADY, f"its operating margin was {p(kept.min())} to {p(kept.max())} in its last {len(kept)} years") if len(kept) > 1 else (None, "too few years of accounts")
     return out
+
+
+def odd_year(eps: float, eps_fwd: float) -> bool:
+    """Was the latest year's profit far from a normal one? Merck, December 2026: $3.12 after two loss-making quarters, with $8.86 expected."""
+    return math.isfinite(eps_fwd) and eps_fwd > 0 and not 1 / ODD_YEAR <= eps_fwd / eps <= ODD_YEAR
 
 
 def own_history(earnings: pd.DataFrame | None, prices: pd.Series, years: int = 5) -> dict | None:

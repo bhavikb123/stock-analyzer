@@ -198,6 +198,7 @@ Bold marks the smallest gap in each row. With two methods, 10% to 50% DCF was wi
 
 **The third method: the stock's own usual P/E.** Analysts compare a stock with its own past nearly as often as with its peers, and the app didn't. It takes the middle P/E of the last 5 years, once a month, times the profit per share of the last 4 reported
 quarters. It needs 12 quarters, and months with a loss, a P/E under 4 or one over 100 are skipped. If more than 4 months in 10 are skipped, or the company reports in another currency than its share price, the method drops out.
+It also drops out when analysts expect over twice the profit of those 4 quarters, or under half. Then they weren't a normal year: Merck earned $3.12 a share after two loss-making quarters, with $8.86 expected. That limit is a judgement we couldn't test, because old estimates aren't free.
 
 **The starting weights come from the study, not from the test.** 74.1% of 513 reports used peers, 63.5% the stock's own past and 30.2% a DCF or dividend model. Scaled to 100% in steps of 5, that's 45%, 35% and 20%. The study counts how often each
 method is used, not how much weight it gets, so the scaling is our own step. Every company starts there, because one rule with a stated source is easier to explain than several fitted ones.
@@ -214,7 +215,7 @@ Then we checked it on 395 companies (2,331 company-years) where all three have a
 | 10 / 45 / 45 | .208 | .249 | .233 | .261 | .286 | .282 |
 
 - **Part of the gain is built in.** A usual P/E comes from the stock's own old prices, so it follows the price more than the other two. It also can't tell if a stock was always too expensive.
-- **For banks and insurers it made no clear difference:** .179 against .185 to .188 for banks, and .201 against .195 to .212 for insurers.
+- **For banks and insurers it made no clear difference:** .179 against .185 to .188 for banks (13 of the 15 have enough history), and .201 against .195 to .212 for insurers (33 of 40).
 - **It fails when buyers change their minds.** In December 2026 Salesforce cost 9 times its profit, against 31 usually, so this method says it's worth 3.6 times its price. The page then says the value is shaky and why. Dropping such cases didn't make the test closer.
 - **After a recent loss, every mix missed by about half again as much.** So the app says plainly that the value isn't reliable.
 - **Far from the price with no close peer means "not reliable".** The limit is the distance 3 in 4 values stayed within. It's a judgement.
@@ -289,7 +290,7 @@ Buybacks aren't added, because they split the same value over fewer shares after
 For each company we list its direct rivals and count how many of the four checks below each one passes (`--peers`). Share prices and P/E ratios play no part. The list holds the two or three that pass the most.
 A rival with one tick is only there when it's in the same business and few others pass two, such as Keurig Dr Pepper for Coca-Cola or AMD for NVIDIA. It counts for less.
 
-On Dec 24, 2026, 172 of the 185 peers passed at least two checks. Oracle, AMD and GE have only one that does.
+On Dec 26, 2026, 171 of the 185 peers passed at least two checks. Oracle, AMD and Coca-Cola have fewer than two that do.
 
 - **Apple:** Google (phones, 3 of 4) and Microsoft (computers, 2 of 4). Meta passed one check and sells ads, so it's out. Amazon passed two, but not on business.
 - **Microsoft, Google and Amazon:** each other, the three big cloud companies. Apple joins for Microsoft and Google, Costco for Amazon.

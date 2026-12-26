@@ -61,6 +61,10 @@ def test_no_own_history_without_enough_steady_profit(eps):
     assert peers.own_history(quarters(eps), pd.Series(80.0, index=pd.bdate_range("2018-01-02", "2026-06-30"))) is None
 
 
+def test_a_year_far_from_normal_is_noticed():
+    assert peers.odd_year(3.12, 8.86) and peers.odd_year(10, 4) and not peers.odd_year(8.97, 9.70) and not peers.odd_year(3, float("nan"))
+
+
 def test_no_own_history_when_profit_is_in_another_currency():
     from types import SimpleNamespace
 

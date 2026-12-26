@@ -560,15 +560,20 @@ def next_growth(s: Stock) -> float:
 
 
 def own_history(s: Stock) -> dict | None:
-    """The stock's own usual P/E, and the value it gives. None if its profit is in another currency than its price."""
+    """The stock's own usual P/E, and the value it gives. The value is missing if the last year's profit wasn't a normal one.
+    None if there's no usual P/E, or if the profit is in another currency than the price."""
     if (s.company or {}).get("report_currency", s.cur) != s.cur:
         return None
-    return comps.own_history(s.earnings, real_prices(s))
+    own = comps.own_history(s.earnings, real_prices(s))
+    if own and comps.odd_year(own["eps"], (s.company or {}).get("eps_fwd", float("nan"))):
+        own["value"] = float("nan")
+    return own
 
 
 def fits(s: Stock) -> dict[str, tuple[bool | None, str]]:
     """How well each method suits this company. See peers.fits."""
-    close = [p["ticker"] for p in load_peers(s, peer_list(s)) if comps.is_close(s.company, p)]
+    close = [p["ticker"] + (f" (except on {' and '.join(k.lower() for k, m in comps.alike(s.company, p).items() if not m)})" if comps.ticks(s.company, p) < 4 else "")
+             for p in load_peers(s, peer_list(s)) if comps.is_close(s.company, p)]
     notes = dcf_setup(s)[2] if can_value(s) is None and not s.is_bank else {}
     return comps.fits(s.is_bank, s.statements, next_growth(s), close, bool(notes.get("young") or notes.get("swing")), own_history(s))
 
@@ -676,7 +681,7 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool =
     own = values.get("Own history", float("nan"))
     if "Own history" in share and ok(own) and not 1 / comps.DIFFERENT < own / s.price < comps.DIFFERENT:
         shaky.append(f"The stock is much {'cheaper' if own > s.price else 'more expensive'} than it usually is. "
-                     + ("Buyers may expect less of it than before, and its old P/E can't show that." if own > s.price else "Buyers may expect more of it than before, or a bad quarter is pulling its latest profit down."))
+                     + ("Buyers may expect less of it than before, and its old P/E can't show that." if own > s.price else "Buyers may expect more of it than before, or a one-off cost is pulling its latest profit down."))
     if len(used) > 1 and max(used) / min(used) > APART:
         jump = ""
         if "Cash flow model" in share and not s.is_bank and (i := dcf_inputs(s, standard)).margin_now > 0 and i.margin_target > i.margin_now * 1.4:
