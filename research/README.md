@@ -167,40 +167,44 @@ As in the app, each peer counts once for every check it passes. The table shows 
 
 | Weight on the DCF | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 80% | 100% |
 |---|---|---|---|---|---|---|---|---|---|
-| Growing under 10% a year (2,367) | .319 | .309 | .300 | .298 | **.296** | .301 | .304 | .316 | .350 |
-| - no close peer (754) | .341 | .331 | .315 | .309 | **.303** | .308 | .317 | .344 | .364 |
-| - one or two close peers (1,236) | .315 | .304 | .293 | **.291** | .292 | .293 | **.291** | .300 | .334 |
+| Growing under 10% a year (2,367) | .321 | .308 | .300 | .298 | **.295** | .299 | .301 | .316 | .350 |
+| - no close peer (754) | .340 | .326 | .316 | .313 | **.301** | .311 | .316 | .338 | .364 |
+| - one or two close peers (1,236) | .316 | .302 | .292 | .291 | .288 | **.287** | .290 | .300 | .334 |
 | - three close peers (377) | .292 | **.278** | .281 | .297 | .295 | .310 | .319 | .341 | .380 |
-| Growing over 10% a year (1,094) | **.384** | .385 | .394 | .394 | .396 | .400 | .409 | .444 | .515 |
-| - no close peer (523) | **.412** | .424 | .447 | .453 | .474 | .472 | .463 | .512 | .586 |
-| - one or two close peers (478) | .399 | .384 | **.375** | .378 | .380 | .376 | .384 | .393 | .458 |
+| Growing over 10% a year (1,094) | **.383** | .384 | .393 | .397 | .398 | .405 | .414 | .447 | .515 |
+| - no close peer (523) | **.418** | .424 | .450 | .453 | .464 | .472 | .473 | .511 | .586 |
+| - one or two close peers (478) | .399 | .381 | **.374** | .376 | .380 | .379 | .387 | .393 | .458 |
 | - three close peers (93) | **.201** | .203 | .206 | .222 | .233 | .251 | .291 | .358 | .417 |
-| A loss in the last 4 years (319) | .448 | **.429** | .460 | .457 | .443 | .448 | .449 | .501 | .558 |
+| A loss in the last 4 years (319) | .435 | **.424** | .456 | .445 | .450 | .448 | .449 | .504 | .558 |
 
 Bold marks the smallest gap in each row, not our choice. **The starting weights are judgements inside the range the test allows:**
 
 - **Companies growing under 10% a year start at 40% DCF.** Anything from 10% to 50% was within about one point of the best. The best was 30% in 2011-2018 and in 2019-2025.
-- **Faster growers start at 20%.** Up to 30% was within one point of the best, and more was worse. A little DCF is kept because it's the only method here that looks at the business itself.
-- **The defaults cost something in two groups.** For fast growers with no close peer, such as NVIDIA, no DCF at all was 3.5 points closer than our 20%. For slow growers with three close peers, 10% was 1.7 points closer than our 40%.
+- **Faster growers start at 20%.** Up to 30% was within one and a half points of the best, and more was worse. A little DCF is kept because it's the only method here that looks at the business itself.
+- **The defaults cost something in two groups.** For fast growers with no close peer, such as NVIDIA, no DCF at all was 3.2 points closer than our 20%. For slow growers with three close peers, 10% was 1.7 points closer than our 40%.
   We kept one rule for each kind of company, because more rules would be harder to explain and easier to fit to luck.
 - **Peers that don't match well don't change the weights.** They make every mix less certain, so the page adds a warning. An earlier draft moved to 50/50 when no peer was close. That was wrong for fast growers.
-- **A high margin alone doesn't change the weights.** For slow growers with margins over 20%, 20% to 60% was within about one point (.259 to .272).
+- **A fast past isn't enough.** If analysts expect 10% or less next year, the company starts at 40%, like other slower growers. UnitedHealth grew 11% a year and is expected to grow 2%. Old estimates aren't free, so this part is a judgement we couldn't test.
+- **A high margin alone doesn't change the weights.** For slow growers with margins over 20%, 20% to 60% was within two points (.257 to .273).
 - **After a recent loss, every mix missed by about half again as much.** So the app keeps the weights and says plainly that the value isn't reliable.
 
 **How the peers are averaged.** A plain middle value ignored how alike they were. In 21 of the app's 45 three-peer lists, the least alike peer set the number. Now each one counts once per check it passes.
 
 | With the app's weights | 2011-2018 | 2019-2025 | All years |
 |---|---|---|---|
-| **Once per check passed** | .278 | .354 | .322 |
+| **Once per check passed** | .278 | .352 | .321 |
 | The middle one | .276 | .358 | .322 |
 | All the same | .280 | .361 | .327 |
-| Once per check, harmonic average | .272 | .347 | .314 |
+| Once per check, harmonic average | .271 | .346 | .313 |
 
 So it isn't more accurate than the middle one. We use it because the reader can see how much each peer counts. The harmonic average was slightly closer, but it's harder to follow and check by hand.
-A P/E over 100 is left out, as in the test.
+A P/E over 100 is left out, as in the test. On the page, a peer over 5 times bigger or smaller counts once at most, however many checks it passes. Otherwise BJ's ($12 billion) would count the most for Costco ($467 billion).
 
-**For banks and insurers** the test has 15 banks (164 company-years) and 40 insurers (387), without health plans. For banks nearly every mix did about equally well (.165 to .176 up to 90% for the model).
-For insurers 20% to 90% was within two points (.214 to .234). So 30% for the model is a judgement that leans on what bank analysts do. Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
+**The model for banks and insurers** uses return on common equity: profit after preferred dividends ÷ the average equity of ordinary shareholders. For Goldman Sachs that gives a figure close to the 15% it reports. The value is then moved
+forward from the report date to today, by the return owners need less the dividends paid. The test below doesn't do that, because it values each bank soon after its report.
+
+**For banks and insurers** the test has 15 banks (164 company-years) and 40 insurers (387), without health plans. For banks nearly every mix did about equally well (.166 to .176 up to 90% for the model).
+For insurers 20% to 90% was within about two points (.214 to .237). So 30% for the model is a judgement that leans on what bank analysts do. Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
 
 **How far to trust one value.** Banks sit closer to their value than other companies do, so each group has its own limits. Past the first the app says the value is shaky, and past the second that there's no reliable one.
 
@@ -208,9 +212,9 @@ For insurers 20% to 90% was within two points (.214 to .234). So 30% for the mod
 |---|---|---|---|
 | Companies | 1.79 | 2.56 | 1.8 and 2.55 |
 | Banks | 1.37 | 1.62 | 1.35 and 1.6 |
-| Insurers | 1.48 | 1.89 | 1.5 and 1.9 |
+| Insurers | 1.49 | 1.89 | 1.5 and 1.9 |
 
-It also says shaky when the two methods are over 2 times apart (25% of cases), because those missed by .422 against .294 for the rest. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers,
+It also says shaky when the two methods are over 2 times apart (26% of cases), because those missed by .421 against .294 for the rest. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers,
 though it also owns railways and factories, so treat its value with extra care.
 
 **Close to the price isn't the same as right.** No mix could tell which stocks would beat the index over the next 1, 3 or 5 years (rank correlations between -0.03 and 0.04).

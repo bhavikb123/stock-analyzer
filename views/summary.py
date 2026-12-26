@@ -41,7 +41,7 @@ sc, word, weak, _ = loaders.judge(s) if c else (float("nan"), "", [], 0)
 note = "company data didn't load"
 if ok(sc):
     plain = scorecard.styles(scorecard.factor_scores(loaders.rate_stock(s, True)))["Balanced"]
-    note = f"{word} with {'your own settings' if 'score' in own else 'Balanced weights'}." + (f" Our standard gives {plain:.0f}." if "score" in own else "") + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
+    note = f"{word} with {'your own settings' if 'score' in own else 'Balanced weights'}." + (f" Balanced gives {plain:.0f}" + (", so much of this comes from your settings and not the company." if sc - plain >= 10 else ".") if "score" in own else "") + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")
 tile(cols[0], "Your score", "scorecard", f"{sc:.0f} / 100" if ok(sc) else "n/a", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
@@ -61,7 +61,7 @@ if ok(fair):
 tile(cols[1], "Fair value, your settings" if "fair value" in own else "Our fair value", "fair_value", big, note, "valuation", "See why")
 f, f0 = loaders.get_forecast(s, 252), loaders.get_forecast(s, 252, standard=True)
 tile(cols[2], "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
-     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (f". The standard formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else ""), "forecast", "See the forecast")
+     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (f". The standard formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else "") + (f". {rosy}" if (rosy := loaders.rosy(s, 252)) else ""), "forecast", "See the forecast")
 ev = loaders.evidence()["252"]
 tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", ("one-year ranges were right in our tests" if "forecast" not in own else "is for the standard formula, not yours") + ". The goal is 80", "track_record", "Check the record")
 
@@ -180,9 +180,11 @@ with b:
             ("Number of shares", "Fewer shares means more profit for each one"),
         ], columns=["Factor", "Why"]).set_index("Factor"))
         if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
-            st.markdown("**How an estimate becomes a price target**")
-            equation(("EPS estimate", money(nxt["avg"], s.cur), "next financial year"), "×",
-                     ("P/E", f"{tg['mean'] / nxt['avg']:.1f}x", "what this target implies"), "=", ("Average target", money(tg["mean"], s.cur), "a year from now"))
+            st.markdown("**From estimate to price target:** divide the two, and you see the P/E analysts are counting on.")
+            equation(("EPS estimate", money(nxt["avg"], s.cur), f"for the year to {c['last_year_end'] + pd.DateOffset(years=2):%b %Y}" if pd.notna(c.get("last_year_end")) else "next financial year"), "×",
+                     ("P/E", f"{tg['mean'] / nxt['avg']:.1f}x", "target ÷ estimate"), "=", ("Average target", money(tg["mean"], s.cur), "a year from now"))
+        elif tg.get("mean") and eps_cur != s.cur:
+            st.caption(f"The estimates are in {eps_cur} and the target is in {s.cur}, so we don't divide one by the other here.")
         with st.expander("Where these numbers come from"):
             st.markdown(("Income minus costs, losses and tax" if s.is_bank else "Sales minus costs, interest and tax") + " gives profit. Divided by the number of shares, that's the **EPS estimate**. "
                         "Many analysts then multiply it by the **P/E ratio** they think is fair, and others use a **DCF**.")

@@ -57,8 +57,8 @@ with t_acc:
         show(goal(style(fig, "1-year range, by the year it was made (%)", 320)), f"The weakest years were {bad[0]} and {bad[1]}, at {o1['by_year'][bad[0]]:.0%} and {o1['by_year'][bad[1]]:.0%}.")
     st.markdown(f"**It did badly when everything fell together.** One-year forecasts made in {bad[0]} and {bad[1]}, around the financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
                 f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range, so don't count on it in a crash.")
-    st.markdown(f"**A simple textbook formula does nearly as well.** Over one year it was right {e1['textbook_caught']:.0%} of the time, against {e1['caught']:.0%} for ours. "
-                f"Our ranges were also about {1 - e1['width'] / e1['textbook_width']:.0%} narrower, so they say a bit more. Over one month, the two did about the same.")
+    st.markdown(f"**A simple textbook formula does nearly as well.** Over one year it was right {e1['textbook_caught']:.0%} of the time, which is closer to the goal than our {e1['caught']:.0%}. "
+                f"What ours adds is a range about {1 - e1['width'] / e1['textbook_width']:.0%} narrower on average, so it says a bit more. Over one month, the two did about the same.")
     st.caption(f"This is {e1['tests']:,} one-year forecasts made from {e1['from']} to {e1['to']}, for companies in the S&P 500 at the time. On the older years we chose the formula from, {o1['from']} to {o1['to']}, it was right "
                f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. Some companies that later disappeared are missing from free price data, "
                f"so the real figures could be a little lower.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
@@ -95,11 +95,11 @@ with t_acc:
             last = why.sort_values("end", ascending=False).head(6)
             rows = []
             for x in last.itertuples():
-                move = round(np.expm1(x.actual) * 100)
-                share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100) for k in ("market", "earnings")}
-                share["other"] = move - sum(share.values())                       # so the row adds up
-                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.0f} to {np.expm1(x.high) * 100:+.0f}%", f"{move:+d}%",
-                             *(f"**{v:+d}%**" if k == x.reason else f"{v:+d}%" if v else "0%" for k, v in share.items())])
+                move = round(np.expm1(x.actual) * 100, 1)
+                share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100, 1) for k in ("market", "earnings")}
+                share["other"] = round(move - sum(share.values()), 1)             # so the row adds up
+                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.1f} to {np.expm1(x.high) * 100:+.1f}%", f"{move:+.1f}%",
+                             *(f"**{v:+.1f}%**" if k == x.reason else f"{v:+.1f}%" if v else "0%" for k, v in share.items())])
             st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings days", "The rest"]).set_index("Ended"))
             st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta of {s.beta_raw:.2f}. The three parts add up to the real move."
                        + (" 0% under earnings days means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
@@ -117,7 +117,7 @@ with t_why:
     else:
         pc = round_100(part)
         sector = (s.company or {}).get("sector", "")
-        st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because we expect {T}'s price to swing about **{f1['vol']:.0%}** in the year ahead, and those swings have different causes:"))
+        st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because {'your formula expects' if loaders.is_custom() else 'we expect'} {T}'s price to swing about **{f1['vol']:.0%}** in the year ahead, and those swings have different causes:"))
         rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its sector, {sector.lower()}", pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
         fig = go.Figure(go.Bar(y=[r[0] for r in rows], x=[r[1] for r in rows], orientation="h", marker_color=[r[2] for r in rows], width=.55, text=[f"{r[1]}%" for r in rows],
                                textposition="outside", cliponaxis=False, hoverinfo="skip"))

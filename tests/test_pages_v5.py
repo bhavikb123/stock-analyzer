@@ -102,7 +102,7 @@ def test_the_pages_say_what_the_reviewers_asked_for(app):
     w = words(fin)
     assert "checks that matter to an owner" in w and "Measured beta" in w and "Correlation" in w
     sound = [e for e in fin.expander if e.label.startswith("Is the data sound?")]
-    assert len(sound) == 1 and any("Prices are fresh" in m.value for m in sound[0].markdown)
+    assert len(sound) == 1 and any("prices are fresh" in m.value for m in sound[0].caption)
     paying = next(t for t, c in fake_universe(10)["company"].items() if c["div_yield"] > 0)
     next(x for x in app.selectbox if x.label == "Company").set_value(paying).run()
     div = app.switch_page("views/dividends.py").run()
@@ -187,6 +187,6 @@ def test_summary_says_when_settings_are_the_users_own_and_can_reset_them(app):
         app.session_state[f"keep_{k}"] = app.session_state[f"saved_{k}"] = v
     app.run()
     w = words(app)
-    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "Our standard gives" in w and "standard formula" in w
+    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "Balanced gives" in w and "standard formula" in w
     next(b for b in app.button if b.label == "Reset to standard").click().run()
     assert not app.exception and "using your own settings" not in words(app)

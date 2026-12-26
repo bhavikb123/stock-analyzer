@@ -373,6 +373,20 @@ def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
     return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, s)
 
 
+def chance_of_loss(f: dict) -> float:
+    return float((f["endings"] < 0).mean())
+
+
+def rosy(s: Stock, h: int) -> str:
+    """A warning when the user's own formula all but rules out a loss that ours doesn't. Empty otherwise."""
+    if not is_custom():
+        return ""
+    mine, ours = chance_of_loss(get_forecast(s, h)), chance_of_loss(get_forecast(s, h, standard=True))
+    if mine >= .2 or mine >= ours - .1:
+        return ""
+    return f"Your formula gives a {mine:.0%} chance of losing money, and our standard one {ours:.0%}. The difference is your settings, not the company."
+
+
 def sector_prices(s: Stock) -> tuple[str, pd.Series] | None:
     """(fund's ticker, its prices) for the stock's sector, or None if there's no fund or Yahoo didn't answer."""
     fund = risk.SECTOR_FUNDS.get((s.company or {}).get("sector", ""), (None, None))[is_canadian(s.ticker)]
@@ -441,9 +455,10 @@ def dcf_inputs(s: Stock, standard: bool = False):
 
 def bank_defaults(s: Stock) -> dict:
     eq, pref = s.statements.loc["equity"], s.statements.loc["preferred"].iloc[-1]
-    pay = s.company["payout"]
+    pay, year = s.company["payout"], s.statements.columns[-1]
     return {"book": float(eq.iloc[-1] - (pref if ok(float(pref)) else 0)) / s.company["shares"] * s.fx,
-            "roe": round(float(np.clip(s.statements.loc["net_income"].iloc[-1] / eq.iloc[-2:].mean(), 0, 0.35)) * 100, 1),
+            "age": max((s.asof - year).days / 365.25, 0.0) if isinstance(year, pd.Timestamp) else 0.0,
+            "roe": round(float(np.clip(fundamentals.roe(s.statements), 0, 0.35)) * 100, 1),
             "pay": float(round(np.clip(pay, 0, 1) * 20) * 5) if ok(pay) else 35.0,
             "ke": round(s.cost_equity * 100, 1)}
 
@@ -451,7 +466,7 @@ def bank_defaults(s: Stock) -> dict:
 def bank_value(s: Stock) -> dict:
     d = bank_defaults(s)
     roe, pay, ke = (kept(f"bank_{k}_{s.ticker}", d[k]) / 100 for k in ("roe", "pay", "ke"))
-    return dcf.excess_return_value(d["book"], roe, pay, ke) | {"book": d["book"], "roe": roe, "pay": pay, "ke": ke}
+    return dcf.excess_return_value(d["book"], roe, pay, ke, age=d["age"]) | {"book": d["book"], "roe": roe, "pay": pay, "ke": ke, "age": d["age"]}
 
 
 def usd_rate(s: Stock) -> float:
@@ -468,7 +483,7 @@ def scenario_values(s: Stock) -> dict[str, float]:
         v = bank_value(s)
         out = {}
         for name, d_roe, d_ke in (("Bear", -.02, .01), ("Base", 0, 0), ("Bull", .02, -.01)):
-            out[name] = dcf.excess_return_value(v["book"], v["roe"] + d_roe, v["pay"], v["ke"] + d_ke)["per_share"]
+            out[name] = dcf.excess_return_value(v["book"], v["roe"] + d_roe, v["pay"], v["ke"] + d_ke, age=v["age"])["per_share"]
         return out
     return {n: a["per_share"] for n, a in dcf.scenarios(dcf_inputs(s)).items()}
 
@@ -478,7 +493,13 @@ METHODS = ("Cash flow model", "Peer multiples", "Analyst targets")
 
 def kind(s: Stock) -> tuple[str, float, float]:
     """(steady, fast or bank, sales growth, operating margin). It decides where the weights start."""
-    return comps.kind(s.is_bank, s.statements)
+    return comps.kind(s.is_bank, s.statements, next_growth(s))
+
+
+def next_growth(s: Stock) -> float:
+    """What analysts expect sales to grow next financial year."""
+    g = s.analyst.get("growth", float("nan"))
+    return float(g) if ok(g) else float("nan")
 
 
 def has_close_peer(s: Stock) -> bool:
@@ -512,7 +533,7 @@ def peer_prices(s: Stock, standard: bool = False) -> tuple[pd.DataFrame, dict[st
     ps = load_peers(s, s.peers[:3] if standard else peer_list(s)) if s.company else []
     if len(ps) < 2:
         return None
-    df, ticks = comps.peer_table(s.company, ps), {p["ticker"]: comps.ticks(s.company, p) for p in ps}
+    df, ticks = comps.peer_table(s.company, ps), {p["ticker"]: comps.votes(s.company, p) for p in ps}
     return df, ticks, comps.typical(df, ticks)
 
 
@@ -523,7 +544,7 @@ def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
         try:
             if s.is_bank:
                 d = bank_defaults(s)
-                v = dcf.excess_return_value(d["book"], d["roe"] / 100, d["pay"] / 100, d["ke"] / 100) if standard else bank_value(s)
+                v = dcf.excess_return_value(d["book"], d["roe"] / 100, d["pay"] / 100, d["ke"] / 100, age=d["age"]) if standard else bank_value(s)
             else:
                 v = dcf.value(dcf_inputs(s, standard))
             out["Cash flow model"] = v["per_share"] if v["per_share"] > 0 else float("nan")     # zero means the model can't value it, not that it's free
@@ -546,6 +567,11 @@ def blended(s: Stock, standard: bool = False) -> tuple[float, dict, dict]:
     return fair, share, v
 
 
+def low_rate(s: Stock) -> bool:
+    """Is the discount rate within 2 points of a safe bond's? That comes from a beta near zero, which may not last."""
+    return not s.is_bank and can_value(s) is None and dcf_inputs(s).wacc - s.rate < .02
+
+
 APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
 
 
@@ -561,11 +587,14 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, li
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
         none.append(f"{s.ticker} lost money until recently, so there's too little history to go on.")
     if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
-        shaky.append("Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
+        shaky.append("Peers aren't counted, because an average needs at least two." if len(peer_list(s)) < 2 else
+                     "Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
     if len(used) > 1 and max(used) / min(used) > APART:
         shaky.append("The methods disagree a lot.")
     if not none and not 1 / far < fair / s.price < far:
         shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer.")
+    if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s):
+        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s).wacc:.1%}, close to a government bond's {s.rate:.1%}, because the stock has barely followed the market. That pushes it up.")
     if "Peer multiples" in share and not has_close_peer(s):
         mild.append(comps.why_not_close(s.company, load_peers(s, peer_list(s))))
     return "none" if none else "shaky" if shaky else "rough", [x for x in none + shaky + mild if x]

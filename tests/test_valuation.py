@@ -33,6 +33,30 @@ def test_kind_of_company(bank, growth, margin, kind):
     assert k == kind and g == pytest.approx(growth, abs=1e-6) and m == pytest.approx(margin)
 
 
+def test_a_fast_past_with_a_slow_future_is_not_a_fast_grower():
+    """UnitedHealth, December 2026: sales grew 11% a year, and analysts expect 2% next year."""
+    assert peers.kind(False, statements(.114, .05), .022)[0] == "steady"
+    assert peers.kind(False, statements(.114, .05), .15)[0] == peers.kind(False, statements(.114, .05))[0] == "fast"
+
+
+def test_a_very_different_size_counts_once_at_most():
+    me = {"ticker": "A", "industry": "Shops", "market_cap": 467e9, "rev_growth": .08, "op_margin": .04}
+    near, tiny = {**me, "ticker": "B", "market_cap": 300e9}, {**me, "ticker": "C", "market_cap": 12e9}
+    assert (peers.votes(me, near), peers.ticks(me, tiny), peers.votes(me, tiny)) == (4, 3, 1)
+
+
+def test_bank_model_counts_the_time_since_the_report():
+    now, later = (dcf.excess_return_value(100, .12, .4, .10, age=a) for a in (0, 1))
+    assert now["since"] == 0 and now["per_share"] == pytest.approx(100 + now["excess"])
+    assert later["per_share"] == pytest.approx(now["per_share"] * 1.10 - 100 * .12 * .4)
+
+
+def test_return_on_equity_is_for_ordinary_shareholders():
+    from stockapp.fundamentals import roe
+    s = pd.DataFrame({"a": {"net_income": 10., "ni_common": 9., "equity": 100., "preferred": 10.}, "b": {"net_income": 12., "ni_common": 11., "equity": 120., "preferred": 10.}})
+    assert roe(s) == pytest.approx(11 / 100)
+
+
 def test_kind_without_statements_is_steady():
     k, g, m = peers.kind(False, None)
     assert k == "steady" and np.isnan(g) and np.isnan(m)
@@ -228,6 +252,7 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     monkeypatch.setattr(loaders, "peer_list", lambda s: ["B"])
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
     monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False}))
+    monkeypatch.setattr(loaders, "low_rate", lambda s: False)
     s = SimpleNamespace(price=100.0, is_bank=industry != "Chips", company={"industry": industry}, ticker="A")
     got, reasons = loaders.fair_note(s, fair, {"Cash flow model": .4, "Peer multiples": .6}, {"Cash flow model": model, "Peer multiples": peer})
     assert got == level and bool(reasons) == (level != "rough")

@@ -3,7 +3,8 @@
 Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick
 peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
 Return on capital needs every peer's full accounts, so margin stands in for it. Banks are checked on return on equity.
-Each peer counts once for every check it passes, so the most alike ones decide the value.
+Each peer counts once for every check it passes, so the most alike ones decide the value. One that's over five times
+bigger or smaller counts once at most.
 """
 from __future__ import annotations
 
@@ -138,6 +139,12 @@ def ticks(company: dict, peer: dict) -> int:
     return sum(map(bool, alike(company, peer).values()))
 
 
+def votes(company: dict, peer: dict) -> int:
+    """How many times a peer's P/E counts: once a tick, but only once if it's a very different size."""
+    n = ticks(company, peer)
+    return min(n, 1) if times_size(company, peer) > TOO_FAR else n
+
+
 def is_close(company: dict, peer: dict) -> bool:
     return ticks(company, peer) >= CLOSE and not times_size(company, peer) > TOO_FAR
 
@@ -170,8 +177,10 @@ KINDS = {
 }
 
 
-def kind(is_bank: bool, statements: pd.DataFrame | None) -> tuple[str, float, float]:
-    """(kind of company, yearly sales growth, usual operating margin), from its last few annual reports."""
+def kind(is_bank: bool, statements: pd.DataFrame | None, expected: float = float("nan")) -> tuple[str, float, float]:
+    """(kind of company, yearly sales growth, usual operating margin), from its last few annual reports.
+
+    `expected`: next year's sales growth from analysts. A company is only a fast grower if that's fast too."""
     growth = margin = float("nan")
     if statements is not None:
         rev = statements.loc["revenue"].dropna()
@@ -180,7 +189,7 @@ def kind(is_bank: bool, statements: pd.DataFrame | None) -> tuple[str, float, fl
         margin = usual_margin(statements.loc["op_income"] / statements.loc["revenue"])[0]
     if is_bank:
         return "bank", growth, margin
-    return ("fast" if growth > FAST else "steady"), growth, margin
+    return ("fast" if growth > FAST and not expected <= FAST else "steady"), growth, margin
 
 
 def blend(values: dict[str, float], weights: dict[str, float]) -> tuple[float, dict[str, float]]:

@@ -183,12 +183,13 @@ def checks(o: pd.DataFrame, r, margin: str) -> pd.Series:
 
 
 def closest_pe(x: pd.DataFrame, r, distance, margin: str = "margin3") -> dict:
-    """Their P/E averaged like the app does, each counting once per check it passes, other ways to average, and how many are close matches."""
+    """Their P/E averaged like the app does, each counting once per check it passes (see peers.votes), other ways to average, and how many are close matches."""
     o = closest(x, r, distance)
     if o is None:
         return dict.fromkeys(("peer", "median", "plain", "harmonic", "close"), np.nan)
     n = checks(o, r, margin)
-    w = n if n.sum() else n + 1
+    n_used = n.where(np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR), n.clip(upper=1))      # a very different size counts once at most
+    w = n_used if n_used.sum() else n_used + 1
     return {"peer": np.average(o.pe, weights=w), "median": o.pe.median(), "plain": o.pe.mean(), "harmonic": 1 / np.average(1 / o.pe, weights=w),
             "close": float(((n >= comps.CLOSE) & (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR))).sum())}
 

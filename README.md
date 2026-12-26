@@ -62,8 +62,8 @@ too wide. The textbook formula held it 80% of the time, with a range that was a 
    30%, also when another one can't be measured.
 3. **A weak spot can't be hidden.** A company with a quality in the bottom quarter of the scale (under 25) is never called a high match.
    Paying no dividend doesn't count as weak.
-4. **An odd mix can't flatter a company.** Your own mix is only called a high match if at least 3 of the 6 ready-made styles agree, and the
-   balanced score always shows next to it.
+4. **An odd mix can't flatter a company.** It's only a high match if at least 3 of the 6 ready-made styles score it 65 or more. The rule is the same for
+   a style button and for your own mix, and the balanced score always shows next to yours.
 
 Checked on the app's 55 companies in December 2026: with no limits, some mix of weights could call every one of them a high match. With these
 rules 10 can be, and none of those scores under 60 with balanced weights ([the script](research/scorecard_study.py)). Changing what counts as

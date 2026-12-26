@@ -3,7 +3,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import loaders
-from stockapp import fundamentals
+from stockapp import fundamentals, risk
 from stockapp.data import quality_checks
 from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, money, ok, pct, read_this, show, style, times
 
@@ -74,7 +74,7 @@ if not fin:
     needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
     KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
            "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat what its investors need, the cost of capital" + (f". That's about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%.")
-                    + (" It's this high partly because buying back shares leaves little of the owners' money on the books." if r.loc["ROIC"].iloc[-1] > .5 and s.loc["buybacks"].iloc[-1] < 0 else "")),
+                    + (" It's this high partly because buying back shares leaves little of the owners' money on the books." if r.loc["ROIC"].iloc[-1] > .5 and s.loc["buybacks"].iloc[-1] < 0 and s.loc["equity"].iloc[-1] < .3 * s.loc["assets"].iloc[-1] else "")),
            "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
 
     def row(n, term, why):
@@ -116,8 +116,9 @@ if b and ok(mine) and ok(index):
     exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
     equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",
              ("Measured beta", f"{b['beta']:.2f}", "it has barely followed the market" if abs(b["beta"]) < .25 else f"when the market moved 1%, it moved about {b['beta']:.1f}% on average"))
-    if abs(stock.beta - b["beta"]) > .005:
-        st.caption(f"The app then nudges beta toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way.")
+    lo, hi = risk.beta_range(stock.prices, stock.market)
+    st.caption(f"It's an estimate, and the true beta could be roughly {lo:.1f} to {hi:.1f}." + (
+        f" The app nudges it toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way." if abs(stock.beta - b["beta"]) > .005 else ""))
 
 # ================================================================== the plumbing
 tie = [r for r in every if r["kind"] == fundamentals.TIE]
@@ -129,8 +130,12 @@ with st.expander("Is the data sound? " + ("Everything checked out" if not bad el
     with c1:
         st.markdown("**Prices and quotes**")
         for good, t, d in data:
-            st.markdown(esc(f"{ICON['ok' if good else 'watch']} **{t}:** {d}."))
+            if not good:
+                st.markdown(esc(f"{ICON['watch']} **{t}:** {d}."))
+        st.caption("Passed: " + (", ".join(t.lower() for good, t, _ in data if good) or "none") + ".")
     with c2:
         st.markdown("**Do the three statements tie together?**")
         for x in tie:
-            st.markdown(esc(f"{ICON[x['status']]} **{x['name']}:** {x['text'][0].lower() + x['text'][1:]}"))
+            if x["status"] != "ok":
+                st.markdown(esc(f"{ICON[x['status']]} **{x['name']}:** {x['text'][0].lower() + x['text'][1:]}"))
+        st.caption("Passed: " + (", ".join(x["name"].lower() for x in tie if x["status"] == "ok") or "none") + ".")

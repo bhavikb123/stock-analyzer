@@ -78,23 +78,23 @@ def test_no_mix_calls_a_company_with_a_weak_spot_a_high_match(v, w):
     assert set(weak) == {q for q in Q if q != "Income" and f[q] < sc.WEAK}
     score = sc.total(f, dict(zip(Q, w)))[0]
     if weak and np.isfinite(score):
-        assert sc.verdict(score, weak) != "High match"
+        assert sc.verdict(score, weak, 6) != "High match"
 
 
 def test_an_odd_mix_needs_the_styles_to_agree():
-    """Coca-Cola, December 2026: the three best qualities at 30% gave 81, while only the Low risk style called it a high match."""
+    """Coca-Cola, December 2026: the three best qualities at 30% gave 81, while only the Low risk style came to 65."""
     ko = factors([27, 29, 58, 63, 93, 96, 56])
     odd = {"Financial strength": 30, "Momentum": 30, "Stability": 30, "Profitability": 10}
     score, word, weak, agree = sc.judge(ko, odd)
     assert score > 80 and not weak and agree < sc.AGREE and word == "Partial match"
     low_risk = sc.judge(ko, sc.STYLES["Low risk"])
-    assert agree == 1 and low_risk[1] == "High match"                                    # a ready-made style stands on its own
+    assert agree == 1 and round(low_risk[0]) >= sc.HIGH and low_risk[1] == "Partial match"      # a ready-made style follows the same rule
     assert sc.judge(factors([80] * 7), odd)[1] == "High match"
 
 
 def test_paying_no_dividend_is_not_a_weak_spot():
     f = factors([80, 80, 80, 80, 80, 80, 0])
-    assert sc.weak_spots(f) == [] and sc.verdict(sc.total(f, sc.STYLES["Balanced"])[0], []) == "High match"
+    assert sc.weak_spots(f) == [] and sc.judge(f, sc.STYLES["Balanced"])[1] == "High match"
 
 
 def test_the_page_keeps_100_percent_and_names_weak_spots():

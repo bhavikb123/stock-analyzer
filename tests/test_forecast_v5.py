@@ -165,7 +165,7 @@ def test_the_pages_show_it():
     said = " ".join(m.value for m in at.markdown)
     assert not at.exception and "right only **62 and 68 times in 100**" in said and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
     table = next(t.value for t in at.table if "Earnings days" in t.value.columns)
-    pts = table[["Real move", "Market", "Earnings days", "The rest"]].map(lambda v: int(re.sub(r"[*%+]", "", v)))
+    pts = table[["Real move", "Market", "Earnings days", "The rest"]].map(lambda v: round(float(re.sub(r"[*%+]", "", v)) * 10))
     assert (pts.iloc[:, 1:].sum(axis=1) == pts.iloc[:, 0]).all()
 
 
@@ -186,3 +186,13 @@ def test_a_sector_that_moved_the_other_way_gets_nothing(world):
 def test_beta_range_holds_the_true_beta(world):
     lo, hi = risk.beta_range(world["stock"], world["market"])
     assert lo < 1.5 < hi and lo < raw_beta(world["stock"], world["market"]) < hi
+
+
+def test_a_formula_that_rules_out_a_loss_gets_a_warning(monkeypatch):
+    import loaders
+    monkeypatch.setattr(loaders, "is_custom", lambda: True)
+    ends = {False: np.linspace(-.02, .8, 100), True: np.linspace(-.4, .5, 100)}
+    monkeypatch.setattr(loaders, "get_forecast", lambda s, h, standard=False: {"endings": ends[standard]})
+    assert "chance of losing money" in loaders.rosy(None, 252) and "not the company" in loaders.rosy(None, 252)
+    ends[False] = ends[True]
+    assert loaders.rosy(None, 252) == ""

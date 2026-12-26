@@ -30,6 +30,9 @@ in_h = "a year" if horizon == 252 else h_name
 answer(f"In {in_h}, one share of {s.name} will most likely be worth <b>{money(lo, cur)} to {money(hi, cur)}</b>. It's {money(price, cur)} today.")
 st.caption(f"This comes from a Monte Carlo simulation: we play out {len(f['endings']):,} possible futures, and 8 in 10 ended in this range.{' This uses your own formula.' if custom else ''}")
 
+if loaders.rosy(s, horizon):
+    st.warning(loaders.rosy(s, horizon) + (" In our tests, betting that the past return repeats did worst of all." if W["past"] else ""))
+
 t_main, t_analysts, t_yours, t_risk = st.tabs(["Forecast", "Analyst expectations", "Your formula", "Risk"])
 
 
@@ -61,9 +64,9 @@ with t_main:
 
     # ---- can it be trusted?
     ev = loaders.evidence()[str(horizon)]
-    years = ev["older"]["by_year"] | ev["by_year"]
-    worst = min(years, key=years.get)
-    label("How accurate has this been?", "accuracy", heading=True)
+    new, old = ev["by_year"], ev["older"]["by_year"]
+    worst, worst_old = min(new, key=new.get), min(old, key=old.get)
+    label("How accurate has the standard formula been?" if custom else "How accurate has this been?", "accuracy", heading=True)
     a, b = st.columns([1, 1], gap="large", vertical_alignment="center")
     with a:
         hundred(ev["caught"], f"{ev['caught']:.0%} of past forecasts were right")
@@ -72,7 +75,7 @@ with t_main:
                     + (" So it has been a little wider than it needed to be." if ev["caught"] > .82 else ""))
         st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
                    "and hid what happened next. This is called a backtest. The formula was chosen on earlier years, so it had never seen these. Some companies that later disappeared are missing, because free price history leaves them out."
-                   + f" The worst year was {worst}, when it was right only {years[worst] * 100:.0f} times in 100."
+                   + f" The worst of these years was {worst}, at {new[worst] * 100:.0f} in 100. On the older years we chose the formula from, the worst was {worst_old}, in the financial crisis, at only {old[worst_old] * 100:.0f}."
                    + (" We only tested US companies, so for Canadian ones like this it's less certain." if is_canadian(T) else ""))
     st.markdown(f"**Trust the range more than the median.** The median was typically {ev['middle_miss']:.0%} away from the real price, "
                 "because nobody can predict exact prices." + (" These results are for the standard formula, not yours." if custom else ""))
@@ -84,7 +87,7 @@ with t_main:
     ends = {n: tuple(price * np.exp(f[k]) for k in RANGES[n]) for n in RANGES}
     fig = go.Figure()
     for (n, (a_, b_)), c in zip(ends.items(), ("#9dc8f7", BLUE, "#9dc8f7")):
-        nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b><br>was right {ev['levels'][str(n)] * 100:.0f} times in 100"
+        nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b>" + ("" if custom else f"<br>was right {ev['levels'][str(n)] * 100:.0f} times in 100")
         fig.add_trace(go.Bar(y=[nm], x=[b_ - a_], base=[a_], orientation="h", marker_color=c, width=.5, text=[f"{n}%"], textposition="inside", insidetextanchor="middle", textangle=0,
                              textfont=dict(color="white" if n == 80 else INK, size=13), showlegend=False, hoverinfo="skip"))
     fig.add_vline(x=price, line=dict(color=INK, width=1.5, dash="dash"), annotation_text=f"Price {money(price, cur)}", annotation_position="top", layer="below")
@@ -104,7 +107,7 @@ with t_main:
     st.caption("Others pick their own level too. The [US Federal Reserve](https://www.federalreserve.gov/monetarypolicy/2026-07-mpr-part3-accessible.htm) uses about 70% for its economic projections, the "
                "[Bank of England](https://www.bankofengland.co.uk/inflation-report/2018/november-2018/prospects-for-inflation) drew 90% fan charts, and a "
                "[standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
-               + (" The success rates are for the standard formula, not yours." if custom else ""))
+               + (" The success rates in this section are for the standard formula, not yours." if custom else ""))
 
     # ---- how it works, with this stock's numbers
     st.markdown("**In short:** CAPM sets the direction, recent volatility sets the width, and a Monte Carlo simulation turns them into thousands of possible prices.")
@@ -283,6 +286,7 @@ with t_yours:
         st.markdown(f"We went back over the last 5 years and let both formulas forecast {T}, {mine['n']} times each, without seeing what came next.")
         verdict = ("**Yes, on this stock.** Your ranges were clearly better." if cmp["clear"] and cmp["gain"] > 0 else
                    "**No.** The standard formula was clearly better on this stock." if cmp["clear"] else
+                   f"**No.** Yours was right only {mine['coverage'] * 100:.0f} times in 100, far below the goal of 80." + (" The standard one missed the goal here too." if std["coverage"] < .7 else "") if mine["coverage"] < .7 else
                    "**Too close to call.** The difference is small enough to be luck.")
         r = st.columns(3)
         stat(r[0], "Your accuracy", "accuracy", f"{mine['coverage'] * 100:.0f} in 100", "the goal is 80")

@@ -283,10 +283,11 @@ def is_financial(company: dict) -> bool:
 
 
 def excess_return_value(bvps: float, roe: float, payout: float, cost_equity: float,
-                        years: int = 10) -> dict:
+                        years: int = 10, age: float = 0.0) -> dict:
     """Book value + the present value of earning more than shareholders require.
 
-    ROE fades in a straight line to the cost of equity, since competition erodes it.
+    ROE fades in a straight line to the cost of equity, since competition erodes it. `age`: years since the book value was
+    reported. Owners need a return for that time too, less the dividends they were paid meanwhile.
     """
     bv, total, rows = bvps, bvps, []
     for t in range(1, years + 1):
@@ -297,4 +298,5 @@ def excess_return_value(bvps: float, roe: float, payout: float, cost_equity: flo
         rows.append({"Year": t, "Book value/share": bv, "ROE": r, "Excess profit/share": extra,
                      "Present value": pv})
         bv *= 1 + r * (1 - payout)
-    return {"per_share": max(total, 0.0), "table": pd.DataFrame(rows).set_index("Year")}
+    since = total * ((1 + cost_equity) ** age - 1) - bvps * roe * payout * age
+    return {"per_share": max(total + since, 0.0), "excess": total - bvps, "since": since, "table": pd.DataFrame(rows).set_index("Year")}

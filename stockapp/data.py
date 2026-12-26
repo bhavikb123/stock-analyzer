@@ -201,7 +201,7 @@ ROWS = {
     "op_income": ["Operating Income", "EBIT"], "ebit": ["EBIT", "Operating Income"],
     "ebitda": ["EBITDA", "Normalized EBITDA"], "interest": ["Interest Expense"],
     "pretax": ["Pretax Income"], "tax": ["Tax Provision"],
-    "net_income": ["Net Income", "Net Income Common Stockholders"],
+    "net_income": ["Net Income", "Net Income Common Stockholders"], "ni_common": ["Net Income Common Stockholders", "Net Income"],
     "diluted_shares": ["Diluted Average Shares"],
     "assets": ["Total Assets"], "liabilities": ["Total Liabilities Net Minority Interest"],
     "total_equity": ["Total Equity Gross Minority Interest", "Stockholders Equity"],
@@ -219,7 +219,7 @@ ROWS = {
     "cash_begin": ["Beginning Cash Position"], "cash_end": ["End Cash Position"],
 }
 _IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
-       "net_income", "diluted_shares")
+       "net_income", "ni_common", "diluted_shares")
 _BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt",
        "cash_bs", "cash_inv", "goodwill", "investments")
 

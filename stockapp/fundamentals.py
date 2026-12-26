@@ -37,8 +37,12 @@ def volatility(prices: pd.Series, days: int = 252) -> float:
 
 
 def roe(s: pd.DataFrame) -> float:
-    """Return on equity in the latest fiscal year, on the average of the opening and closing equity."""
-    return float(s.loc["net_income"].iloc[-1] / s.loc["equity"].iloc[-2:].mean())
+    """Return on common equity in the latest fiscal year, on the average of the opening and closing equity.
+
+    Preferred shares and their dividends are left out, because that money isn't the common owners'."""
+    y = s.iloc[:, -1]
+    profit = y["ni_common"] if math.isfinite(y.get("ni_common", math.nan)) else y["net_income"]
+    return float(profit / (s.loc["equity"] - s.loc["preferred"].fillna(0)).iloc[-2:].mean())
 
 
 def cushion(s: pd.DataFrame) -> float:
@@ -116,7 +120,8 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
         add(MATTERS, "Cash behind the profit", cc, cc >= 0.9, f"${cc:.2f} of operating cash per $1 of profit.",
             f"Only ${cc:.2f} of operating cash per $1 of profit." + _usual_cash(r.loc["Cash conversion"]), "Profit includes judgement calls. Cash is harder to dress up, so the two should be close. $0.90 or more passes.")
         nd, ic = float(ry["Net debt / EBITDA"]), float(ry["Interest coverage"])
-        covered = f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else ""
+        covered = (f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else
+                   " Yahoo doesn't have its interest cost, so we couldn't check that part." if y["debt"] > 0 else "")
         low = nd < 3 and y["ebitda"] > 0 and not ic < 4
         held = float(y.get("investments", float("nan"))) / float(y["debt"]) if y["debt"] > 0 else float("nan")
         text = ("It has more cash than debt." if nd < 0 else f"After using its cash, paying off its debt would take about {years_of(nd)} of profit, measured as EBITDA."

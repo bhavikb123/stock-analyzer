@@ -64,7 +64,7 @@ METRICS = [
 # of them a high match. The first two bring that down to 19, but one scored only 54 with Balanced weights. With the third it's 10, and none is under 60.
 MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
 WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
-AGREE = 3           # a custom mix is only a high match if this many of the six styles say so too
+AGREE = 3           # only a high match if this many of the six styles score it HIGH or more
 HIGH, PARTIAL = 65, 45
 
 # How much each quality counts, in %. Each style adds up to 100.
@@ -202,22 +202,21 @@ def styles(factors: pd.Series) -> dict[str, float]:
     return {n: total(factors, w)[0] for n, w in STYLES.items()}
 
 
-def verdict(score: float, weak: list[str], agree: int | None = None) -> str:
-    """The score in a word. `agree`: for a custom mix, how many styles call it a high match."""
+def verdict(score: float, weak: list[str], agree: int) -> str:
+    """The score in a word. `agree`: how many of the six styles score it HIGH or more."""
     score = round(score)        # what the reader sees
-    return "High match" if score >= HIGH and not weak and (agree is None or agree >= AGREE) else "Partial match" if score >= PARTIAL else "Low match"
+    return "High match" if score >= HIGH and not weak and agree >= AGREE else "Partial match" if score >= PARTIAL else "Low match"
 
 
 def judge(factors: pd.Series, weights: dict[str, float], standard: pd.Series | None = None) -> tuple[float, str, list[str], int]:
-    """(score, word, weak spots, how many of the six styles call it a high match). Every page uses this one.
+    """(score, word, weak spots, how many of the six styles score it HIGH or more). Every page uses this one.
 
     `standard`: the qualities on our own scale, when the user has changed it. Weak spots and the styles are always judged
     on that one, or a kinder scale could hide a weakness."""
     base = factors if standard is None else standard
     score, weak = total(factors, weights)[0], weak_spots(base)
-    agree = sum(verdict(x, weak) == "High match" for x in styles(base).values())
-    ours = standard is None and weights in STYLES.values()
-    return score, verdict(score, weak, None if ours else agree), weak, agree
+    agree = sum(round(x) >= HIGH for x in styles(base).values())
+    return score, verdict(score, weak, agree), weak, agree
 
 
 def add_up(values: pd.Series) -> pd.Series:
