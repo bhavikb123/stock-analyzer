@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from stockapp import analysts
+
 HISTORY = "10y"
 
 
@@ -144,7 +146,7 @@ def parse_info(ticker: str, info: dict) -> dict:
         "eps": _num(info, "trailingEps"), "eps_fwd": eps_fwd,
         "pe": _num(info, "trailingPE"), "pe_fwd": price / eps_fwd if eps_fwd > 0 else float("nan"),
         "ps": _num(info, "priceToSalesTrailing12Months"), "pb": _num(info, "priceToBook"),
-        "ev_ebitda": _num(info, "enterpriseToEbitda"),
+        "ev_ebitda": _num(info, "enterpriseToEbitda"), "ev": _num(info, "enterpriseValue"),
         "ebitda": _num(info, "ebitda"), "total_debt": _num(info, "totalDebt"), "total_cash": _num(info, "totalCash"),
         "gross_margin": _num(info, "grossMargins"), "op_margin": _num(info, "operatingMargins"),
         "net_margin": _num(info, "profitMargins"), "rev_growth": _num(info, "revenueGrowth"),
@@ -165,7 +167,7 @@ def one_currency(company: dict, fx: float) -> dict:
     So rebuild it with the exchange rate (accounts -> trading). P/E is fine, because Yahoo converts EPS first."""
     ebitda = company["ebitda"] * fx
     ev = company["market_cap"] + (company["total_debt"] - company["total_cash"]) * fx
-    return {**company, "ev_ebitda": ev / ebitda if ebitda else float("nan"), "ps": float("nan"), "pb": float("nan")}
+    return {**company, "ev": ev, "ev_ebitda": ev / ebitda if ebitda else float("nan"), "ps": float("nan"), "pb": float("nan")}
 
 
 RATIO_LIMIT = 3.0           # accounts are a few months older than Yahoo's figures, so only a gap this many times over means an error
@@ -184,6 +186,8 @@ def sound_ratios(company: dict, s: pd.DataFrame | None, fx: float = 1.0) -> dict
         ours, theirs = top / bottom if top > 0 and bottom > 0 else float("nan"), company[key]
         if math.isfinite(ours) and (math.isnan(theirs) or theirs > 0 and abs(math.log(theirs / ours)) > math.log(RATIO_LIMIT)):
             out[key] = ours
+            if key == "ev_ebitda":
+                out["ev"] = ev
             if math.isfinite(theirs):
                 fixed.append(f"{name} was {theirs:.2g}x at Yahoo, but its accounts give {ours:.1f}x")
     return {**out, "fixed": fixed}
@@ -206,7 +210,7 @@ def get_company(ticker: str) -> dict | None:
 
 # Our short name -> the row names Yahoo has used for it, best first.
 ROWS = {
-    "revenue": ["Total Revenue"], "gross_profit": ["Gross Profit"],
+    "revenue": ["Total Revenue", "Operating Revenue"], "gross_profit": ["Gross Profit"],
     "op_income": ["Operating Income", "EBIT"], "ebit": ["EBIT", "Operating Income"],
     "ebitda": ["EBITDA", "Normalized EBITDA"], "interest": ["Interest Expense"],
     "pretax": ["Pretax Income"], "tax": ["Tax Provision"],
@@ -216,6 +220,7 @@ ROWS = {
     "total_equity": ["Total Equity Gross Minority Interest", "Stockholders Equity"],
     "equity": ["Stockholders Equity", "Common Stock Equity"], "minority": ["Minority Interest"],
     "preferred": ["Preferred Stock"],
+    "current_assets": ["Current Assets"], "current_liabilities": ["Current Liabilities"],      # due within a year. Banks don't report them
     "debt": ["Total Debt"], "leases": ["Capital Lease Obligations"], "cash_bs": ["Cash And Cash Equivalents"],
     "cash_inv": ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"],
     "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
@@ -229,7 +234,7 @@ ROWS = {
 }
 _IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
        "net_income", "ni_common", "diluted_shares")
-_BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt", "leases",
+_BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "current_assets", "current_liabilities", "debt", "leases",
        "cash_bs", "cash_inv", "goodwill", "investments")
 
 
@@ -401,11 +406,27 @@ def _table(fn):
         return None
 
 
+_NEWEST: dict[str, pd.DataFrame] = {}
+
+
+def newest_changes(ticker: str, tries: int = 3) -> pd.DataFrame | None:
+    """Analysts' rating changes. Some of Yahoo's servers answer with a copy that's weeks old, so ask a few times and keep the newest one seen."""
+    for _ in range(tries):
+        u = _table(lambda: yf.Ticker(ticker).upgrades_downgrades)
+        if u is None:
+            break
+        if ticker not in _NEWEST or u.index.max() > _NEWEST[ticker].index.max():
+            _NEWEST[ticker] = u
+        if pd.Timestamp(u.index.max()).tz_localize(None) > pd.Timestamp.now() - pd.Timedelta(days=10):
+            break
+    return _NEWEST.get(ticker)
+
+
 def get_analyst(ticker: str) -> dict:
-    """Today's analyst views. No free history exists, so the backtest never uses them."""
+    """Today's analyst views, and each firm's past price targets, which Yahoo has from 2012 on."""
     t = yf.Ticker(ticker)
     out: dict = {"ratings": None, "ratings_history": [], "targets": None, "growth": float("nan"),
-                 "n_analysts": float("nan"), "estimates": {}, "changes": []}
+                 "n_analysts": float("nan"), "estimates": {}, "changes": [], "firms": None}
     r = _table(lambda: t.recommendations_summary)
     if r is not None:
         for _, x in r.iterrows():                               # newest first: 0m, -1m, -2m, -3m
@@ -426,13 +447,16 @@ def get_analyst(ticker: str) -> dict:
                 out["estimates"].setdefault(name, {})[period] = row
     nxt = out["estimates"].get("revenue", {}).get("+1y", {})
     out["growth"], out["n_analysts"] = nxt.get("growth", float("nan")), nxt.get("numberOfAnalysts", float("nan"))
-    u = _table(lambda: t.upgrades_downgrades)
+    u = newest_changes(ticker)
     if u is not None:
-        u = u.sort_index(ascending=False).head(6)
-        for d, x in u.iterrows():
-            now, was = (float(x.get(k) or 0) for k in ("currentPriceTarget", "priorPriceTarget"))
-            out["changes"].append({"date": pd.Timestamp(d).tz_localize(None) if pd.Timestamp(d).tzinfo else pd.Timestamp(d),
-                                   "firm": str(x.get("Firm", "")), "rating": str(x.get("ToGrade", "")), "target": now or None, "was": was or None})
+        try:
+            firms = analysts.tidy(u, t.splits)
+        except Exception:  # noqa: BLE001 - without the splits, old targets can't be compared with prices
+            firms = None
+        if firms is not None and len(firms):
+            out["firms"] = firms[firms["date"] >= firms["date"].iloc[0] - pd.Timedelta(days=7 * 365)]
+            show = lambda v: float(v) if np.isfinite(v) else None  # noqa: E731
+            out["changes"] = [{"date": x.date, "firm": x.firm, "rating": x.rating, "target": show(x.target), "was": show(x.was)} for x in firms.head(6).itertuples()]
     return out
 
 

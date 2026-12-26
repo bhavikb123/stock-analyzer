@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
-from . import risk
+from . import analysts, risk
 from .market import rate_asof
 from .model import MIN_HISTORY, ModelConfig, forecast
 
@@ -44,11 +44,12 @@ def _features(p: pd.Series, m: pd.Series, earnings, f: dict) -> dict:
 
 def backtest(price_map: dict, market: pd.Series, horizon: int = 21, test_days: int = 1260,
              earnings_map: dict | None = None, rates: pd.Series | None = None,
-             n_sims: int = 1000, progress=None, cfg: ModelConfig | None = None) -> pd.DataFrame:
+             n_sims: int = 1000, progress=None, cfg: ModelConfig | None = None, factors: pd.DataFrame | None = None,
+             targets: dict | None = None, records: dict | None = None) -> pd.DataFrame:
     """One row per stock per test date: the range predicted, and what really happened.
 
-    `cfg` is the user's formula. Analyst targets are dropped from it: nobody gives away what
-    targets used to be, and using today's would leak the future.
+    `cfg` is the user's formula. `targets`: {ticker: (past analyst targets, share prices without dividends)}. Each forecast only sees the
+    targets, and the firms' records, from before its own date. Today's target in `cfg` is never used, because that would leak the future.
     """
     cfg = replace(cfg or ModelConfig(), n_sims=n_sims, range_scale=1.0, target_return=None)
     grid = test_dates(market, horizon, test_days)
@@ -62,13 +63,15 @@ def backtest(price_map: dict, market: pd.Series, horizon: int = 21, test_days: i
             if len(hist) < MIN_HISTORY or np.isnan(s.iloc[i + horizon]) or np.isnan(s.iloc[i]):
                 continue
             asof = market.index[i]
-            f = forecast(hist, market.iloc[:i + 1], asof, horizon, cfg, rates, e, seed=i)
+            seen = (targets or {}).get(tk)
+            view = analysts.expected_return(seen[0], seen[1], px, asof, records or {}) if seen and cfg.w_target else None
+            f = forecast(hist, market.iloc[:i + 1], asof, horizon, replace(cfg, target_return=view), rates, e, seed=i, factors=factors)
             actual = float(np.log(s.iloc[i + horizon] / s.iloc[i]))
             rows.append({
                 "ticker": tk, "asof": asof, "end": market.index[i + horizon],
                 "price": f["price"], "q10": f["q10"], "q50": f["q50"], "q90": f["q90"],
                 "tb10": f["tb10"], "tb50": f["tb50"], "tb90": f["tb90"],
-                "prob_up": f["prob_up"], "beta_raw": f["beta_raw"], "pit": float((f["endings"] < actual).mean()),
+                "prob_up": f["prob_up"], "beta_raw": f["beta_raw"], "pit": float((f["endings"] < actual).mean()), "analysts": int(view is not None),
                 "actual": actual,
                 "index": float(np.log(market.iloc[i + horizon] / market.iloc[i])),
                 **_features(hist, market.iloc[:i + 1], e, f)})

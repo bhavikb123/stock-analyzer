@@ -1,0 +1,724 @@
+{
+ "AAPL": {
+  "peers": [
+   {"t": "GOOGL", "in": "phones and app stores", "why": "Its Android system and Play Store are the main alternative to the iPhone and the App Store.", "named": true},
+   {"t": "MSFT", "in": "computers and software", "why": "Windows computers compete with the Mac, and both companies earn from software subscriptions.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Risk Factors: names Android and Windows (Google's and Microsoft's systems) as rival platforms",
+  "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+  "considered": "Samsung is the closest phone rival but has no regular US listing and its US quote on Yahoo looks unreliable; Xiaomi sells no phones in the US or Canada and earns thin profits; HP and Dell only overlap with the Mac, about 8% of Apple's sales.",
+  "note": "Only two peers: no other US-listed company earns most of its money from phones the way Apple does."
+ },
+ "MSFT": {
+  "peers": [
+   {"t": "GOOGL", "in": "cloud and office software", "why": "Google Cloud and Google Workspace go after the same business customers as Azure and Office.", "named": false},
+   {"t": "AMZN", "in": "cloud computing", "why": "Amazon's cloud, AWS, is the largest in the world and Microsoft's Azure is second.", "named": false},
+   {"t": "ORCL", "in": "business software and cloud", "why": "Both sell databases, business programs and rented computing power to large companies.", "named": false}
+  ],
+  "source": "10-K for fiscal 2026, Competition, describes rivals but names none; Oracle's fiscal 2026 10-K names Microsoft, and Synergy Research (Q3 2026) ranks the cloud leaders",
+  "url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+  "considered": "Apple was left out because Windows computers are a smaller part of Microsoft's profit than cloud and office software; Salesforce overlaps only in customer software.",
+  "note": "Amazon also runs a huge low-profit shop, so its P/E is not a like-for-like match."
+ },
+ "NVDA": {
+  "peers": [
+   {"t": "AMD", "in": "AI and graphics chips", "why": "It makes the best-known alternative to Nvidia's chips for AI data centers and gaming computers.", "named": true},
+   {"t": "AVGO", "in": "AI chips and networking", "why": "It designs custom AI chips and the networking chips that link them inside data centers.", "named": true},
+   {"t": "MRVL", "in": "data center chips", "why": "It sells networking chips and custom AI chips to the same big cloud companies.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+  "considered": "TSMC was left out because it makes Nvidia's chips, so it is a supplier; Intel is named as a rival but has only a small share of AI chips; Huawei is not listed.",
+  "note": ""
+ },
+ "GOOGL": {
+  "peers": [
+   {"t": "META", "in": "online ads", "why": "Both make most of their money by selling online ads to the same businesses.", "named": false},
+   {"t": "MSFT", "in": "cloud, search and AI", "why": "Azure competes with Google Cloud, Bing with Google Search, and Copilot with Gemini.", "named": false},
+   {"t": "AMZN", "in": "cloud and online ads", "why": "Amazon's cloud is larger than Google's, and it also sells ads next to shopping searches.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition, lists types of rivals but names none; all three are in the pay comparison group in Alphabet's 2026 proxy statement",
+  "url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm",
+  "considered": "Apple was left out because it earns mainly from selling devices, while Alphabet earns mainly from ads; Pinterest, Reddit and Snap are far smaller.",
+  "note": ""
+ },
+ "AMZN": {
+  "peers": [
+   {"t": "WMT", "in": "shopping", "why": "It is the biggest US store chain and competes for everyday shopping, online and in stores.", "named": false},
+   {"t": "MSFT", "in": "cloud computing", "why": "Azure is the closest rival to AWS, the cloud business that earns most of Amazon's profit.", "named": false},
+   {"t": "GOOGL", "in": "cloud and online ads", "why": "Google Cloud is third behind AWS and Azure, and both companies sell online ads.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition and segment results (AWS earned 57% of operating profit), names no rivals; Costco's and Snowflake's 10-Ks name Amazon, and Synergy Research (Q3 2026) ranks the clouds",
+  "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872426000004/amzn-20251231.htm",
+  "considered": "Costco names Amazon as a rival but earns much of its profit from membership fees and mostly sells in warehouses; Target is much smaller; Alibaba and eBay were also checked.",
+  "note": "No single company mixes a giant shop with a giant cloud, so compare with both kinds."
+ },
+ "META": {
+  "peers": [
+   {"t": "GOOGL", "in": "online ads", "why": "YouTube and Google Search compete with Facebook and Instagram for people's time and advertisers' money.", "named": true},
+   {"t": "RDDT", "in": "social apps and ads", "why": "It is a social app that earns almost all its money from ads, like Meta.", "named": false},
+   {"t": "PINS", "in": "social apps and ads", "why": "People browse pictures and ideas there, and the company earns its money from ads.", "named": false}
+  ],
+  "source": "10-K for 2025, Risk Factors, names Google, Apple and TikTok; Reddit's and Pinterest's own 2025 10-Ks name Meta as a rival",
+  "url": "https://www.sec.gov/Archives/edgar/data/1326801/000162828026003942/meta-20251231.htm",
+  "considered": "TikTok is a close rival but is not listed; Snap was left out because it barely makes an operating profit; Amazon sells ads but earns mainly from its cloud and shop.",
+  "note": "Reddit and Pinterest are tiny next to Meta, so Google is the most useful comparison."
+ },
+ "BRK-B": {
+  "peers": [
+   {"t": "PGR", "in": "car insurance", "why": "Progressive sells car insurance across the US, head to head with Berkshire-owned GEICO.", "named": true},
+   {"t": "CB", "in": "business insurance", "why": "Chubb insures businesses and homes, much like Berkshire's other insurance companies.", "named": false},
+   {"t": "UNP", "in": "freight railways", "why": "Union Pacific is the main rival of Berkshire's BNSF railway in the western US.", "named": true}
+  ],
+  "source": "10-K for 2025, Business section (GEICO and BNSF competitors)",
+  "url": "https://www.sec.gov/Archives/edgar/data/1067983/000119312526083899/brka-20251231.htm",
+  "considered": "AIG was dropped because it is small and competes with only part of the insurance arm; Travelers and Allstate are fair but overlap with Chubb and Progressive.",
+  "note": "No company is truly like Berkshire. Its own proxy says a peer group would be difficult to build and uses a US property insurance index instead. Insurance is its biggest profit source, but it also owns a railway, utilities, factories and a huge share portfolio."
+ },
+ "AVGO": {
+  "peers": [
+   {"t": "MRVL", "in": "custom AI chips", "why": "It is the closest match: both design custom AI chips and networking chips for big cloud companies.", "named": false},
+   {"t": "NVDA", "in": "AI chips and networking", "why": "Its ready-made AI chips and networking gear compete with Broadcom's custom designs.", "named": false},
+   {"t": "AMD", "in": "AI data center chips", "why": "Its AI chips compete for the same data center spending as Broadcom's custom chips.", "named": false}
+  ],
+  "source": "Nvidia's fiscal 2026 10-K, Competition, names Broadcom with AMD and Marvell; Broadcom's own fiscal 2026 10-K names no rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+  "considered": "TSMC was left out because it makes chips for other companies, including these rivals; Qualcomm sells mostly phone chips; Oracle and Microsoft overlap only with the software side.",
+  "note": "About 30% of Broadcom's sales are business software (VMware), which these peers do not have."
+ },
+ "TSLA": {
+  "peers": [
+   {"t": "BYDDY", "in": "electric cars", "why": "This Chinese carmaker is the world's largest seller of fully electric cars, ahead of Tesla.", "named": false},
+   {"t": "GM", "in": "cars and electric cars", "why": "It sells electric Chevrolets and Cadillacs that compete with Tesla in the US and Canada.", "named": false},
+   {"t": "TM", "in": "cars worldwide", "why": "It is a giant global carmaker that sells hybrids and electric cars in the same countries as Tesla.", "named": false}
+  ],
+  "source": "Counterpoint Research figures for Q3 2026 rank BYD first and Tesla second in electric cars; Tesla's 2025 10-K, Competition, names no rivals",
+  "url": "https://teslanorth.com/2026/11/30/tesla-byd-global-ev-market-share-q3-2026/",
+  "considered": "Ford was close but currently earns almost no operating profit; Rivian is a pure electric rival but loses money; Hyundai has no regular US listing.",
+  "note": "No true peer: Tesla's price also reflects hopes for robotaxis and robots, so carmakers' P/E ratios will look very low beside it."
+ },
+ "LLY": {
+  "peers": [
+   {"t": "NVO", "in": "weight-loss and diabetes drugs", "why": "Novo Nordisk makes Ozempic and Wegovy, the direct rivals to Lilly's Mounjaro and Zepbound worldwide.", "named": false},
+   {"t": "NVS", "in": "cancer and psoriasis drugs", "why": "Novartis sells Kisqali for breast cancer and Cosentyx for psoriasis, against Lilly's Verzenio and Taltz.", "named": false},
+   {"t": "ABBV", "in": "psoriasis and bowel drugs", "why": "AbbVie's Skyrizi treats psoriasis and bowel disease, as do Lilly's Taltz and Omvoh.", "named": false}
+  ],
+  "source": "10-K for 2025 (product sales) and 2026 proxy statement, which lists all three as industry peers; Novo Nordisk's 20-F for 2025 names Lilly as the other big GLP-1 drug maker",
+  "url": "https://www.sec.gov/Archives/edgar/data/59478/000005947826000029/lly-20260317.htm",
+  "considered": "Johnson & Johnson was left out because over a third of its sales are medical devices; Pfizer and AstraZeneca overlap less with Lilly's best sellers.",
+  "note": "Mounjaro and Zepbound were 56% of 2025 sales, so only Novo Nordisk is a close match, and it is far smaller and growing more slowly."
+ },
+ "JPM": {
+  "peers": [
+   {"t": "BAC", "in": "everyday and investment banking", "why": "Bank of America runs the same full mix: branches, cards, business loans, trading and wealth management.", "named": true},
+   {"t": "C", "in": "cards and investment banking", "why": "Citigroup competes in credit cards, trading and moving money for big companies worldwide.", "named": true},
+   {"t": "WFC", "in": "everyday banking", "why": "Wells Fargo competes for everyday US accounts, home loans and business loans.", "named": true},
+   {"t": "GS", "in": "investment banking", "why": "Goldman Sachs competes in advising companies on deals and in trading, with similar returns on shareholders' money.", "named": true}
+  ],
+  "source": "Proxy statement 2026, primary financial services peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/19617/000001961726000096/jpm-20260402.htm",
+  "considered": "Morgan Stanley and American Express are also in JPMorgan's own peer group but each covers a narrower part of what it does.",
+  "note": "Four peers because JPMorgan is part everyday bank, part investment bank. It earns more on shareholders' money than Bank of America, Citigroup or Wells Fargo."
+ },
+ "V": {
+  "peers": [
+   {"t": "MA", "in": "card payment networks", "why": "Mastercard runs the same kind of worldwide card network and earns fees each time a card is used.", "named": true},
+   {"t": "AXP", "in": "card payments", "why": "American Express also runs a worldwide card network, but it lends to cardholders too.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1403161/000140316126000134/v-20260930.htm",
+  "considered": "Discover belongs to Capital One, and UnionPay and JCB are not listed; PayPal, Fiserv and Global Payments mostly serve shops or online shoppers and earn much thinner margins.",
+  "note": "Only one true twin. American Express takes loan risk, so its margins are lower. A third peer would mislead."
+ },
+ "WMT": {
+  "peers": [
+   {"t": "COST", "in": "groceries and warehouse clubs", "why": "Costco sells low-priced groceries and household goods, and competes head-on with Walmart's Sam's Club.", "named": false},
+   {"t": "TGT", "in": "big discount stores", "why": "Target runs large US stores selling groceries, clothes and home goods to many of the same shoppers.", "named": false},
+   {"t": "KR", "in": "groceries", "why": "Kroger is a large US supermarket chain, and groceries are more than half of Walmart's US sales.", "named": false}
+  ],
+  "source": "10-K for fiscal 2026, Competition (describes store types, names nobody) and 2026 proxy statement, which lists all three as pay peers; Costco's 10-K names Walmart as a competitor",
+  "url": "https://www.sec.gov/Archives/edgar/data/104169/000010416926000055/wmt-20260131.htm",
+  "considered": "Amazon is a real shopping rival but earns most of its profit from cloud computing; BJ's is small and overlaps only with Sam's Club.",
+  "note": ""
+ },
+ "XOM": {
+  "peers": [
+   {"t": "CVX", "in": "oil and gas", "why": "Chevron is the other US giant that pumps oil and gas and also refines and sells fuel.", "named": false},
+   {"t": "SHEL", "in": "oil, gas and fuel", "why": "Shell pumps, refines and sells oil and gas worldwide, and is one of the largest sellers of liquefied gas.", "named": false},
+   {"t": "TTE", "in": "oil, gas and fuel", "why": "TotalEnergies pumps and refines oil and gas worldwide, though it also invests more in electricity.", "named": false}
+  ],
+  "source": "2026 proxy statement, \"Integrated Oil Company (IOC) peers\"; the 10-K for 2025 names nobody",
+  "url": "https://www.sec.gov/Archives/edgar/data/34088/000119312526147614/d16317ddef14a.htm",
+  "considered": "BP is on the same peer list and is a fair alternative, but is the smallest of the group; ConocoPhillips does not refine or sell fuel.",
+  "note": ""
+ },
+ "UNH": {
+  "peers": [
+   {"t": "ELV", "in": "health insurance", "why": "Elevance sells health insurance to US employers, Medicare and Medicaid, and runs a health services arm like Optum.", "named": true},
+   {"t": "CVS", "in": "insurance and prescriptions", "why": "CVS owns insurer Aetna and prescription manager Caremark, matching UnitedHealthcare and Optum Rx, but also runs drugstores.", "named": true},
+   {"t": "CI", "in": "insurance and prescriptions", "why": "Cigna insures US employers' staff and manages prescriptions through Express Scripts, a rival to Optum Rx.", "named": true}
+  ],
+  "source": "2026 proxy statement, pay peer group that includes its \"five largest managed care competitors\"; the 10-K for 2025 names nobody",
+  "url": "https://www.sec.gov/Archives/edgar/data/731766/000110465926046125/tm261387-6_def14a.htm",
+  "considered": "Humana and Centene were left out because they lean on government health plans and lack a prescription business as big as Optum Rx.",
+  "note": ""
+ },
+ "MA": {
+  "peers": [
+   {"t": "V", "in": "card payment networks", "why": "Visa runs the same kind of worldwide card network and earns fees each time a card is used.", "named": true},
+   {"t": "AXP", "in": "card payments", "why": "American Express also runs a worldwide card network, but it lends to cardholders too.", "named": true}
+  ],
+  "source": "10-K for fiscal 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1141391/000114139126000013/ma-20251231.htm",
+  "considered": "Discover belongs to Capital One, and UnionPay and JCB are not listed; PayPal, Fiserv and Global Payments mostly serve shops or online shoppers and earn much thinner margins.",
+  "note": "Only one true twin. American Express takes loan risk, so its margins are lower. A third peer would mislead."
+ },
+ "ORCL": {
+  "peers": [
+   {"t": "MSFT", "in": "databases and cloud", "why": "Both sell databases, business programs and rented computing power to large companies.", "named": true},
+   {"t": "SAP", "in": "business software", "why": "Both sell the programs large companies use for accounting, supply chains and staff.", "named": true},
+   {"t": "CRM", "in": "business software", "why": "Both sell programs that help companies manage their customers and sales.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1341439/000119312526277521/orcl-20260531.htm",
+  "considered": "Amazon and Alphabet are named cloud rivals but earn much of their money from shopping and ads; IBM and Workday are also named but overlap less or are much smaller.",
+  "note": "Cloud infrastructure is now just over half of Oracle's cloud sales, and among these peers only Microsoft rents out computing power on a similar scale."
+ },
+ "COST": {
+  "peers": [
+   {"t": "BJ", "in": "warehouse clubs", "why": "BJ's runs US warehouse clubs that charge a yearly membership fee, just like Costco, but is far smaller.", "named": true},
+   {"t": "WMT", "in": "groceries and warehouse clubs", "why": "Walmart owns Sam's Club, Costco's biggest warehouse rival, and sells low-priced groceries nationwide.", "named": true},
+   {"t": "TGT", "in": "groceries and household goods", "why": "Target sells groceries, household basics and home goods to many of the same US families.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/909832/000090983226000093/cost-20260830.htm",
+  "considered": "Kroger and Amazon are also named; Kroger sells mostly groceries, and Amazon earns most of its profit from cloud computing.",
+  "note": "BJ's is the only other listed company that is purely a US warehouse club."
+ },
+ "HD": {
+  "peers": [
+   {"t": "LOW", "in": "home improvement stores", "why": "Lowe's runs the other big chain of US home improvement stores, selling nearly the same products.", "named": false},
+   {"t": "FERG", "in": "building supplies for pros", "why": "Ferguson supplies plumbing and building products to contractors, a customer group Home Depot is pushing hard to win.", "named": false},
+   {"t": "FND", "in": "flooring stores", "why": "Floor & Decor sells flooring and tiles to US homeowners and contractors, but is far smaller.", "named": false}
+  ],
+  "source": "10-K for fiscal 2025, Competition (names nobody but lists home improvement retailers, plumbing and building supply houses and specialty stores); 2026 proxy lists Lowe's as a retail peer",
+  "url": "https://www.sec.gov/Archives/edgar/data/354950/000162828026019436/hd-20260201.htm",
+  "considered": "Tractor Supply serves mainly rural and farm customers; QXO, a roofing supplier, does not yet earn steady profits.",
+  "note": "Only Lowe's is a true like-for-like match; the other two each compete with part of the business."
+ },
+ "PG": {
+  "peers": [
+   {"t": "UL", "in": "soap, shampoo and laundry", "why": "Unilever sells laundry, shampoo and deodorant brands worldwide, on the same shelves as P&G's.", "named": true},
+   {"t": "KMB", "in": "diapers and tissue", "why": "Kimberly-Clark's Huggies and Kleenex compete with P&G's Pampers and Puffs.", "named": true},
+   {"t": "CL", "in": "toothpaste and home cleaning", "why": "Colgate competes with P&G's Crest toothpaste, and also sells soap and cleaning products.", "named": true}
+  ],
+  "source": "2026 proxy statement, sales growth peer group described as \"directly competitive consumer product companies\"",
+  "url": "https://www.sec.gov/Archives/edgar/data/80424/000119312526372211/pg-20260826.htm",
+  "considered": "Church & Dwight and Clorox are on the same list but are much smaller and mostly sell in the US.",
+  "note": "Kimberly-Clark has bought Kenvue and Unilever has agreed to combine its food arm with McCormick, so their figures may be hard to compare for a while."
+ },
+ "JNJ": {
+  "peers": [
+   {"t": "ABBV", "in": "immune and cancer drugs", "why": "AbbVie's Skyrizi fights Johnson & Johnson's Tremfya for psoriasis and bowel disease patients.", "named": true},
+   {"t": "AZN", "in": "cancer drugs", "why": "AstraZeneca sells cancer drugs worldwide, including lung cancer, where Johnson & Johnson is also growing.", "named": true},
+   {"t": "MDT", "in": "medical devices", "why": "Medtronic sells heart and surgery devices to the same hospitals as Johnson & Johnson's device business.", "named": true}
+  ],
+  "source": "2026 proxy statement, \"Competitor composite peer group\"; the 10-K for 2025 names nobody",
+  "url": "https://www.sec.gov/Archives/edgar/data/200406/000020040626000063/jnj-20260309.htm",
+  "considered": "Merck, Pfizer, Stryker and Boston Scientific are on the same list; Merck leans on one cancer drug, and the others overlap with a smaller part.",
+  "note": "Johnson & Johnson is both a drug maker and a device maker, so no single company matches the whole business."
+ },
+ "NFLX": {
+  "peers": [
+   {"t": "DIS", "in": "streaming", "why": "Disney+ and Hulu compete with Netflix for monthly subscribers and viewing time.", "named": false},
+   {"t": "SKYD", "in": "streaming", "why": "It owns Paramount+ and HBO Max, which compete with Netflix for subscribers and shows.", "named": false},
+   {"t": "SPOT", "in": "paid subscriptions", "why": "It sells music rather than shows, but also earns its money from monthly subscribers worldwide.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition, lists types of rivals but names none; Netflix's 2026 proxy statement uses Disney, Paramount and Warner Bros. as pay peers, and October 2026 Nielsen figures compare TV viewing",
+  "url": "https://www.sec.gov/Archives/edgar/data/1065280/000106528026000034/nflx-20251231.htm",
+  "considered": "Warner Bros. Discovery stopped trading when it joined Paramount as Skydance (SKYD) in October 2026; YouTube and Prime Video belong to Google and Amazon, which earn mostly elsewhere; Comcast is mainly an internet provider.",
+  "note": "Skydance has just merged, so its profit and P/E are distorted for now."
+ },
+ "ABBV": {
+  "peers": [
+   {"t": "JNJ", "in": "psoriasis and bowel drugs", "why": "Johnson & Johnson's Tremfya is a direct rival to AbbVie's best seller, Skyrizi.", "named": false},
+   {"t": "NVS", "in": "psoriasis and arthritis drugs", "why": "Novartis sells Cosentyx for psoriasis and arthritis, the same illnesses as AbbVie's Skyrizi and Rinvoq.", "named": false},
+   {"t": "AMGN", "in": "psoriasis and arthritis drugs", "why": "Amgen sells Enbrel and Otezla for arthritis and psoriasis, up against AbbVie's Rinvoq and Skyrizi.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition (describes rival drug types, names nobody) and 2026 proxy statement, Health Care Peer Group, which lists all three; Amgen's 10-K lists the rival drugs",
+  "url": "https://www.sec.gov/Archives/edgar/data/1551152/000110465926033387/abbv-20260508xdef14a.htm",
+  "considered": "Merck and Gilead were dropped because cancer and HIV drugs drive them; Lilly was left out because weight-loss drugs now drive its sales.",
+  "note": ""
+ },
+ "BAC": {
+  "peers": [
+   {"t": "JPM", "in": "everyday and investment banking", "why": "JPMorgan runs the same full mix: branches, cards, business loans, trading and wealth management.", "named": true},
+   {"t": "WFC", "in": "everyday banking", "why": "Wells Fargo competes for the same US bank accounts, home loans and business loans.", "named": true},
+   {"t": "C", "in": "cards and investment banking", "why": "Citigroup competes in credit cards, trading and banking for large companies.", "named": true}
+  ],
+  "source": "Proxy statement 2026, 2025 Competitor Group (primary competitors)",
+  "url": "https://www.sec.gov/Archives/edgar/data/70858/000119312526118929/d43888ddef14a.htm",
+  "considered": "U.S. Bancorp was dropped because it has little trading or investment banking; Goldman Sachs and Morgan Stanley are primary competitors but have few everyday customers.",
+  "note": ""
+ },
+ "KO": {
+  "peers": [
+   {"t": "PEP", "in": "soft drinks", "why": "Pepsi, Mountain Dew and Gatorade compete with Coca-Cola's drinks around the world.", "named": true},
+   {"t": "KDP", "in": "soft drinks", "why": "Keurig Dr Pepper sells Dr Pepper, 7UP and other soft drinks in North America, plus coffee.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm",
+  "considered": "Monster was dropped because Coca-Cola owns about a fifth of it and distributes its drinks; Nestle is named, but mostly sells coffee, food and pet food.",
+  "note": "Only two peers: PepsiCo also has a huge snack business, and Keurig Dr Pepper is much smaller and recently grew through a big purchase."
+ },
+ "CRM": {
+  "peers": [
+   {"t": "NOW", "in": "business software and AI", "why": "It moved into customer software in 2024 and now competes with Salesforce directly.", "named": false},
+   {"t": "SAP", "in": "business software", "why": "It sells customer and sales programs alongside its accounting software to the same large companies.", "named": false},
+   {"t": "ORCL", "in": "customer software", "why": "It was second to Salesforce in sales of customer-management software in 2025.", "named": false}
+  ],
+  "source": "10-K for fiscal 2026, Competition, names no rivals; ServiceNow's and Oracle's 10-Ks name Salesforce, a Forrester article names all three peers as rivals, and all three are pay peers in Salesforce's 2026 proxy",
+  "url": "https://www.sec.gov/Archives/edgar/data/1108524/000110852426000060/crm-20260131.htm",
+  "considered": "Microsoft is a real rival but customer software is a small part of its sales; HubSpot sells the closest product but is far smaller with thin profits; Intuit and Workday mostly sell other kinds of software.",
+  "note": ""
+ },
+ "CVX": {
+  "peers": [
+   {"t": "XOM", "in": "oil and gas", "why": "ExxonMobil is the other US giant that pumps oil and gas and also refines and sells fuel.", "named": true},
+   {"t": "SHEL", "in": "oil, gas and fuel", "why": "Shell pumps, refines and sells oil and gas worldwide, much like Chevron.", "named": true},
+   {"t": "TTE", "in": "oil, gas and fuel", "why": "TotalEnergies pumps and refines oil and gas worldwide, though it also invests more in electricity.", "named": true}
+  ],
+  "source": "2026 proxy statement, \"energy companies most similar to Chevron\"; the 10-K for 2025 names no peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/93410/000119312526145617/d77994ddef14a.htm",
+  "considered": "BP is on the same list and is a fair alternative, but is the smallest of the group; ConocoPhillips does not refine or sell fuel.",
+  "note": ""
+ },
+ "MRK": {
+  "peers": [
+   {"t": "BMY", "in": "cancer drugs", "why": "Bristol Myers Squibb's Opdivo is the most direct rival to Merck's Keytruda, used for many of the same cancers.", "named": false},
+   {"t": "AZN", "in": "cancer drugs", "why": "AstraZeneca's Imfinzi competes with Keytruda, though the two companies also share sales of Lynparza.", "named": false},
+   {"t": "PFE", "in": "vaccines and cancer drugs", "why": "Pfizer's Prevnar competes with Merck's pneumonia vaccines, and both companies sell cancer drugs worldwide.", "named": false}
+  ],
+  "source": "10-K for 2025 (sales by product, and a performance peer group listing all three); Regeneron's 10-K for 2025 lists Keytruda, Opdivo and Imfinzi as competing cancer drugs",
+  "url": "https://www.sec.gov/Archives/edgar/data/310158/000031015826000063/mrk-20251231.htm",
+  "considered": "Amgen, Gilead and AbbVie were dropped because they overlap little with Keytruda or vaccines; Roche also sells a rival cancer drug but trades over the counter.",
+  "note": "Keytruda was about half of 2025 sales and is expected to face copies from around the end of 2028."
+ },
+ "AMD": {
+  "peers": [
+   {"t": "NVDA", "in": "AI and graphics chips", "why": "It is the leader in graphics and AI chips, the market AMD is trying hardest to grow in.", "named": true},
+   {"t": "INTC", "in": "computer processors", "why": "It is AMD's main rival in the processors that run laptops, desktops and servers.", "named": true},
+   {"t": "AVGO", "in": "AI data center chips", "why": "Its custom AI chips compete for the same data center spending as AMD's AI chips.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition (Intel and Nvidia are the main rivals; Broadcom is named for embedded chips)",
+  "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm",
+  "considered": "Marvell is also named but is much smaller; Qualcomm sells mainly phone chips; Texas Instruments and Analog Devices make simpler, different chips.",
+  "note": "Intel is still recovering, so its profits are unusually low."
+ },
+ "PEP": {
+  "peers": [
+   {"t": "KO", "in": "soft drinks", "why": "Coca-Cola is PepsiCo's main drinks rival in the US and most other countries.", "named": true},
+   {"t": "MDLZ", "in": "snacks", "why": "Mondelez sells Oreo, Ritz and other snacks worldwide, competing with Lay's and Doritos for snack money.", "named": true},
+   {"t": "KDP", "in": "soft drinks", "why": "Keurig Dr Pepper sells Dr Pepper and other soft drinks next to Pepsi in North American shops.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/77476/000007747626000007/pep-20251227.htm",
+  "considered": "Utz is the closest chips rival but is tiny; Monster sells almost only energy drinks; Kraft Heinz and Campbell's sell mostly meals and sauces.",
+  "note": "No other large listed company combines snacks and soft drinks the way PepsiCo does."
+ },
+ "TMO": {
+  "peers": [
+   {"t": "DHR", "in": "lab and drug-making equipment", "why": "Danaher sells lab instruments, drug-making supplies and medical tests to the same scientists and drug companies.", "named": false},
+   {"t": "A", "in": "lab instruments", "why": "Agilent sells testing machines and supplies to the same labs, and names Thermo Fisher as a main competitor.", "named": false},
+   {"t": "IQV", "in": "running drug trials", "why": "IQVIA runs clinical trials for drug companies, competing with Thermo Fisher's PPD business.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition, names nobody; 2026 proxy peer group lists Danaher and IQVIA; the 10-Ks of Agilent and IQVIA name Thermo Fisher as a competitor",
+  "url": "https://www.sec.gov/Archives/edgar/data/97745/000119312526144585/d66426ddef14a.htm",
+  "considered": "Waters and Revvity compete in instruments only and are much smaller; IQVIA was kept because lab products and drug services are Thermo Fisher's largest unit.",
+  "note": ""
+ },
+ "ADBE": {
+  "peers": [
+   {"t": "ADSK", "in": "design software", "why": "It sells subscriptions to professionals for 3D, film and design work, and names Adobe as a main rival.", "named": false},
+   {"t": "CRM", "in": "marketing software", "why": "Its marketing programs compete with Adobe's tools for running websites and ad campaigns.", "named": false},
+   {"t": "FIG", "in": "design software", "why": "Designers use its online tool to design apps and websites together, a direct challenge to Adobe.", "named": false}
+  ],
+  "source": "Autodesk's fiscal 2026 10-K names Adobe as a primary competitor; Adobe's own fiscal 2025 10-K names none; Morningstar's Adobe page compares Salesforce and names Figma as a threat",
+  "url": "https://www.sec.gov/Archives/edgar/data/769397/000076939726000015/adsk-20260131.htm",
+  "considered": "Intuit was left out because it sells tax and accounting software, not creative tools; Canva is a major rival but is not listed; Microsoft and Oracle overlap only in part.",
+  "note": "Figma is small and currently loses money, so its scores will look weak."
+ },
+ "CSCO": {
+  "peers": [
+   {"t": "ANET", "in": "network equipment", "why": "It sells the switches that link computers in data centers and offices, Cisco's core business.", "named": true},
+   {"t": "HPE", "in": "network equipment", "why": "It owns Aruba and Juniper, which sell office and data center networks against Cisco.", "named": true},
+   {"t": "FTNT", "in": "network security", "why": "It sells the firewalls that protect company networks, competing with Cisco's security products.", "named": true}
+  ],
+  "source": "10-K for fiscal 2026, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/858877/000085887726000132/csco-20260725.htm",
+  "considered": "Motorola Solutions was left out because it sells police and emergency radios and Cisco does not name it; Palo Alto Networks sells security but no network switches; Nokia sells mostly to phone companies.",
+  "note": "HPE also sells many low-profit servers, so its margins are much thinner than Cisco's."
+ },
+ "LIN": {
+  "peers": [
+   {"t": "AIQUY", "in": "industrial gases", "why": "Air Liquide sells oxygen, nitrogen and other gases to factories and hospitals worldwide, just like Linde.", "named": true},
+   {"t": "APD", "in": "industrial gases", "why": "Air Products sells the same gases to factories, refineries and chip makers, but is smaller.", "named": true}
+  ],
+  "source": "10-K for 2025, competitors in the industrial gases industry",
+  "url": "https://www.sec.gov/Archives/edgar/data/1707925/000162828026011430/lin-20251231.htm",
+  "considered": "Ecolab and Sherwin-Williams were dropped because they sell cleaning products and paint; Nippon Sanso has no forward P/E on its US listing, and Messer is private.",
+  "note": "Only two peers: a few companies control this industry, and there is no good third one listed in the US or Canada."
+ },
+ "ACN": {
+  "peers": [
+   {"t": "CTSH", "in": "technology consulting", "why": "It helps big companies build and run their computer systems, and names Accenture as a direct rival.", "named": false},
+   {"t": "INFY", "in": "technology consulting", "why": "This Indian company offers similar technology projects and outsourcing to many of the same large clients.", "named": false},
+   {"t": "IBM", "in": "technology consulting", "why": "Its consulting arm competes with Accenture for the same large projects.", "named": false}
+  ],
+  "source": "Cognizant's 2025 10-K, Competition, names Accenture, IBM Consulting and Infosys as direct competitors; Accenture's own fiscal 2026 10-K describes rivals without naming them",
+  "url": "https://www.sec.gov/Archives/edgar/data/1058290/000105829026000008/ctsh-20251231.htm",
+  "considered": "Deloitte is a private partnership; Capgemini and Tata Consultancy have no main US listing; EPAM, Globant and DXC are far smaller.",
+  "note": "IBM earns much of its profit from software, so Cognizant and Infosys are the closer matches."
+ },
+ "MCD": {
+  "peers": [
+   {"t": "QSR", "in": "burgers and fast food", "why": "Restaurant Brands owns Burger King, Popeyes and Tim Hortons, and mostly earns fees from franchise owners.", "named": false},
+   {"t": "YUM", "in": "fast food worldwide", "why": "Yum owns KFC, Taco Bell and Pizza Hut, nearly all run by franchise owners, as at McDonald's.", "named": false},
+   {"t": "DPZ", "in": "cheap takeaway meals", "why": "Domino's sells low-cost takeaway food worldwide, with about 99% of its stores run by franchise owners.", "named": false}
+  ],
+  "source": "10-K for 2025 (names no competitors; says about 95% of restaurants are franchised) and 2026 proxy statement, which lists Yum as a peer; business details from the rivals' own 10-Ks",
+  "url": "https://www.sec.gov/Archives/edgar/data/63908/000006390826000035/mcd-20251231.htm",
+  "considered": "Wendy's sells burgers but is tiny and mostly American; Starbucks and Chipotle were dropped because they run most or many of their own shops.",
+  "note": "McDonald's earns much of its money from rent paid by franchise owners, so its profit margin is higher than any peer's."
+ },
+ "WFC": {
+  "peers": [
+   {"t": "BAC", "in": "everyday banking", "why": "Bank of America competes for the same US bank accounts, home loans and business loans.", "named": true},
+   {"t": "USB", "in": "everyday and business banking", "why": "U.S. Bancorp earns mostly from US household and business banking, with a similar return on shareholders' money.", "named": true},
+   {"t": "JPM", "in": "everyday and business banking", "why": "JPMorgan's Chase branches and business bank compete with Wells Fargo across the US.", "named": true}
+  ],
+  "source": "Proxy statement 2026, Labor Market and Financial Performance peer groups",
+  "url": "https://www.sec.gov/Archives/edgar/data/72971/000007297126000200/wfc-20260318.htm",
+  "considered": "Citigroup was dropped because it is far more global with fewer US branches and lower returns; PNC is close but much smaller and overlaps with U.S. Bancorp.",
+  "note": "U.S. Bancorp is named only in the group Wells Fargo uses to compare pay, and it is about a third of the size."
+ },
+ "ABT": {
+  "peers": [
+   {"t": "MDT", "in": "heart devices", "why": "Medtronic sells pacemakers, heart valves and other heart devices to the same hospitals as Abbott.", "named": false},
+   {"t": "BSX", "in": "heart devices", "why": "Boston Scientific sells stents and heart-rhythm devices to the same heart doctors as Abbott.", "named": false},
+   {"t": "DHR", "in": "medical tests", "why": "Danaher's Beckman Coulter and Cepheid sell testing machines to the hospitals and labs that buy Abbott's.", "named": false}
+  ],
+  "source": "2026 proxy statement, peer group table showing which Abbott business each company matches; the 10-K for 2025 names nobody",
+  "url": "https://www.sec.gov/Archives/edgar/data/1800/000130817926000064/abt-20260311.htm",
+  "considered": "Stryker was dropped because it mostly sells joint implants and surgical tools; DexCom is a direct glucose-sensor rival but sells only that.",
+  "note": "Medical devices were about 48% of 2025 sales; no peer also has Abbott's baby formula and nutrition business."
+ },
+ "IBM": {
+  "peers": [
+   {"t": "ORCL", "in": "business software and cloud", "why": "Both sell databases and other core software to large, long-standing business customers.", "named": true},
+   {"t": "ACN", "in": "technology consulting", "why": "It is the biggest listed rival to IBM's consulting arm.", "named": true},
+   {"t": "HPE", "in": "servers and storage", "why": "It sells servers and data storage to the same large companies as IBM.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition (rivals named for each part of the business)",
+  "url": "https://www.sec.gov/Archives/edgar/data/51143/000005114326000010/ibm-20251231.htm",
+  "considered": "Microsoft, Amazon and Alphabet are named but are far larger and earn mostly elsewhere; Cognizant only does consulting; Dell is named but sells mostly low-profit computers and servers.",
+  "note": "No company matches all of IBM, so each peer covers one part: software, consulting and hardware."
+ },
+ "PM": {
+  "peers": [
+   {"t": "BTI", "in": "cigarettes and nicotine", "why": "British American Tobacco sells cigarettes, heated tobacco and nicotine pouches in many of the same countries.", "named": true},
+   {"t": "JAPAY", "in": "cigarettes and heated tobacco", "why": "Japan Tobacco sells Winston and Camel outside the US, and Ploom against Philip Morris's IQOS.", "named": true},
+   {"t": "MO", "in": "US nicotine pouches", "why": "Altria sells Marlboro in the US only, and its on! pouches compete with Philip Morris's Zyn.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1413329/000162828026005939/pm-20251231.htm",
+  "considered": "Imperial Brands is also named, but is smaller and has less in smoke-free products, which drive Philip Morris's growth.",
+  "note": "Japan Tobacco trades in the US over the counter. Its forward P/E on Yahoo can differ between the US and Tokyo listings."
+ },
+ "GE": {
+  "peers": [
+   {"t": "RTX", "in": "jet engines", "why": "RTX owns Pratt & Whitney, which makes engines for the same kinds of passenger and military planes.", "named": false},
+   {"t": "RYCEY", "in": "large jet engines", "why": "Rolls-Royce makes and repairs engines for large long-distance planes, GE's main rival in that market.", "named": false},
+   {"t": "HONA", "in": "smaller engines and parts", "why": "Honeywell Aerospace makes smaller jet engines and aircraft systems, and names GE as an engine competitor.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition (\"other global engine manufacturers\", names nobody); Honeywell Aerospace's 2026 information statement names GE, Pratt & Whitney and Rolls-Royce as engine rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/2089271/000162828026043193/exhibit991-informationstat.htm",
+  "considered": "Howmet was dropped because it supplies engine parts rather than engines; Safran is GE's equal partner in their biggest engine venture, not mainly a rival.",
+  "note": "RTX also makes missiles, and Honeywell Aerospace has been separately listed only since mid-2026, so its history is short."
+ },
+ "QCOM": {
+  "peers": [
+   {"t": "NXPI", "in": "car and device chips", "why": "It sells chips for cars and connected devices, where Qualcomm is growing, and names it as a rival.", "named": false},
+   {"t": "SWKS", "in": "phone chips", "why": "It sells the radio parts inside smartphones and names Qualcomm as a rival.", "named": false},
+   {"t": "AMD", "in": "computer processors", "why": "Both design processors for laptops and cars and have other companies make them.", "named": false}
+  ],
+  "source": "NXP's 2025 10-K names Qualcomm as a key competitor, as does Skyworks' fiscal 2026 10-K; Qualcomm's own fiscal 2026 10-K names no rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/1413447/000141344726000008/nxpi-20251231.htm",
+  "considered": "MediaTek of Taiwan is the closest rival in phone chips but has no US listing; Texas Instruments and Analog Devices mostly make simpler chips for factories; Broadcom now earns mainly from AI chips and software.",
+  "note": "No close US-listed peer: phones are about 65% of Qualcomm's chip sales, and its main phone-chip rival trades only in Taiwan."
+ },
+ "TXN": {
+  "peers": [
+   {"t": "ADI", "in": "everyday electronic chips", "why": "It is the closest match, making the simple, long-lasting chips used in factories and cars.", "named": true},
+   {"t": "NXPI", "in": "car and factory chips", "why": "It sells control chips to carmakers and factories, and names Texas Instruments as a rival.", "named": true},
+   {"t": "MCHP", "in": "car and factory chips", "why": "It sells small control chips and power chips to the same kinds of factory and car customers.", "named": true}
+  ],
+  "source": "2026 proxy statement, Semiconductor Peers (suppliers in its key markets or with competing technology); the 2025 10-K names no rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/97476/000009747626000078/txn-20260303.htm",
+  "considered": "Qualcomm is on the same list but sells mostly phone chips; Infineon is close but trades mainly in Germany; STMicro earns much thinner margins; ON Semi focuses on power chips and is less broad.",
+  "note": ""
+ },
+ "INTU": {
+  "peers": [
+   {"t": "PAYX", "in": "small business payroll", "why": "It sells payroll services to small companies, competing with QuickBooks Payroll.", "named": true},
+   {"t": "HRB", "in": "tax filing", "why": "It is TurboTax's best-known rival, with tax offices and its own tax software.", "named": true},
+   {"t": "XYZ", "in": "small business payments", "why": "Its Square brand sells payments, payroll and loans to the small shops that use QuickBooks.", "named": true}
+  ],
+  "source": "10-K for fiscal 2020, Competition: the older filing that names H&R Block, Paychex and Square (now Block); the fiscal 2026 10-K lists only types of rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/896878/000089687820000148/fy20q410-kdocument.htm",
+  "considered": "Xero and Sage are the closest accounting-software rivals but are listed in Australia and the UK; ADP also competes in payroll but serves many large companies; Adobe and Salesforce sell different software.",
+  "note": "Each peer matches only one part of Intuit, and H&R Block is much smaller and slower growing."
+ },
+ "CAT": {
+  "peers": [
+   {"t": "KMTUY", "in": "diggers and mining trucks", "why": "Komatsu makes diggers, bulldozers and mining trucks worldwide, the closest match to Caterpillar's machines.", "named": true},
+   {"t": "CMI", "in": "engines and generators", "why": "Cummins makes engines and backup generators, competing with Caterpillar's large power business.", "named": true},
+   {"t": "DE", "in": "construction machines", "why": "Deere sells diggers and loaders to US builders, though farm machines are its main business.", "named": true}
+  ],
+  "source": "10-K for 2025, Competitive Environment",
+  "url": "https://www.sec.gov/Archives/edgar/data/18230/000001823026000008/cat-20251231.htm",
+  "considered": "Paccar was dropped because it makes highway trucks and is not named as a competitor; Volvo and CNH are named, but construction machines are a smaller part.",
+  "note": "Komatsu trades in the US over the counter. Its forward P/E on Yahoo can differ between the US and Tokyo listings."
+ },
+ "DIS": {
+  "peers": [
+   {"t": "CMCSA", "in": "films and theme parks", "why": "It owns Universal's film studio and theme parks, plus NBC and Peacock.", "named": false},
+   {"t": "NFLX", "in": "streaming", "why": "It is the largest paid rival to Disney+ and Hulu for subscribers and viewing time.", "named": false},
+   {"t": "SKYD", "in": "films, TV and streaming", "why": "It owns the Paramount and Warner Bros. studios, HBO Max and TV channels.", "named": false}
+  ],
+  "source": "2026 proxy statement, media industry peers (Comcast, Netflix, Paramount Skydance and Warner Bros. Discovery); the fiscal 2026 10-K names no rivals",
+  "url": "https://www.sec.gov/Archives/edgar/data/1744489/000174448926000013/dis-20260122.htm",
+  "considered": "Six Flags runs theme parks but is tiny and losing money; Fox has no parks or big paid streaming service; Warner Bros. Discovery is now part of Skydance (SKYD).",
+  "note": "Parks and cruises earn over half of Disney's profit, and only Comcast has similar parks, though it earns most from internet service. Skydance's P/E is distorted by its recent merger."
+ },
+ "VZ": {
+  "peers": [
+   {"t": "T", "in": "phone and internet service", "why": "It sells the same mobile and home internet plans across the US.", "named": true},
+   {"t": "TMUS", "in": "mobile phone service", "why": "It is the third big national mobile network and competes for the same customers.", "named": true},
+   {"t": "CHTR", "in": "internet and mobile plans", "why": "Its Spectrum brand sells home internet and mobile plans in many of the same areas.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/732712/000073271226000007/vz-20251231.htm",
+  "considered": "Comcast is also named, but it owns NBC and theme parks as well; Canadian phone companies do not compete in the US.",
+  "note": "Charter's mobile plans run on Verizon's own network, so it is a customer as well as a rival."
+ },
+ "AMGN": {
+  "peers": [
+   {"t": "REGN", "in": "cholesterol and asthma drugs", "why": "Regeneron's cholesterol, asthma and eye drugs compete directly with Amgen's Repatha, Tezspire and Pavblu.", "named": true},
+   {"t": "ABBV", "in": "psoriasis and arthritis drugs", "why": "AbbVie's Skyrizi, Rinvoq and Humira compete with Amgen's Otezla and Enbrel.", "named": true},
+   {"t": "NVS", "in": "cholesterol and psoriasis drugs", "why": "Novartis sells Leqvio for cholesterol and Cosentyx for psoriasis, against Amgen's Repatha and Otezla.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition, table of competing products",
+  "url": "https://www.sec.gov/Archives/edgar/data/318154/000031815426000010/amgn-20251231.htm",
+  "considered": "Gilead was dropped because it is not in Amgen's table of rival products; Merck and Bristol Myers Squibb are, but overlap less.",
+  "note": ""
+ },
+ "NOW": {
+  "peers": [
+   {"t": "CRM", "in": "business software and AI", "why": "Both sell large companies online tools for customer service and AI helpers.", "named": true},
+   {"t": "SAP", "in": "business software", "why": "It sells the programs large companies run on, and competes for the same technology budgets.", "named": true},
+   {"t": "WDAY", "in": "business software", "why": "It sells online staff and finance programs to the same large companies.", "named": true}
+  ],
+  "source": "10-K for 2025, Competition",
+  "url": "https://www.sec.gov/Archives/edgar/data/1373715/000137371526000007/now-20251231.htm",
+  "considered": "Microsoft and Oracle are also named but are much larger and earn heavily from cloud computing; Intuit sells to households and small firms; Atlassian competes in IT help desks but is smaller and less profitable.",
+  "note": ""
+ },
+ "GS": {
+  "peers": [
+   {"t": "MS", "in": "investment banking", "why": "Morgan Stanley is the closest match: deal advice, trading and managing money for the wealthy.", "named": true},
+   {"t": "JPM", "in": "investment banking", "why": "JPMorgan is a top rival in deal advice and trading, though it also runs a huge everyday bank.", "named": true},
+   {"t": "C", "in": "trading and investment banking", "why": "Citigroup competes in trading and deal advice for large companies worldwide.", "named": true}
+  ],
+  "source": "Proxy statement 2026, U.S. Peers",
+  "url": "https://www.sec.gov/Archives/edgar/data/886982/000119312526117433/gs-20260319.htm",
+  "considered": "Bank of America earns more of its money from everyday banking; Barclays, Deutsche Bank and UBS report under different rules; Jefferies and Evercore are far smaller.",
+  "note": "Morgan Stanley is the only close match. Citigroup earns a much lower return on shareholders' money."
+ },
+ "RY.TO": {
+  "peers": [
+   {"t": "TD.TO", "in": "Canadian and US banking", "why": "TD is the nearest in size, with a big Canadian bank, a US bank, wealth management and trading.", "named": true},
+   {"t": "CM.TO", "in": "Canadian banking and wealth", "why": "CIBC has a similar split of everyday banking, wealth and trading, and a similar return on shareholders' money.", "named": true},
+   {"t": "BMO.TO", "in": "Canadian and US banking", "why": "BMO also combines Canadian banking with a US bank, wealth management and investment banking.", "named": true}
+  ],
+  "source": "Management information circular 2026, Canadian financial institutions in the core and performance peer groups",
+  "url": "https://www.sec.gov/Archives/edgar/data/1000275/000119312526093323/d13046dex991.htm",
+  "considered": "Scotiabank was dropped because about a quarter of its profit comes from international banking, mainly outside the US; National Bank earns similar returns but is about a fifth of the size.",
+  "note": ""
+ },
+ "TD.TO": {
+  "peers": [
+   {"t": "BMO.TO", "in": "Canadian and US banking", "why": "BMO is the closest match: a large Canadian bank that also runs a big US branch network.", "named": true},
+   {"t": "RY.TO", "in": "Canadian banking", "why": "Royal Bank is TD's main rival by size in Canada, and also owns a US bank.", "named": true},
+   {"t": "CM.TO", "in": "Canadian everyday banking", "why": "CIBC competes for the same Canadian accounts, mortgages and cards, and lends to US businesses.", "named": true}
+  ],
+  "source": "Management proxy circular 2026, peer group of Canadian banks",
+  "url": "https://www.sec.gov/Archives/edgar/data/947263/000110465926025585/tm261261d1_ex99-1.htm",
+  "considered": "Scotiabank is also in TD's own peer group but relies on Latin America instead of the US; US regional banks match only TD's American arm.",
+  "note": ""
+ },
+ "SHOP.TO": {
+  "peers": [
+   {"t": "XYZ", "in": "shop software and payments", "why": "Block's Square gives small shops checkouts, online stores and card payments, though its Cash App earns more.", "named": false},
+   {"t": "AMZN", "in": "online selling", "why": "Small businesses can also sell online through Amazon, though cloud computing makes most of Amazon's profit.", "named": false},
+   {"t": "EBAY", "in": "online selling", "why": "eBay is another place for small sellers to reach buyers, and it names Shopify as an alternative.", "named": false}
+  ],
+  "source": "10-K for 2025, Competition (describes types of rivals, names nobody); GoDaddy's 10-K lists Shopify and Block together as shop-tool rivals, and eBay's 10-K names Shopify",
+  "url": "https://www.sec.gov/Archives/edgar/data/1594805/000159480526000007/shop-20251231.htm",
+  "considered": "Toast earns money the same way but serves restaurants; Wix, GoDaddy and Commerce.com are far smaller, and Wix is losing money.",
+  "note": "No true peer: no other listed company of similar size mainly runs online shops for other businesses."
+ },
+ "CNR.TO": {
+  "peers": [
+   {"t": "CP.TO", "in": "Canadian freight railways", "why": "CPKC is the only other big railway crossing Canada, and it also runs deep into the US.", "named": true},
+   {"t": "UNP", "in": "North American freight railways", "why": "Union Pacific moves the same kinds of freight across the western and central US.", "named": true},
+   {"t": "CSX", "in": "North American freight railways", "why": "CSX moves the same kinds of freight in the eastern US and is similar in size.", "named": true}
+  ],
+  "source": "Management information circular 2026, comparator group (Class I railroads)",
+  "url": "https://www.sec.gov/Archives/edgar/data/16868/000110465926034550/tm263237d9_ex99-3.htm",
+  "considered": "Norfolk Southern is just as alike but has agreed to be bought by Union Pacific, so its shares follow the deal; BNSF is owned by Berkshire.",
+  "note": "Union Pacific's plan to buy Norfolk Southern was still under review by the US rail regulator at the last check."
+ },
+ "ENB.TO": {
+  "peers": [
+   {"t": "TRP.TO", "in": "North American pipelines", "why": "TC Energy is the other giant Canadian pipeline company, moving natural gas across North America.", "named": true},
+   {"t": "KMI", "in": "oil and gas pipelines", "why": "Kinder Morgan owns large US pipelines for natural gas and fuel, and charges similar fees.", "named": true},
+   {"t": "OKE", "in": "oil and gas pipelines", "why": "ONEOK moves crude oil, fuel and gas liquids through US pipelines for fees.", "named": true}
+  ],
+  "source": "Management information circular 2026, relative return performance peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/895728/000119312526100395/enb-ex99_1.htm",
+  "considered": "Williams was dropped because it moves only gas while oil and other liquids are Enbridge's biggest earner; Enterprise and Energy Transfer are partnerships with different tax and earnings rules.",
+  "note": "None of the three has a home gas utility like Enbridge, which earns nearly a fifth of its operating profit there."
+ },
+ "BMO.TO": {
+  "peers": [
+   {"t": "TD.TO", "in": "Canadian and US banking", "why": "TD is the closest match: a large Canadian bank that also runs a big US branch network.", "named": true},
+   {"t": "CM.TO", "in": "Canadian and US banking", "why": "CIBC competes in Canadian banking and also lends to US businesses, as BMO does.", "named": true},
+   {"t": "BNS.TO", "in": "Canadian banking", "why": "Scotiabank is about the same size, earns a similar return on shareholders' money and serves the same Canadian customers.", "named": true}
+  ],
+  "source": "Annual report for fiscal 2026 (MD&A), Canadian peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/927971/000119312526485117/d12340dex992.htm",
+  "considered": "Royal Bank is a direct rival but is more than twice the size and earns a clearly higher return on shareholders' money; National Bank has little US branch banking.",
+  "note": ""
+ },
+ "BNS.TO": {
+  "peers": [
+   {"t": "BMO.TO", "in": "Canadian banking", "why": "BMO is about the same size, earns a similar return and also makes much of its profit outside Canada.", "named": true},
+   {"t": "TD.TO", "in": "Canadian banking", "why": "TD competes for the same Canadian customers and also has a large foreign arm, in the US.", "named": true},
+   {"t": "CM.TO", "in": "Canadian banking", "why": "CIBC is about the same size and competes for the same Canadian accounts, mortgages and business loans.", "named": true}
+  ],
+  "source": "Management proxy circular 2026, performance comparator group",
+  "url": "https://www.sec.gov/Archives/edgar/data/9631/000119312526101156/d121533dex991.htm",
+  "considered": "Royal Bank is far larger with higher returns, and National Bank is smaller and mostly Canadian; both are in Scotiabank's own peer group.",
+  "note": "No other big Canadian bank has a large Latin American business, which made about a quarter of Scotiabank's profit with its other international banking."
+ },
+ "CM.TO": {
+  "peers": [
+   {"t": "RY.TO", "in": "Canadian banking and wealth", "why": "Royal Bank has a similar split of everyday banking, wealth and trading, and a similar return on shareholders' money.", "named": true},
+   {"t": "NA.TO", "in": "Canadian banking and trading", "why": "National Bank is also mostly Canadian, with a large trading arm and a similar return on shareholders' money.", "named": true},
+   {"t": "BMO.TO", "in": "Canadian and US banking", "why": "BMO is about the same size and also lends to businesses in both Canada and the US.", "named": true}
+  ],
+  "source": "Management proxy circular 2026, peer banks used to judge returns",
+  "url": "https://www.sec.gov/Archives/edgar/data/1045520/000119312526109975/d39228dex991.htm",
+  "considered": "Scotiabank was dropped because of its large Latin American arm; TD is close in Canada but its US business is a branch network for households.",
+  "note": ""
+ },
+ "CP.TO": {
+  "peers": [
+   {"t": "CNR.TO", "in": "Canadian freight railways", "why": "CN is the only other big railway crossing Canada, and competes for the same grain, containers and oil.", "named": true},
+   {"t": "UNP", "in": "North American freight railways", "why": "Union Pacific competes for freight moving through the central US and to Mexico.", "named": true},
+   {"t": "CSX", "in": "North American freight railways", "why": "CSX moves the same kinds of freight in the eastern US and is similar in size.", "named": true}
+  ],
+  "source": "10-K for 2025, railway peer group index in the share performance graph",
+  "url": "https://www.sec.gov/Archives/edgar/data/16875/000001687526000008/cp-20251231.htm",
+  "considered": "Norfolk Southern is in the same peer index but has agreed to be bought by Union Pacific, so its shares follow the deal; BNSF is owned by Berkshire.",
+  "note": "Union Pacific's plan to buy Norfolk Southern was still under review by the US rail regulator at the last check."
+ },
+ "TRP.TO": {
+  "peers": [
+   {"t": "WMB", "in": "natural gas pipelines", "why": "Williams is the closest match: it earns mostly from long natural gas pipelines across the US.", "named": true},
+   {"t": "KMI", "in": "natural gas pipelines", "why": "Kinder Morgan runs one of the largest US natural gas pipeline networks.", "named": true},
+   {"t": "ENB.TO", "in": "North American pipelines", "why": "Enbridge also runs large gas pipelines in Canada and the US, though oil is its biggest earner.", "named": true}
+  ],
+  "source": "Management information circular 2026, executive and performance peer groups",
+  "url": "https://www.sec.gov/Archives/edgar/data/99070/000123238426000023/ex991-tcenergy2026micengli.htm",
+  "considered": "ONEOK and Pembina handle more oil and gas liquids; South Bow is TC Energy's former oil pipeline arm, so it no longer matches.",
+  "note": ""
+ },
+ "PPL.TO": {
+  "peers": [
+   {"t": "KEY.TO", "in": "western Canadian gas processing", "why": "Keyera is the closest match: it processes gas and moves gas liquids in Alberta for the same producers.", "named": true},
+   {"t": "OKE", "in": "gas processing and pipelines", "why": "ONEOK does the same work in the US: gathering, processing and moving gas liquids.", "named": true},
+   {"t": "ENB.TO", "in": "Canadian pipelines", "why": "Enbridge also ships western Canadian oil and gas, but it is much larger.", "named": true}
+  ],
+  "source": "Management information circular 2026, performance peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/1546066/000119312526135996/d270056dex991.htm",
+  "considered": "Kinder Morgan and Williams were dropped because they mainly move natural gas in the US; AltaGas is part gas utility, and Gibson is small and mostly stores oil.",
+  "note": "Keyera is the only close match, and it is well under half Pembina's size."
+ },
+ "SU.TO": {
+  "peers": [
+   {"t": "IMO.TO", "in": "oil sands and fuel", "why": "Imperial Oil is the closest match: oil sands, refineries and Esso fuel stations in Canada.", "named": true},
+   {"t": "CVE.TO", "in": "oil sands and refining", "why": "Cenovus also produces from the oil sands and refines crude into fuel.", "named": true},
+   {"t": "CNQ.TO", "in": "oil sands", "why": "Canadian Natural mines the same Alberta oil sands, but has little refining.", "named": true}
+  ],
+  "source": "Management proxy circular 2026, performance peers (Canadian peers count triple)",
+  "url": "https://www.sec.gov/Archives/edgar/data/311337/000110465926020414/tm261271d1_ex99-1.htm",
+  "considered": "ConocoPhillips, EOG and Devon do not refine or sell fuel; US refiners such as Marathon and Phillips 66 have no oil sands.",
+  "note": ""
+ },
+ "CNQ.TO": {
+  "peers": [
+   {"t": "SU.TO", "in": "oil sands", "why": "Suncor is the other giant oil sands miner in Alberta, though it also refines and sells fuel.", "named": true},
+   {"t": "CVE.TO", "in": "oil sands", "why": "Cenovus is one of Canada's largest oil sands producers, and also has refineries.", "named": true},
+   {"t": "COP", "in": "oil and gas production", "why": "ConocoPhillips is a large producer without refineries, and it also runs an Alberta oil sands project.", "named": false}
+  ],
+  "source": "Management information circular 2026, compensation and performance peer group",
+  "url": "https://www.sec.gov/Archives/edgar/data/1017413/000101741326000020/a03262026managementinfocir.htm",
+  "considered": "EOG and Devon are in its own peer group but were left out because they drill fast-declining US shale wells; Imperial Oil relies much more on refining.",
+  "note": "No one matches exactly: Suncor and Cenovus refine oil, and ConocoPhillips is mostly outside Canada."
+ },
+ "BCE.TO": {
+  "peers": [
+   {"t": "RCI-B.TO", "in": "Canadian phone and internet", "why": "Rogers competes for the same mobile, internet and TV customers, and also owns media.", "named": true},
+   {"t": "T.TO", "in": "Canadian phone and internet", "why": "Telus competes nationwide in mobile and business services, and in home internet in parts of Canada.", "named": true},
+   {"t": "QBR-B.TO", "in": "Quebec phone and internet", "why": "Quebecor's Videotron competes for mobile, internet and TV customers in Quebec, and for mobile elsewhere.", "named": true}
+  ],
+  "source": "Annual report 2025 (MD&A), Competitors sections",
+  "url": "https://www.sec.gov/Archives/edgar/data/718940/000119312526095004/d86374dex992.htm",
+  "considered": "Cogeco was left out because it is small and only starting in mobile; AT&T and Verizon do not compete for Canadian customers.",
+  "note": ""
+ },
+ "ABX.TO": {
+  "peers": [
+   {"t": "NEM", "in": "gold mining", "why": "Newmont is the other giant global gold miner, and co-owns the Nevada mines with Barrick.", "named": true},
+   {"t": "AEM.TO", "in": "gold mining", "why": "Agnico Eagle is Canada's other giant gold miner, with mines in safer countries.", "named": true},
+   {"t": "AU", "in": "gold mining", "why": "AngloGold Ashanti mines gold across Africa and the Americas, and co-owns the Kibali mine with Barrick.", "named": true}
+  ],
+  "source": "Information circular 2026, Global Peer Group",
+  "url": "https://www.sec.gov/Archives/edgar/data/756894/000119312526148005/d858698dex991.htm",
+  "considered": "Gold Fields is similar but was replaced by AngloGold, which shares a mine and more of the same regions; Kinross is smaller, and Freeport and Teck are mainly copper miners.",
+  "note": "Barrick also mines copper, which these three do much less of."
+ },
+ "MFC.TO": {
+  "peers": [
+   {"t": "SLF.TO", "in": "life insurance and investing", "why": "Sun Life is the closest match: life insurance and money management in Canada, the US and Asia.", "named": true},
+   {"t": "GWO.TO", "in": "insurance and retirement savings", "why": "Canada Life's owner competes in Canadian life and workplace insurance, and runs US retirement plans.", "named": false},
+   {"t": "PUK", "in": "life insurance in Asia", "why": "Prudential plc sells life insurance in Hong Kong and Southeast Asia, where Manulife earns the most.", "named": true}
+  ],
+  "source": "Management information circular 2026, compensation and performance peer groups",
+  "url": "https://www.sec.gov/Archives/edgar/data/1086888/000119312526127627/d45448dex993.htm",
+  "considered": "US insurer Prudential Financial was replaced because it has a different main market; AIA matches in Asia but has no forward earnings estimate on Yahoo; iA Financial is mostly Canadian and small.",
+  "note": "Manulife names Great-West's parent, Power Corporation, not Great-West itself. Prudential plc (UK) is a different company from Prudential Financial (US), and it has no Canadian business."
+ }
+}

@@ -92,6 +92,6 @@ def test_the_page_opens_with_sample_companies():
     at.session_state["keep_sample"] = True
     at.run()
     at.switch_page("views/track_record.py").run()
-    assert not at.exception and [t.label for t in at.tabs] == ["Forecast accuracy", "What drives the range", "Against the index", "Can it pick winners?"]
+    assert not at.exception and [t.label for t in at.tabs] == ["Forecast accuracy", "What drives the range", "Against the index", "Picking stocks"]
     said = " ".join(m.value for m in at.markdown)
-    assert "For all companies together" in said and "alpha" in said and "our best rule made" in said and "large US stock funds beat the S&P 500" in said
+    assert "For all companies together" in said and "alpha" in said and "our best rule made" in said and "large US stock funds beat the S&P 500" in said and "This is a different question from the range" in said

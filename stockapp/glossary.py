@@ -32,6 +32,13 @@ TERMS = {
         'why': 'Growth usually means more customers, more sales or higher prices.',
         'watch': "It isn't profit. A company can grow quickly and still lose money.",
     },
+    'profit_growth': {
+        'term': 'Profit growth',
+        'group': 'Company basics',
+        'what': 'How much net income has changed, as a percentage a year.',
+        'why': 'Over many years, share prices tend to follow profit.',
+        'watch': 'One unusual year at the start or the end can make it look far better or worse than it is.',
+    },
     'margin': {
         'term': 'Profit margin',
         'group': 'Company basics',
@@ -146,6 +153,41 @@ TERMS = {
         'why': 'Growth only creates value when this is higher than the cost of capital.',
         'watch': 'Big buybacks shrink invested capital and can push it to silly levels.',
     },
+    'roe': {
+        'term': 'Return on equity (ROE)',
+        'group': 'Financial statements',
+        'what': "A year's profit divided by the owners' money in the company, called equity.",
+        'why': 'It shows how much the company earns with the money its owners have left in it.',
+        'watch': 'Heavy debt or big buybacks shrink equity and push it up, without the business getting any better.',
+    },
+    'roa': {
+        'term': 'Return on assets',
+        'group': 'Financial statements',
+        'what': "A year's profit divided by everything the company holds.",
+        'why': "It shows how well a bank uses its loans and investments, and debt can't flatter it. About 1% is normal for a bank.",
+        'watch': 'Compare banks with banks. Other companies need far fewer assets for the same profit.',
+    },
+    'fcf_margin': {
+        'term': 'Free cash flow margin',
+        'group': 'Financial statements',
+        'what': 'How many cents of each $1 in sales are left as cash, after running the business and paying for equipment.',
+        'why': "This cash pays for dividends, buybacks and debt, so it's what owners can really use.",
+        'watch': 'It drops in years when a company invests a lot, which can be a good thing.',
+    },
+    'current_ratio': {
+        'term': 'Current ratio',
+        'group': 'Financial statements',
+        'what': 'What the company will turn into cash within a year, divided by what it must pay within a year.',
+        'why': 'Above 1, it can cover its next year of bills from what it already has.',
+        'watch': 'Some strong companies run below 1, because customers pay them before they pay suppliers.',
+    },
+    'debt_equity': {
+        'term': 'Debt to equity',
+        'group': 'Financial statements',
+        'what': "What the company has borrowed for each $1 of its owners' money. Leases are left out.",
+        'why': 'More debt means more fixed payments, so a bad year hurts more.',
+        'watch': 'Buybacks shrink equity, so it can look high for a company that could easily repay its debt. Check interest coverage too.',
+    },
     'interest_cov': {
         'term': 'Interest coverage',
         'group': 'Financial statements',
@@ -174,6 +216,13 @@ TERMS = {
         'what': 'Share price ÷ EPS, or how much investors pay for $1 of yearly profit.',
         'why': 'It helps you compare how expensive similar companies are.',
         'watch': "A low P/E can signal trouble instead of a bargain, and it isn't meaningful if the company is losing money.",
+    },
+    'pb': {
+        'term': 'Price to book',
+        'group': 'Valuation',
+        'what': "Market cap divided by the owners' money on the balance sheet, called book value.",
+        'why': "It's the usual price tag for banks, because most of what they own is money, which is easy to value.",
+        'watch': 'It says little about companies whose value is in brands or software, which the balance sheet mostly leaves out.',
     },
     'fwd_pe': {
         'term': 'Forward vs trailing P/E',
@@ -324,6 +373,13 @@ TERMS = {
         'what': 'How closely two things move together. 1 means always in step, 0 means no link.',
         'why': 'With volatility it makes beta: beta = correlation × stock volatility ÷ market volatility.',
         'watch': 'A stock can be very volatile and still have a low beta, if its swings have little to do with the market.',
+    },
+    'factors': {
+        'term': 'Size, value and momentum (factors)',
+        'group': 'Risk and Monte Carlo',
+        'what': 'Three groups of stocks that have earned more than CAPM explains: small companies, cheap companies and recent winners.',
+        'why': "They make up for part of what CAPM misses. The forecast adds or takes away a little, depending on how much the stock moves like each group.",
+        'watch': 'These extra returns come and go, and they have been smaller since researchers wrote about them. So we count only half.',
     },
     'capm': {
         'term': 'CAPM (capital asset pricing model)',

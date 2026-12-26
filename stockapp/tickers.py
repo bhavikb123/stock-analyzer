@@ -1,7 +1,9 @@
 """The stock list, each stock's comparison peers, and which index to judge it against.
 
-Edit the peers freely: choosing good ones is a judgement call.
+The peers are in peers.json. Edit them freely: choosing good ones is a judgement call.
 """
+import json
+from pathlib import Path
 
 TOP_50 = [
     "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "BRK-B", "AVGO", "TSLA", "LLY",
@@ -24,46 +26,6 @@ NAMES = dict(zip(TOP_50, [
     "Disney", "Verizon", "Amgen", "ServiceNow", "Goldman Sachs",
 ]))
 
-# Two or three rivals for each company (Dec 2026), most alike first. Those that pass two of the four checks in peers.py
-# go first. A third one with a single tick is there only if it's in the same business, and it counts for less.
-# research/weights_study.py --peers lists every rival we looked at. Share prices play no part.
-PEERS = {
-    "AAPL": ["GOOGL", "MSFT"], "MSFT": ["GOOGL", "AMZN", "AAPL"], "NVDA": ["AVGO", "TSM", "AMD"],
-    "GOOGL": ["META", "AAPL", "MSFT"], "AMZN": ["GOOGL", "MSFT", "COST"], "META": ["GOOGL", "AMZN"],
-    "BRK-B": ["CB", "AIG", "PGR"], "AVGO": ["NVDA", "TSM", "AMD"], "TSLA": ["GM", "TM", "BYDDY"],
-    "LLY": ["NVO", "JNJ", "ABBV"], "JPM": ["MS", "C", "BAC"], "V": ["MA", "AXP"],
-    "WMT": ["TGT", "COST", "BJ"], "XOM": ["CVX", "SHEL", "TTE"], "UNH": ["ELV", "CVS", "CI"],
-    "MA": ["V", "AXP"], "ORCL": ["SAP", "MSFT", "CRM"], "COST": ["BJ", "WMT", "TGT"],
-    "HD": ["LOW", "FND"], "PG": ["UL", "CL", "KMB"], "JNJ": ["AZN", "MRK", "ABBV"],
-    "NFLX": ["DIS", "SPOT"], "ABBV": ["AMGN", "MRK", "GILD"], "BAC": ["WFC", "C", "USB"],
-    "KO": ["PEP", "MNST", "KDP"], "CRM": ["SAP", "INTU", "WDAY"], "CVX": ["SHEL", "XOM", "TTE"],
-    "MRK": ["AMGN", "GILD", "ABBV"], "AMD": ["MRVL", "NVDA", "INTC"], "PEP": ["MDLZ", "KO", "KDP"],
-    "TMO": ["DHR", "IQV", "A"], "ADBE": ["INTU", "CRM", "ADSK"], "CSCO": ["MSI", "ANET"],
-    "LIN": ["APD", "ECL", "SHW"], "ACN": ["IBM", "CTSH", "INFY"], "MCD": ["YUM", "SBUX", "CMG"],
-    "WFC": ["BAC", "C", "USB"], "ABT": ["MDT", "DHR", "SYK"], "IBM": ["ACN", "CTSH"],
-    "PM": ["BTI", "MO"], "GE": ["RTX", "HWM"], "QCOM": ["AMD", "ADI", "TXN"],
-    "TXN": ["ADI", "QCOM", "NXPI"], "INTU": ["ADBE", "ADP", "CRM"], "CAT": ["DE", "CMI", "PCAR"],
-    "DIS": ["NFLX", "CMCSA"], "VZ": ["T", "TMUS"], "AMGN": ["MRK", "GILD", "BMY"],
-    "NOW": ["WDAY", "CRM", "INTU"], "GS": ["MS", "JPM", "C"],
-    # A few Canadian names, which you can type into the search box
-    "RY.TO": ["TD.TO", "CM.TO", "BNS.TO"], "TD.TO": ["BNS.TO", "BMO.TO", "CM.TO"], "SHOP.TO": ["AMZN", "EBAY"],
-    "CNR.TO": ["CP.TO", "CSX", "UNP"], "ENB.TO": ["OKE", "KMI", "WMB"], "BMO.TO": ["CM.TO", "BNS.TO", "TD.TO"],
-    "BNS.TO": ["CM.TO", "BMO.TO", "TD.TO"], "CM.TO": ["BNS.TO", "BMO.TO", "TD.TO"], "CP.TO": ["CNR.TO", "CSX", "UNP"],
-    "TRP.TO": ["WMB", "KMI", "ENB.TO"], "PPL.TO": ["KMI", "WMB", "OKE"], "SU.TO": ["CVE.TO", "IMO.TO", "CNQ.TO"],
-    "CNQ.TO": ["COP", "EOG", "SU.TO"], "BCE.TO": ["RCI-B.TO", "T.TO", "QBR-B.TO"], "ABX.TO": ["NEM", "GFI", "AEM.TO"],
-    "MFC.TO": ["GWO.TO", "SLF.TO", "PRU"],
-}
-
-# Direct rivals that Yahoo Finance files under different industries, and what they compete in. Judged by hand and kept short.
-RIVALS = {frozenset(k.split()): v for k, v in {
-    "AAPL GOOGL": "phones", "AAPL MSFT": "computers", "MSFT GOOGL": "cloud computing", "MSFT AMZN": "cloud computing",
-    "GOOGL AMZN": "cloud computing", "META AMZN": "online ads", "AMZN WMT": "shopping", "AMZN COST": "shopping",
-    "AMZN SHOP.TO": "online shopping", "EBAY SHOP.TO": "online selling", "ORCL SAP": "business software", "ORCL CRM": "business software", "CSCO ANET": "network equipment",
-    "JPM MS": "investment banking", "JPM GS": "investment banking", "GS C": "investment banking", "BAC USB": "everyday banking", "WFC USB": "everyday banking",
-    "BRK-B CB": "insurance", "BRK-B PGR": "insurance", "BRK-B TRV": "insurance", "DIS CMCSA": "films and theme parks", "NFLX SPOT": "streaming",
-    "CNQ.TO SU.TO": "oil sands", "MFC.TO SLF.TO": "life insurance", "PEP MDLZ": "snacks", "ABT DHR": "medical tests", "CAT CMI": "engines",
-}.items()}
-
 # Same company, two listings: the prices differ because the currencies differ.
 CROSS_LISTED = {
     "RY.TO": "RY", "TD.TO": "TD", "BNS.TO": "BNS", "BMO.TO": "BMO", "CM.TO": "CM",
@@ -72,9 +34,12 @@ CROSS_LISTED = {
 }
 CROSS_LISTED.update({us: ca for ca, us in list(CROSS_LISTED.items())})
 
-# The US listing of a Canadian company has the same rivals.
-PEERS.update({us: PEERS[ca] for us, ca in CROSS_LISTED.items() if ca in PEERS and us not in PEERS})
-RIVALS.update({frozenset(CROSS_LISTED[t] if t.endswith(".TO") and t in CROSS_LISTED else t for t in k): v for k, v in list(RIVALS.items())})
+# Two to four rivals for each company, most alike first, from annual reports and other company filings (December 2026). For each one:
+# what they compete in ("in"), one sentence on why it's here, and whether the source names it. Each company also has its source,
+# the companies we left out and why ("considered"), and what to watch out for ("note"). Share prices play no part.
+RESEARCH = json.loads((Path(__file__).parent / "peers.json").read_text(encoding="utf-8"))
+RESEARCH.update({us: RESEARCH[ca] for us, ca in CROSS_LISTED.items() if ca in RESEARCH and us not in RESEARCH})     # a US listing has the same rivals
+PEERS = {t: [p["t"] for p in r["peers"]] for t, r in RESEARCH.items()}
 
 # Wikipedia article for each company. Every title was opened and checked by hand: a guess can land on the wrong page.
 WIKI = {

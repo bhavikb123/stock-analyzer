@@ -51,6 +51,42 @@ def cushion(s: pd.DataFrame) -> float:
     soft, pref = (0.0 if math.isnan(y[k]) else float(y[k]) for k in ("goodwill", "preferred"))
     return float((y["equity"] - pref - soft) / (y["assets"] - soft))
 
+
+# The ratios on the Financials page: key -> (name, glossary entry, unit, is higher better?, which kind of company).
+KEY_RATIOS = {
+    "rev_growth": ("Revenue growth", "rev_growth", "%", True, "all"),
+    "op_margin": ("Operating margin", "margin", "%", True, "company"),
+    "net_margin": ("Net margin", "margin", "%", True, "all"),
+    "roe": ("Return on equity", "roe", "%", True, "all"),
+    "roic": ("ROIC", "roic", "%", True, "company"),
+    "roa": ("Return on assets", "roa", "%", True, "bank"),
+    "fcf_margin": ("Free cash flow margin", "fcf_margin", "%", True, "company"),
+    "current": ("Current ratio", "current_ratio", "x", True, "company"),
+    "debt_equity": ("Debt to equity", "debt_equity", "x", False, "company"),
+    "interest_cov": ("Interest coverage", "interest_cov", "x", True, "company"),
+    "cushion": ("Equity cushion", "cushion", "%", True, "bank"),
+    "payout": ("Payout ratio", "payout", "%", False, "bank"),
+    "pe": ("P/E ratio", "pe", "x", False, "all"),
+    "pb": ("Price to book", "pb", "x", False, "bank"),
+}
+
+
+def key_ratios(company: dict, s: pd.DataFrame, bank: bool) -> dict[str, float]:
+    """The most used ratios, from the latest fiscal year. NaN when one is missing or means nothing."""
+    y, r = s.iloc[:, -1], ratios(s).iloc[:, -1]
+    owners = y["equity"] - (0.0 if math.isnan(y["preferred"]) else y["preferred"])
+    price = lambda k: x if math.isfinite(x := company.get(k, math.nan)) and x > 0 else math.nan  # noqa: E731
+    v = {"rev_growth": r["Revenue growth"], "net_margin": r["Net margin"], "roe": roe(s) if owners > 0 else math.nan, "pe": price("pe")}
+    if bank:
+        v |= {"roa": y["net_income"] / s.loc["assets"].iloc[-2:].mean(), "cushion": cushion(s), "payout": company.get("payout", math.nan), "pb": price("pb")}
+    else:
+        due = y.get("current_liabilities", math.nan)
+        v |= {"op_margin": r["Operating margin"], "roic": r["ROIC"], "fcf_margin": r["FCF margin"], "interest_cov": r["Interest coverage"],
+              "current": y.get("current_assets", math.nan) / due if due > 0 else math.nan,
+              "debt_equity": y["debt"] / y["equity"] if y["equity"] > 0 else math.nan}
+    return {k: float(v[k]) for k, (_, _, _, _, who) in KEY_RATIOS.items() if who in ("all", "bank" if bank else "company")}
+
+
 NO_INTEREST = " Yahoo doesn't have its interest cost, so we couldn't check that part."
 FLOOR = 0.03        # international bank rules (Basel III) set this minimum for a similar measure, the leverage ratio
 

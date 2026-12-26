@@ -160,10 +160,10 @@ def test_dcf_starting_guesses(u):
                       for k, (y, m) in enumerate(((2023, .10), (2024, .20), (2025, .30)))})
     co = {"market_cap": 500e9, "shares": 1e9}
     i, _, notes = dcf.default_inputs(s, co, 0.10, 0.045, 0.22, 1.0)
-    assert notes["from_analysts"] and i.growth == pytest.approx(0.22 / 3 + 0.04 * 2 / 3)
+    assert notes["from_analysts"] and i.growth == pytest.approx(dcf.average_growth(dcf.growth_path(0.22, 0.10)))
     assert i.margin_target == pytest.approx(0.25)                                   # an average, without the year at a third of today's margin
     assert i.sales_to_capital == pytest.approx(121 / 35)                             # goodwill left out
-    assert dcf.default_inputs(s, co, 0.10, 0.045, float("nan"), 1.0)[0].growth == pytest.approx(0.10 / 3 + 0.04 * 2 / 3)
+    assert dcf.default_inputs(s, co, 0.10, 0.045, float("nan"), 1.0)[0].growth == pytest.approx(dcf.average_growth(dcf.growth_path(0.10, 0.10)))
     # A very safe company can't get a long-run growth rate that makes the value explode
     safe = dcf.default_inputs(s, co, 0.055, 0.045, 0.05, 1.0)[0]
     assert safe.wacc - safe.terminal_growth >= dcf.MIN_GAP - 1e-9
@@ -205,10 +205,10 @@ def test_statement_checks(u):
 
 def test_return_blend():
     assert blend_return(ModelConfig(), 0.08, 0.30) == pytest.approx(0.08)
-    assert blend_return(ModelConfig(w_capm=1, w_past=1), 0.08, 0.30) == pytest.approx(0.19)
+    assert blend_return(ModelConfig(w_factor=0, w_capm=1, w_past=1), 0.08, 0.30) == pytest.approx(0.19)
     # A missing analyst target, or all weights at zero, never breaks the forecast
-    assert blend_return(ModelConfig(w_capm=1, w_target=5), 0.08, 0.30) == pytest.approx(0.08)
-    assert blend_return(ModelConfig(w_capm=0), 0.08, 0.30) == pytest.approx(0.08)
+    assert blend_return(ModelConfig(w_factor=0, w_capm=1, w_target=5), 0.08, 0.30) == pytest.approx(0.08)
+    assert blend_return(ModelConfig(w_factor=0, w_target=0), 0.08, 0.30) == pytest.approx(0.08)
 
 
 def test_settings_change_the_forecast(u):
@@ -235,8 +235,8 @@ def test_scorecard(u):
     m = rate("DEMO01")
     f = scorecard.factor_scores(m)
     assert m["score"].dropna().between(0, 100).all() and f.notna().all()
-    # No quality can count for more than the limit, even when the user picks only one
-    assert scorecard.total(f, {"Value": 7})[1].max() <= scorecard.MAX_WEIGHT / 100 + 1e-9
+    # A quality can have all the weight
+    assert scorecard.total(f, {"Value": 7})[1]["Value"] == 1
     assert np.isnan(scorecard.total(f, {k: 0 for k in f.index})[0])
     # Banks skip debt ratios and are judged on their equity cushion instead
     b = scorecard.factor_scores(rate("DEMO04"))

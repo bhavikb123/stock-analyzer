@@ -65,9 +65,22 @@ def test_a_miss_is_split_into_parts_that_add_up():
     stock, market = series(x, days), series(m, days)
     tests = pd.DataFrame([_miss(5, 26, -.12, -.10, days), _miss(26, 47, .15, 0, days), _miss(47, 68, 0, 0, days), _miss(68, 89, -.11, 0, days)])
     out = risk.explain_misses(tests, stock, market, pd.DataFrame(index=[days[35]]))
-    assert out["reason"].tolist() == ["market", "earnings", "other"]            # the third forecast was right, so it's not listed
-    assert (out["market"] + out["earnings"] + out["other"]).tolist() == pytest.approx(out["actual"].tolist())
+    assert out["reason"].tolist() == ["market", "own", "own"] and out["report"].tolist() == [False, True, False]     # the third forecast was right, so it's not listed
+    assert (out["market"] + out["own"]).tolist() == pytest.approx(out["actual"].tolist())
     assert risk.explain_misses(tests.iloc[2:3], stock, market, None).empty
+
+
+def test_a_miss_can_be_its_industrys_fault(world):
+    """The industry falls 20% in the window while the market stands still. The stock follows its industry one for one."""
+    days = world["days"]
+    m, sec = world["m"].copy(), np.log(world["sector"]).diff().fillna(0).to_numpy() - world["m"]
+    m[1101:1122], sec[1101:1122] = 0, -.01
+    stock, market, sector = (series(x, days) for x in (1.5 * m + sec + world["own"] * .2, m, m + sec))
+    actual = float(np.log(stock.iloc[1121] / stock.iloc[1100]))
+    t = pd.DataFrame([{**_miss(1100, 1121, actual, float(np.log(market.iloc[1121] / market.iloc[1100])), days), "beta_raw": 1.5}])
+    out = risk.explain_misses(t, stock, market, None, sector).iloc[0]
+    assert out["reason"] == "sector" and out["sector"] == pytest.approx(-.21, abs=.05)
+    assert out["market"] + out["sector"] + out["own"] == pytest.approx(actual)
 
 
 def test_saved_study_has_every_range_and_risk_group():
@@ -134,9 +147,13 @@ def test_only_changes_that_can_be_tested_are_tested():
     at.session_state["keep_sample"] = True
     at.run()
     at.switch_page("views/forecast.py").run()
-    next(x for x in at.slider if x.label == "Analyst price target").set_value(100).run()
+    next(x for x in at.slider if x.label == "Analyst price targets").set_value(100).run()
     said = " ".join(m.value for m in at.markdown)
-    assert not at.exception and "We can't test this one" in said and "Too close to call" not in said
+    assert not at.exception and "We can't test this one" not in said and "We went back over the last 5 years" in said       # dated targets exist, so it can be tested
+    both = loaders.formula_id(ModelConfig(w_target=100, w_factor=0)), loaders.formula_id(ModelConfig())
+    assert both[0] != both[1]
+    without = [loaders.formula_id(ModelConfig(w_factor=a, w_capm=b, w_target=c), False, False) for a, b, c in ((80, 0, 20), (0, 60, 40), (30, 70, 0))]
+    assert len(set(without)) == 1                                       # in Canada these are all plain CAPM
 
 
 def test_your_formula_always_adds_up_to_100():
@@ -164,9 +181,9 @@ def test_the_pages_show_it():
     assert not at.exception and "80% is the middle ground" in said and "80% range" in said
     at.switch_page("views/track_record.py").run()
     said = " ".join(m.value for m in at.markdown)
-    assert not at.exception and "right only **62 and 68 times in 100**" in said and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
-    table = next(t.value for t in at.table if "The rest" in t.value.columns)
-    pts = table[["Real move", "Market", "Earnings", "The rest"]].map(lambda v: round(float(re.sub(r"[*%+]", "", v)) * 10))
+    assert not at.exception and "right only **62 and 67 times in 100**" in said and "The main cause was" in said and "the default formula expects" in said and "your formula" not in said and "If only the market moved" in said and "News that hasn't happened" in said
+    table = next(t.value for t in at.table if "Whole market" in t.value.columns)
+    pts = table.iloc[:, 1:].map(lambda v: round(float(re.sub(r"[*%+]", "", v)) * 10))
     assert (pts.iloc[:, 1:].sum(axis=1) == pts.iloc[:, 0]).all()
 
 
@@ -216,6 +233,7 @@ def test_real_prices_undo_the_dividend_adjustment():
 
 def test_the_forecast_price_leaves_out_dividends_and_the_loss_risk_does_not(monkeypatch):
     s = loaders.load("DEMO01", True)
+    monkeypatch.setattr(loaders, "analyst_view", lambda s: None)            # a target adds the dividend, so leave it out here
     got = {}
     for y in (0.0, .05):
         monkeypatch.setattr(loaders, "dividend_yield", lambda s, y=y: y)

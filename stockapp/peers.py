@@ -1,7 +1,8 @@
 """Comparable companies: how does the price tag look next to competitors'?
 
-Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick
-peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
+Two price tags are used: forward P/E, and EV/EBITDA, which also counts debt. The value is the average of the two.
+
+Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
 Return on capital needs every peer's full accounts, so margin stands in for it. Banks are checked on return on equity.
 Each peer counts once for every check it passes, so the most alike ones decide the value. One that passes none doesn't
 count, one that's over five times bigger or smaller, or over 30 points apart in margin, counts once at most, and there's no answer with fewer than two.
@@ -13,8 +14,8 @@ import math
 import numpy as np
 import pandas as pd
 
-from stockapp.dcf import is_financial, usual_margin
-from stockapp.tickers import RIVALS
+from stockapp.dcf import is_financial
+from stockapp.tickers import CROSS_LISTED, RESEARCH
 
 COLUMNS = {  # label -> (company field, format, is a multiple?)
     "P/E": ("pe", "x", True), "Forward P/E": ("pe_fwd", "x", True),
@@ -60,12 +61,29 @@ def typical(df: pd.DataFrame, ticks: dict[str, int]) -> pd.Series:
 
 
 def implied_prices(company: dict, typ: pd.Series) -> dict[str, float]:
-    """The share price if this company traded at its peers' P/E."""
+    """The share price if this company cost as much as its peers, by each measure.
+
+    P/E is the forward one, or the one on past profit if no forward one exists. EV/EBITDA prices the whole company, debt included,
+    so the debt comes off again (cash and debt here are what Yahoo used). Banks and insurers have no EV/EBITDA: debt is their raw material.
+    """
     out = {}
-    for lab, eps in (("P/E", company["eps"]), ("Forward P/E", company["eps_fwd"])):
+    for lab, eps in (("Forward P/E", company["eps_fwd"]), ("P/E", company["eps"])):
         if math.isfinite(eps) and eps > 0 and math.isfinite(typ[lab]):
             out[lab] = float(eps * typ[lab])
+            break
+    own, ev, cap = (company.get(k, float("nan")) for k in ("ev_ebitda", "ev", "market_cap"))
+    if not is_financial(company) and all(map(math.isfinite, (own, ev, cap, typ["EV/EBITDA"]))) and 0 < own and ev > 0:
+        worth = typ["EV/EBITDA"] / own * ev - (ev - cap)
+        if worth > 0:                       # with a lot of debt, a lower multiple can leave nothing for the shares
+            out["EV/EBITDA"] = float(worth / cap * company["price"])
     return out
+
+
+def peer_value(company: dict, typ: pd.Series) -> float:
+    """The average of those prices. On 505 US companies in 2011 to 2025, the average of the two was closer to the share price than P/E
+    alone, in the earlier years and the later ones (research/weights_study.py). On one day in December 2026 it was about a tie (multiples_study.py)."""
+    got = implied_prices(company, typ)
+    return sum(got.values()) / len(got) if got else float("nan")
 
 
 def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
@@ -117,19 +135,29 @@ SIZE_LIMIT, POINTS_LIMIT, CLOSE = 2, 0.05, 3
 MARGIN_FAR = 0.30   # the same for margin, in points: Visa keeps 66% of its sales and American Express 19%
 TOO_FAR = 5         # beyond this many times the size, passing the other three isn't enough: Ford isn't Tesla
 ALIKE = {
-    "Business": "The same industry on Yahoo Finance, or a direct rival on our own short list, such as Apple and Google in phones. They share customers, costs and risks.",
+    "Business": "A rival on our own list, or a company Yahoo Finance puts in the same industry. We made the list from annual reports, and the table says what they compete in. They share customers, costs and risks.",
     "Size": f"Between half and twice the market value. Giants are safer but have less room to grow. More than {TOO_FAR} times bigger or smaller is never a close match.",
     "Growth": f"The sales growth analysts expect next year, within {POINTS_LIMIT * 100:.0f} points. Forward P/E looks ahead, so growth should too: across 128 companies, a higher P/E went with faster expected growth, but not with faster growth in the latest quarter.",
     "Margin": f"Operating margin over the last 12 months within {POINTS_LIMIT * 100:.0f} points. Companies that keep a similar share of each sale tend to run a similar business.",
 }
-CHECKED = {  # peers we looked at and left out, December 2026
-    "AAPL": "For Apple we also looked at Meta, Amazon, Samsung, Sony, Dell and HP. Meta and Amazon sell different things, and Sony, Dell and HP are tiny next to it. Yahoo has no forward P/E for Samsung."}
 ROE_CHECK = f"Return on equity within {POINTS_LIMIT * 100:.0f} points. Banks that earn a similar profit on their owners' money tend to run a similar business."
 
 
+def research(company: dict, peer: dict) -> dict | None:
+    """What we wrote down about this pair in peers.json: what they compete in and why. The other way around if only that is there."""
+    home = lambda t: CROSS_LISTED[t] if t in CROSS_LISTED and not t.endswith(".TO") else t  # noqa: E731
+    a, b = home(company.get("ticker") or ""), home(peer.get("ticker") or "")
+    for x, y in ((a, b), (b, a)):
+        for p in RESEARCH.get(x, {"peers": []})["peers"]:
+            if p["t"] == y:
+                return p if x == a else {**p, "why": ""}
+    return None
+
+
 def rivalry(company: dict, peer: dict) -> str | None:
-    """What two companies from different industries compete in, from the list in tickers.py."""
-    return RIVALS.get(frozenset((company.get("ticker"), peer.get("ticker"))))
+    """What two companies compete in, or None if they aren't on our list."""
+    p = research(company, peer)
+    return p["in"] if p else None
 
 
 def times_size(company: dict, peer: dict) -> float:
@@ -193,7 +221,7 @@ USED = {"Cash flow model": .302, "Peer multiples": .741, "Own history": .635}
 START = {"Cash flow model": 20, "Peer multiples": 45, "Own history": 35, "Analyst targets": 0}     # those shares scaled to 100%, in steps of 5
 # How far a fair value can be from the price before we call it shaky, and before we don't trust it at all, in times.
 # In the same test 3 in 4 values were closer than the first and 92 in 100 closer than the second. Each group has its own.
-FAR = {"company": (1.75, 2.45), "bank": (1.4, 1.6), "insurer": (1.5, 1.9)}
+FAR = {"company": (1.7, 2.35), "bank": (1.4, 1.6), "insurer": (1.5, 1.9)}
 
 
 ODD_YEAR = 2.0      # analysts expecting over twice the profit of the last 4 quarters, or under half, says those weren't a normal year

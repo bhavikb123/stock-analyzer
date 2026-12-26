@@ -1,0 +1,99 @@
+{
+ "1999-2011": {
+  "forecasts": 43530,
+  "companies": 378,
+  "ways": {
+   "CAPM": {
+    "miss": 0.2666,
+    "rank": 0.003,
+    "expected": 0.0837,
+    "spread": 0.0166
+   },
+   "CAPM + size, value and momentum, at half (the app's)": {
+    "miss": 0.2662,
+    "rank": 0.01,
+    "expected": 0.0849,
+    "spread": 0.023
+   },
+   "the same, at full": {
+    "miss": 0.2664,
+    "rank": 0.0093,
+    "expected": 0.086,
+    "spread": 0.0377
+   },
+   "CAPM + size": {
+    "miss": 0.2665,
+    "rank": 0.0038,
+    "expected": 0.0841,
+    "spread": 0.0179
+   },
+   "CAPM + value": {
+    "miss": 0.2663,
+    "rank": 0.0058,
+    "expected": 0.087,
+    "spread": 0.0208
+   },
+   "CAPM + momentum": {
+    "miss": 0.2667,
+    "rank": 0.0129,
+    "expected": 0.0812,
+    "spread": 0.0196
+   }
+  }
+ },
+ "2013-2025": {
+  "forecasts": 66943,
+  "companies": 568,
+  "ways": {
+   "CAPM": {
+    "miss": 0.2197,
+    "rank": -0.0093,
+    "expected": 0.0797,
+    "spread": 0.0171
+   },
+   "CAPM + size, value and momentum, at half (the app's)": {
+    "miss": 0.2194,
+    "rank": 0.0099,
+    "expected": 0.0807,
+    "spread": 0.0212
+   },
+   "the same, at full": {
+    "miss": 0.2194,
+    "rank": 0.0185,
+    "expected": 0.0817,
+    "spread": 0.03
+   },
+   "CAPM + size": {
+    "miss": 0.2198,
+    "rank": -0.0106,
+    "expected": 0.08,
+    "spread": 0.0185
+   },
+   "CAPM + value": {
+    "miss": 0.2197,
+    "rank": -0.0194,
+    "expected": 0.0816,
+    "spread": 0.0192
+   },
+   "CAPM + momentum": {
+    "miss": 0.2194,
+    "rank": 0.0262,
+    "expected": 0.0785,
+    "spread": 0.0177
+   }
+  }
+ },
+ "premiums": {
+  "since 1963": {
+   "size": 0.0152,
+   "value": 0.0375,
+   "momentum": 0.071
+  },
+  "since 2000": {
+   "size": 0.0181,
+   "value": 0.0293,
+   "momentum": 0.0326
+  },
+  "to": "2026-10-30"
+ }
+}

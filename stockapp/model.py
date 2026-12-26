@@ -1,8 +1,8 @@
 """The forecast: where the range of future prices comes from.
 
 Three steps:
-  1. MIDDLE   CAPM. Expected return = bond yield + beta x equity risk premium. The user can mix in
-              the stock's own past return or analysts' targets (ModelConfig).
+  1. MIDDLE   80% CAPM plus size, value and momentum (factors.py): bond yield + beta x equity risk premium + a small
+              addition. 20% analysts' price targets (analysts.py). The user can change the mix (ModelConfig).
   2. WIDTH    Expected volatility = the stock's last 3 months (50%), its last year (20%) and a
               typical large US stock (30%), as a weighted geometric average. The mix was chosen on
               1996-2011 and tested on years it had never seen, 2013-2026. See research/README.md.
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from . import factors as extra
 from .market import erp_asof, rate_asof
 
 TRADING_DAYS = 252
@@ -33,10 +34,11 @@ class ModelConfig:
     lookback: int = 756          # ~3 years of daily returns
     n_sims: int = 5000
     range_scale: float = 1.0     # learned width correction (learn.py); 1 = untouched
-    # What the expected return is made of, in %. Only the proportions matter, so (1, 0, 0) is pure CAPM too.
-    w_capm: float = 100.0
+    # What the expected return is made of, in %. Only the proportions matter. A part with no data leaves its weight to the others.
+    w_factor: float = 80.0       # CAPM plus size, value and momentum. Just CAPM where there's no factor data, such as Canada
+    w_capm: float = 0.0          # CAPM alone
     w_past: float = 0.0          # the stock's own average return over the lookback
-    w_target: float = 0.0        # the average analyst price target
+    w_target: float = 20.0       # analysts' price targets
     target_return: float | None = None    # analysts' implied 1-year return, if known
     # What the expected volatility is made of, in %.
     v_recent: float = 50.0       # the stock's last 3 months
@@ -70,9 +72,9 @@ def capm(rate: float, beta: float, erp: float) -> float:
     return rate + beta * erp
 
 
-def blend_return(cfg: ModelConfig, capm_ret: float, past_ret: float) -> float:
+def blend_return(cfg: ModelConfig, capm_ret: float, past_ret: float, factor_ret: float | None = None) -> float:
     """Weighted average of the return estimates the user chose to trust."""
-    parts = [(cfg.w_capm, capm_ret), (cfg.w_past, past_ret)]
+    parts = [(cfg.w_factor, capm_ret if factor_ret is None else factor_ret), (cfg.w_capm, capm_ret), (cfg.w_past, past_ret)]
     if cfg.target_return is not None:
         parts.append((cfg.w_target, cfg.target_return))
     total = sum(w for w, _ in parts)
@@ -174,8 +176,8 @@ def textbook_range(returns: np.ndarray, horizon: int) -> tuple[float, float, flo
 def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: int,
              cfg: ModelConfig, rates: pd.Series | None = None,
              earnings: pd.DataFrame | None = None, known_next: pd.Timestamp | None = None,
-             seed: int | None = 0, keep_paths: bool = False) -> dict:
-    """Run the model standing on `asof`, blind to everything after it."""
+             seed: int | None = 0, keep_paths: bool = False, factors: pd.DataFrame | None = None) -> dict:
+    """Run the model standing on `asof`, blind to everything after it. `factors`: daily returns from factors.py."""
     p = prices.loc[:asof].iloc[-(cfg.lookback + 1):]
     m = market.loc[:asof]
     if len(p) < MIN_HISTORY:
@@ -188,7 +190,9 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
     beta = adjusted_beta(b_raw)
     capm_ret = capm(rate, beta, erp)
     past_ret = float(np.expm1((r.mean() + 0.5 * r.var()) * TRADING_DAYS))
-    exp_ret = blend_return(cfg, capm_ret, past_ret)
+    add = extra.addition(p, factors, asof) if cfg.w_factor else None
+    factor_ret = capm_ret + add["total"] if add else None
+    exp_ret = blend_return(cfg, capm_ret, past_ret, factor_ret)
 
     if not cfg.earnings_jumps:
         earnings = None
@@ -207,7 +211,8 @@ def forecast(prices: pd.Series, market: pd.Series, asof: pd.Timestamp, horizon: 
         "tb10": tb[0], "tb50": tb[1], "tb90": tb[2],
         "prob_up": float((end > 0).mean()),
         "rate": rate, "erp": erp, "beta_raw": b_raw, "beta": beta, "expected_return": exp_ret,
-        "capm_return": capm_ret, "past_return": past_ret,
+        "capm_return": capm_ret, "past_return": past_ret, "factor_return": factor_ret, "factors": add,
+        "target_return": cfg.target_return,
         "vol": v["vol"], "vol_now": v["recent"], "vol_long": v["year"], "vol_typical": v["typical"],
         "earnings_steps": e_steps, "earnings_mult": e_mult,
         "window_start": p.index[0], "endings": end,

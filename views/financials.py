@@ -1,11 +1,12 @@
 """Financials: is the company healthy, how that has changed, and how risky the stock is next to it."""
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 import loaders
-from stockapp import fundamentals, risk
+from stockapp import fundamentals, risk, scorecard
 from stockapp.data import quality_checks
-from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, money, ok, pct, read_this, show, style, times
+from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, ok, pct, read_this, show, stat, style, times
 
 stock = loaders.current()
 if stock.statements is None:
@@ -23,7 +24,7 @@ label("Is the company in good shape?", "checks", heading=True)
 answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks that matter to an owner{', one of them only partly checked' if any(fundamentals.NO_INTEREST in r['text'] for r in known) else ''}.")
 st.caption(f"From its accounts for the fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}."
            + (" Banks run on deposits and loans, so the usual cash flow and debt checks don't apply. Yahoo doesn't have their bad loans or official capital ratio (CET1), so look for those in the quarterly report." if fin else ""))
-EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "book", "Cushion against losses": "cushion"}
+EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "roe", "Cushion against losses": "cushion"}
 for k in range(0, len(res), 2):                # row by row, so both columns always line up
     for r, col in zip(res[k:k + 2], st.columns(2, gap="large")):
         with col.container(gap="xxsmall"):
@@ -34,22 +35,6 @@ for k in range(0, len(res), 2):                # row by row, so both columns alw
 # ================================================================== the numbers over time
 r = fundamentals.ratios(s)
 yrs = [f"{d:%Y}" for d in s.columns]
-
-
-def fmt(name, v):
-    if not ok(float(v)):
-        return "n/a"
-    return (money(v, rc) if name == "Free cash flow" else f"{v / 1e9:.2f}B" if name == "Diluted shares"
-            else times(v) if name in ("Cash conversion", "Interest coverage", "Net debt / EBITDA") else pct(v))
-
-
-def short(name, v):
-    """The same number with fewer digits, so four years fit across a phone."""
-    if name != "Free cash flow" or not ok(float(v)):
-        return fmt(name, v)
-    x = abs(v)
-    return "-" * (v < 0) + money(0, rc).replace("0.00", "") + (f"{x / 1e9:.0f}B" if x >= 1e10 else f"{x / 1e9:.1f}B" if x >= 1e9 else f"{x / 1e6:.0f}M")
-
 
 if not fin:
     label("The evidence behind the cash and margin checks", None, heading=True)
@@ -70,47 +55,81 @@ if not fin:
         show(style(fig, "Margins: what's left of each $1 of sales", 320, ".0%"))
         read_this("steady or rising lines suggest the company can hold its prices and control its costs.")
 
-    label("The three ratios to start with", None, heading=True)
-    needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
-    KEY = {"Revenue growth": ("rev_growth", "Is it getting bigger? Everything else builds on sales."),
-           "ROIC": ("roic", "How much profit each $1 put into the business earns. It should beat what its investors need, the cost of capital" + (f". That's about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%.")
-                    + (" It's this high partly because buying back shares leaves little of the owners' money on the books." if r.loc["ROIC"].iloc[-1] > .5 and s.loc["buybacks"].iloc[-1] < 0 and s.loc["equity"].iloc[-1] < .3 * s.loc["assets"].iloc[-1] else "")),
-           "Free cash flow": ("fcf", "The cash left for owners. It pays for dividends, buybacks and paying down debt.")}
+# ================================================================== the main ratios
+mine = fundamentals.key_ratios(stock.company or {}, s, fin)
+group = scorecard.group_of(stock.company or {})
+usual = scorecard.GOOD["groups"][group]["typical"]
+like = {scorecard.BANKS: "bank", scorecard.INSURERS: "insurer", scorecard.ALL: "S&P 500 company"}.get(group, f"{group.lower()} company")
+WORDS = {"debt_equity": ("less debt than", "more debt than"), "pe": ("cheaper than", "pricier than"), "pb": ("cheaper than", "pricier than"), "payout": ("lower than", "higher than"), "current": ("higher than", "lower than")}
+MISSING = {"pe": "no profit in the last year", "roe": "its equity is below zero", "debt_equity": "its equity is below zero"}
+RATIOS = {"Is it growing, and how much does it earn?": ("rev_growth", "op_margin", "net_margin", "roe", "roic", "roa"),
+          "Is it safe, and what does it cost?": ("fcf_margin", "current", "debt_equity", "interest_cov", "cushion", "payout", "pe", "pb")}
 
-    def row(n, term, why):
-        a, b = st.columns([2, 3], gap="medium", vertical_alignment="center")
-        with a:
-            label(f"**{n}**", term)
-            st.caption(esc(why))
-        cells = "".join(f"<div style='min-width:0;padding:6px 9px'><span>{y}</span><b style='font-size:1rem'>{short(n, v)}</b></div>" for y, v in zip(yrs, r.loc[n]))
-        b.html(f"<div class='eq' style='display:grid;grid-template-columns:repeat({len(yrs)},minmax(0,1fr))'>{cells}</div>")
-    for n, (term, why) in KEY.items():
-        row(n, term, why)
+
+def against(k: str) -> tuple[str, int]:
+    """(how it compares with the typical company, 1 if better, -1 if worse, 0 if about the same or unknown)"""
+    x, t, (_, _, unit, higher, _) = mine[k], usual.get(k), fundamentals.KEY_RATIOS[k]
+    if not ok(x):
+        return MISSING.get(k, "Yahoo doesn't have it") if k == "pe" or s.loc["equity"].iloc[-1] <= 0 else "Yahoo doesn't have it", 0
+    if not ok(t):
+        return "", 0
+    typical = f"typical ({pct(t) if unit == '%' else times(t)})"
+    if abs(x - t) <= max(.05 * abs(t), .002 if unit == "%" else .02):
+        return f"about {typical}", 0
+    good = (x > t) == higher
+    return f"{WORDS.get(k, ('better than', 'worse than'))[not good]} {typical}", 1 if good else -1
+
+
+label(f"The {len(mine)} most important ratios", None, heading=True)
+versus = {k: against(k) for k in mine}
+up, down = ([fundamentals.KEY_RATIOS[k][0] for k, (_, x) in versus.items() if x == w] for w in (1, -1))
+st.markdown(f"{stock.name} looks better than the typical {like} on **{f"all {len(mine)}" if len(up) == len(mine) else f"{len(up)} of {len(mine)}"}**{f" and worse on **{len(down)}**" if down else ""}. Hover over or press an ⓘ to see what a ratio means.")
+for title, keys in RATIOS.items():
+    st.markdown(f"**{title}**")
+    keys = [k for k in keys if k in mine]
+    for k, col in zip(keys, st.container(key=f"twoup_{title[:8].replace(' ', '_')}").columns(5)):
+        name, term, unit, _, _ = fundamentals.KEY_RATIOS[k]
+        stat(col, name, term, pct(mine[k]) if unit == "%" else times(mine[k]), versus[k][0])
+notes = []
+if ok(mine.get("roic", float("nan"))):
+    needed = loaders.dcf_setup(stock)[0].wacc if loaders.can_value(stock) is None else float("nan")
+    notes.append("**ROIC** should beat the cost of capital, the return its investors need" + (f", which is about {needed:.1%} for {T}." if ok(needed) else ", often 8% to 10%."))
+if not fin and s.loc["buybacks"].iloc[-1] < 0 and s.loc["equity"].iloc[-1] < .3 * s.loc["assets"].iloc[-1] and (mine["roic"] > .5 or mine["roe"] > .5 or not ok(mine["roe"])):
+    notes.append("Buybacks have shrunk the owners' money on its books, which pushes up return on equity, ROIC and debt to equity.")
+if notes:
+    st.caption(esc(" ".join(notes)))
+st.caption(f"\"Typical\" is the middle {like}" + (" in the S&P 500" if group != scorecard.ALL else "") + f", {scorecard.GOOD['asof'][:4]}. {stock.name}'s numbers are from the fiscal year ending {s.columns[-1]:%b %Y}, and P/E uses the latest share price.")
+with st.expander("How these changed over the last few years"):
+    past = {"Revenue growth": pct, "Net margin": pct} if fin else {"Revenue growth": pct, "Operating margin": pct, "Net margin": pct, "ROIC": pct, "FCF margin": pct, "Interest coverage": times}
+    tab = pd.DataFrame({y: [f(float(v)) for f, v in zip(past.values(), r.loc[list(past)].iloc[:, n])] for n, y in enumerate(yrs)}, index=pd.Index([x.replace("FCF", "Free cash flow") for x in past], name="Ratio"))
+    st.table(tab.loc[:, (tab != "n/a").any()])
 
 # ================================================================== the stock's own risk
-b = fundamentals.beta_parts(stock.prices, stock.market)
 mine, index = loaders.volatility(stock)
+b = fundamentals.beta_parts(stock.prices, stock.market)
 if b and ok(mine) and ok(index):
     name = "the index" if stock.sample else f"the {stock.bench}"
-    label("How risky is the stock?", "volatility", heading=True)
     ratio = mine / index
-    st.markdown(f"**{T}'s volatility is {mine:.0%} a year, against {index:.0%} for {name}.** That's from daily moves over the last year, and it means the price swung "
+    label("How risky is the stock?", "volatility", heading=True)
+    st.markdown(f"**{T}'s volatility is {mine:.0%} a year, against {index:.0%} for {name}.** So over the last year its price swung "
                 f"{f'{ratio:.1f} times as much' if ratio >= 1.05 else 'about as much' if ratio > .95 else f'only {ratio:.1f} times as much'}. "
                 f"In about 2 of 3 years, a return lands within {mine * 100:.0f} points of its average. "
-                "Accounts show how risky the business is. Volatility shows how risky it feels to own the shares.")
-    st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
-    label("**How volatility makes beta**", "beta")
-    st.markdown("Volatility counts all of a stock's movement. Beta counts only the part that goes with the market, so a stock can swing a lot and still have a low beta.")
-    st.caption("It's usually measured on weekly moves over 2 years. " + (
-        f"Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} on that measure and {mine:.0%} on the one above." if f"{b['stock']:.0%}" != f"{mine:.0%}" else
-        "The volatility above used daily moves over 1 year."))
-    # Rounded numbers don't always multiply out exactly
-    exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
-    equation(("Correlation", f"{b['correlation']:.2f}", "how closely they move together, from -1 to 1"), "×", (f"{T}'s volatility", f"{b['stock']:.1%}", "2 years of weekly moves"), "÷", ("Market's volatility", f"{b['market']:.1%}", "2 years of weekly moves"), "=" if exact else "≈",
-             ("Measured beta", f"{b['beta']:.2f}", "it has barely followed the market" if abs(b["beta"]) < .25 else f"when the market moved 1%, it moved about {b['beta']:.1f}% on average"))
+                "The accounts above show how risky the business is. This shows how risky it feels to own the shares.")
+    st.caption(f"It's measured on daily moves. The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead, which also counts the last 3 months and what's typical for a large stock.")
+
+    label("**Beta: how much of that risk comes from the market**", "beta")
+    twice, step, beta = b["stock"] / b["market"], b["correlation"], b["beta"]           # 2 years of weekly moves
+    st.markdown(f"Some of {T}'s swings come from its own news. If you own many stocks, those mostly cancel out. The rest come from the whole market moving, and you can't avoid those. "
+                f"**Beta measures only that second part.**" + (f" Over the last 2 years {T} swung {twice:.1f} times as much as the market, but only some of that was in step with it, so its beta is just {beta:.1f}." if twice - beta > .15 else ""))
+    exact = round(round(twice, 1) * round(step, 2), 1) == round(beta, 1)
+    equation(("How much it swings", f"{twice:.1f}x", "its volatility ÷ the market's, over 2 years"), "×", ("How closely it follows the market", f"{step:.2f}", "the correlation: 1 is always together, 0 is no link"), "=" if exact else "≈",
+             ("Beta", f"{beta:.1f}", "it barely followed the market" if abs(beta) < .25 else f"when the market moved 1%, it moved about {beta:.1f}% on average"))
+    st.markdown(esc(f"**Why it matters:** beta sets the return investors need from a stock. With CAPM, {T}'s is a {pct(stock.rate)} safe rate + {stock.beta:.2f} beta × {pct(stock.erp)} extra for owning stocks = **{pct(stock.cost_equity)} a year**. "
+                    "The Forecast page starts from CAPM, and the Valuation page uses it to work out what future profit is worth today."))
     lo, hi = risk.beta_range(stock.prices, stock.market)
-    st.caption(f"It's an estimate, and the true beta could be roughly {lo:.1f} to {hi:.1f}." + (
-        f" The app nudges it toward 1, to **{stock.beta:.2f}**, because betas tend to drift that way." if abs(stock.beta - b["beta"]) > .005 else ""))
+    st.caption("Beta is measured on 2 years of weekly moves, because one year can be a fluke. "
+               + (f"The app moves it a little toward 1, from {beta:.2f} to {stock.beta:.2f}, because betas tend to drift that way. " if abs(stock.beta - beta) > .005 else "")
+               + f"It's still an estimate, and the true one could be roughly {lo:.1f} to {hi:.1f}.")
 
 # ================================================================== the plumbing
 tie = [r for r in every if r["kind"] == fundamentals.TIE]

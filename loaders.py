@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from stockapp import backtest as bt
-from stockapp import dcf, fundamentals, peers as comps, risk, scorecard
+from stockapp import analysts, dcf, fundamentals, peers as comps, risk, scorecard
 from stockapp.dividends import afford, analyse, share_prices
 from stockapp.market import CPI, erp_asof, rate_asof
 from stockapp.model import RANGES, ModelConfig, adjusted_beta, capm, forecast, raw_beta
@@ -155,6 +155,13 @@ def live_fx(a, b):
     return x
 
 
+@st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
+def live_factors():
+    """Daily size, value and momentum returns from Ken French's library, which adds a month at a time."""
+    from stockapp import factors
+    return factors.download()
+
+
 def forget_partial():
     live_facts.clear()
     live_companies.clear()
@@ -268,6 +275,18 @@ def index_study() -> dict:
     return json.loads((Path(__file__).parent / "research" / "index_results.json").read_text())
 
 
+@st.cache_data(show_spinner=False)
+def analyst_study() -> dict:
+    """How right each firm's targets were, and the tests behind their weights. Made by research/analyst_study.py."""
+    return json.loads((Path(__file__).parent / "research" / "analyst_results.json").read_text())
+
+
+@st.cache_data(show_spinner=False)
+def factor_study() -> dict:
+    """What size, value and momentum add to CAPM. Made by research/factor_study.py."""
+    return json.loads((Path(__file__).parent / "research" / "factor_results.json").read_text())
+
+
 def dividends(s: Stock) -> pd.Series | None:
     """Every dividend per share. Empty if it never paid one, None if Yahoo didn't answer."""
     return sample_data()["dividends"][s.ticker] if s.sample else _quiet("dividends", s.ticker, live_dividends)
@@ -351,50 +370,84 @@ NO_FACTS = ("Yahoo Finance didn't return company data just now. It often limits 
 
 # ------------------------------------------------------------------ the user's formula
 
-FORMULA = {"capm": 100, "past": 0, "target": 0, "recent": 50, "year": 20, "typical": 30}       # in %
-STUDY = "https://github.com/bhavikb123/stock-analyzer/blob/version-5/research/README.md"      # how it was chosen and tested
+FORMULA = {"factor": 80, "capm": 0, "past": 0, "target": 20, "recent": 50, "year": 20, "typical": 30}       # in %
+DIRECTION, VOLATILITY = ("factor", "capm", "past", "target"), ("recent", "year", "typical")
+STUDY = "https://github.com/bhavikb123/stock-analyzer/blob/version-6/research/README.md"      # how it was chosen and tested
 
 
 def formula_weights() -> dict[str, int]:
-    """The weights in use. The first three (direction) and the last three (volatility) each add up to 100."""
+    """The weights in use. The direction's four and the volatility's three each add up to 100."""
     f = {k: kept(f"f_{k}", v) for k, v in FORMULA.items()}
-    for group in (("capm", "past", "target"), ("recent", "year", "typical")):
+    for group in (DIRECTION, VOLATILITY):
         if sum(f[k] for k in group) != 100:                 # set in an older version, on a scale of 0 to 10
             f |= round_100({k: f[k] for k in group} if any(f[k] for k in group) else {k: FORMULA[k] for k in group})
     return f
 
 
-def formula(s: Stock) -> ModelConfig:
-    """Forecast settings from the Forecast page, or the standard ones."""
-    f = formula_weights()
-    mean = (s.analyst.get("targets") or {}).get("mean")
-    return ModelConfig(w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
-                       target_return=float(mean / s.price - 1) + dividend_yield(s) if ok(mean) else None,      # a target is a share price, so add the dividends
+def factors(s: Stock) -> pd.DataFrame | None:
+    """Size, value and momentum. They're for US stocks, so a Canadian listing goes without, and so does everyone if French's site doesn't answer."""
+    if is_canadian(s.ticker):
+        return None
+    return sample_data()["factors"] if s.sample else _quiet("factors", None, lambda _: live_factors())
+
+
+def firm_targets(s: Stock) -> pd.DataFrame | None:
+    """Each firm's past price targets. None for a company with two listings: some of its targets are in US dollars and some in Canadian ones,
+    and Yahoo doesn't say which."""
+    t = s.analyst.get("firms")
+    return None if t is None or not len(t) or s.ticker in CROSS_LISTED or is_canadian(s.ticker) else t
+
+
+def analyst_view(s: Stock) -> dict | None:
+    """What analysts expect: {target, plain, firms, old}. `target` weights each firm by how fresh its target is and by its record.
+    `firms` is None, and `target` is Yahoo's plain average, if there aren't enough firms with a date and a price.
+    `old` is the list's newest date if that's over a month ago: Yahoo sometimes sends an old copy. Then the plain average, which is newer, is the target."""
+    plain, t = (s.analyst.get("targets") or {}).get("mean"), firm_targets(s)
+    if t is not None:
+        w = analysts.weigh(t, s.price, s.asof, analyst_study()["records"])
+        if ok(analysts.average(w)):
+            newest = w["date"].max()
+            old = newest if ok(plain) and (s.asof - newest).days > analysts.STALE else None
+            return {"target": float(plain) if old is not None else analysts.average(w), "plain": plain, "firms": w, "old": old}
+    return {"target": float(plain), "plain": plain, "firms": None, "old": None} if ok(plain) else None
+
+
+def formula(s: Stock, standard: bool = False) -> ModelConfig:
+    """Forecast settings from the Forecast page, or the default ones."""
+    f, view = FORMULA if standard else formula_weights(), analyst_view(s)
+    return ModelConfig(w_factor=f["factor"], w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
+                       target_return=float(view["target"] / s.price - 1) + dividend_yield(s) if view else None,      # a target is a share price, so add the dividends
                        v_recent=f["recent"], v_year=f["year"], v_typical=f["typical"])
 
 
 def is_custom() -> bool:
-    return formula_weights() != FORMULA
+    """Did the user really change the formula? Moving a slider there and back doesn't count."""
+    f = formula_weights()
+    return any(abs(f[k] - v) > 1 for k, v in FORMULA.items())
 
 
-def formula_id(cfg: ModelConfig) -> tuple:
-    """What makes two formulas different in a backtest (targets can't be backtested)."""
-    t = cfg.w_capm + cfg.w_past
-    v = cfg.v_recent + cfg.v_year + cfg.v_typical
-    return (round(cfg.w_past / t, 4) if t else 0.0, *(round(x / v, 4) if v else 0.0 for x in (cfg.v_recent, cfg.v_year)))
+def formula_id(cfg: ModelConfig, has_factors: bool = True, has_targets: bool = True) -> tuple:
+    """What makes two formulas different in a backtest. Without factor data that part is CAPM, and without past targets that part drops out."""
+    parts = [cfg.w_factor if has_factors else 0, cfg.w_capm if has_factors else cfg.w_capm + cfg.w_factor, cfg.w_past, cfg.w_target if has_targets else 0]
+    vols = [cfg.v_recent, cfg.v_year, cfg.v_typical]
+    return tuple(round(x / sum(g), 4) if sum(g) else 0.0 for g in (parts, vols) for x in g)
+
+
+def _test_id(s: Stock, cfg: ModelConfig) -> tuple:
+    return formula_id(cfg, factors(s) is not None, firm_targets(s) is not None)
 
 
 def same_backtest(s: Stock) -> bool:
-    """True if the user's formula only differs from the standard one in ways that can't be tested on the past."""
-    return formula_id(formula(s)) == formula_id(ModelConfig())
+    """True if the user's formula only differs from the default one in ways that can't be tested on this stock's past."""
+    return _test_id(s, formula(s)) == _test_id(s, formula(s, True))
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
-def _forecast(tk, day, h, cfg: ModelConfig, pays: float, _s: Stock):
+def _forecast(tk, day, h, cfg: ModelConfig, pays: float, has_factors: bool, _s: Stock):
     """The model works with total returns. A share price falls by each dividend, so take those out of everything called a price.
 
     `endings` keeps the total return, because that's what an owner earns."""
-    f = forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True)
+    f = forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True, factors=factors(_s))
     out = np.log1p(pays) / 252
     return f | {q: f[q] - out * h for r in RANGES.values() for q in r} | {"q50": f["q50"] - out * h, "paths": f["paths"] * np.exp(-out * np.arange(h + 1)),
                                                                         "dividends": pays * _s.price * h / 252}
@@ -412,8 +465,8 @@ def crash_table(s: Stock) -> dict:
 
 def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
     """The forecast of the share price with the user's formula. standard=True ignores their sliders. is_custom() says whether the two differ."""
-    cfg = replace(ModelConfig() if standard else formula(s), n_sims=5000)
-    return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, dividend_yield(s), s)
+    cfg = replace(formula(s, standard), n_sims=5000)
+    return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, dividend_yield(s), factors(s) is not None, s)
 
 
 def chance_of_loss(f: dict) -> float:
@@ -427,24 +480,27 @@ def rosy(s: Stock, h: int) -> str:
     mine, ours = chance_of_loss(get_forecast(s, h)), chance_of_loss(get_forecast(s, h, standard=True))
     if mine >= .2 or mine >= ours - .1:
         return ""
-    return f"With your formula, the chance of losing money is only {mine:.0%}. With our standard one it's {ours:.0%}, so this comes from your settings, not the company."
+    return f"With your formula, the chance of losing money is only {mine:.0%}. With the default one it's {ours:.0%}, so this comes from your settings, not the company."
 
 
-def sector_prices(s: Stock) -> tuple[str, pd.Series] | None:
-    """(fund's ticker, its prices) for the stock's sector, or None if there's no fund or Yahoo didn't answer."""
-    fund = risk.SECTOR_FUNDS.get((s.company or {}).get("sector", ""), (None, None))[is_canadian(s.ticker)]
-    px = maybe(live_prices, fund) if fund and not s.sample else None
-    return (fund, px) if px is not None and len(px) > 520 else None
+def sector_prices(s: Stock) -> tuple[str, pd.Series, str] | None:
+    """(fund's ticker, its prices, what it covers) for the stock's industry, or its sector. None if there's no fund or Yahoo didn't answer."""
+    c = s.company or {}
+    fund = risk.peer_fund(c.get("industry") or "", c.get("sector") or "", is_canadian(s.ticker))
+    px = maybe(live_prices, fund[0]) if fund and not s.sample else None
+    return (fund[0], px, fund[1]) if px is not None and len(px) > 520 else None
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
 def _one_test(tk, day, h, fid, _cfg, _s: Stock):
-    return bt.backtest({_s.ticker: _s.prices}, _s.market, h, 1260, {_s.ticker: _s.earnings}, _s.rates, cfg=_cfg)
+    past = firm_targets(_s)
+    return bt.backtest({_s.ticker: _s.prices}, _s.market, h, 1260, {_s.ticker: _s.earnings}, _s.rates, cfg=_cfg, factors=factors(_s),
+                       targets={_s.ticker: (past, real_prices(_s))} if past is not None else None, records=analyst_study()["records"])
 
 
 def one_stock_test(s: Stock, h: int, standard: bool = False) -> pd.DataFrame:
-    cfg = ModelConfig() if standard else formula(s)
-    return _one_test(f"{s.ticker}{s.sample}", str(s.asof), h, formula_id(cfg), cfg, s)
+    cfg = formula(s, standard)
+    return _one_test(f"{s.ticker}{s.sample}", str(s.asof), h, _test_id(s, cfg), cfg, s)
 
 
 # ------------------------------------------------------------------ peers and fair value
@@ -464,8 +520,8 @@ MOST_PEERS = 6
 
 def peer_list(s: Stock, standard: bool = False) -> list[str]:
     if standard:
-        return s.peers[:3]
-    txt = kept(f"peers_{s.ticker}", ", ".join(s.peers[:3]))
+        return s.peers[:MOST_PEERS]
+    txt = kept(f"peers_{s.ticker}", ", ".join(s.peers))
     return [t for t in dict.fromkeys(x.strip().upper() for x in txt.split(",")) if t and t != s.ticker][:MOST_PEERS]
 
 
@@ -620,9 +676,7 @@ def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
             pass
     peers = peer_prices(s, standard)    # Yahoo gives profit per share in the currency the stock trades in
     if peers:
-        imp = comps.implied_prices(s.company, peers[2])
-        if imp:
-            out["Peer multiples"] = imp.get("Forward P/E", next(iter(imp.values())))
+        out["Peer multiples"] = comps.peer_value(s.company, peers[2])
     own = own_history(s)
     if own:
         out["Own history"] = own["value"]
@@ -651,7 +705,7 @@ def why_low(s: Stock) -> str:
     return "because " + " and ".join(why) if why else f"because bond yields are only {dcf_rate(s):.1%}"
 
 
-APART = 2.0         # when the methods were further from each other than this many times, the result missed by over half more
+APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
 
 
 def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool = False) -> tuple[str, list[str]]:
@@ -705,7 +759,7 @@ def trust(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[s
         order = ("rough", "shaky", "none")
         base = fair_note(s, *ours, standard=True)[0]
         if base in order and order.index(base) > order.index(level):
-            return "shaky", ["With our standard settings it's " + ("shaky too" if base == "shaky" else "not reliable at all") + ", and changing the settings adds no evidence.", *why]
+            return "shaky", ["With the default settings it's " + ("shaky too" if base == "shaky" else "not reliable at all") + ", and changing the settings adds no evidence.", *why]
     return level, why
 
 
@@ -715,21 +769,25 @@ def weights() -> dict[str, float]:
     return {f: kept(f"w_{f}", d) for f, d in scorecard.STYLES["Balanced"].items()}
 
 
-def scale() -> pd.DataFrame:
-    return st.session_state.get("scale_table", scorecard.default_scale())
+def scale(group: str) -> pd.DataFrame:
+    """What counts as good for this group of companies, with the user's own numbers on top."""
+    t = scorecard.default_scale(group)
+    for key, change in st.session_state.get("scale_own", {}).items():
+        for col, x in change.items():
+            t.loc[key, col] = x
+    return t
 
 
 def own_scale() -> bool:
     """Has the user changed what counts as good?"""
-    ends = ["Scores 0", "Scores 100"]
-    return not np.allclose(scale()[ends].astype(float), scorecard.default_scale()[ends], equal_nan=True)
+    return bool(st.session_state.get("scale_own"))
 
 
 def rate_stock(s: Stock, standard: bool = False) -> pd.DataFrame | None:
     """Every metric with its score, on the user's scale or the standard one."""
     if not s.company:
         return None
-    return scorecard.rate({**s.company, "div_yield": dividend_yield(s)}, s.statements, s.prices, s.market, s.beta, s.fx, None if standard else scale())
+    return scorecard.rate({**s.company, "div_yield": dividend_yield(s)}, s.statements, s.prices, s.market, s.beta, s.fx, None if standard else scale(scorecard.group_of(s.company)))
 
 
 def judge(s: Stock) -> tuple[float, str, list[str], int]:
@@ -747,7 +805,7 @@ def own_settings(s: Stock) -> list[str]:
     base = {}
     if can_value(s) is None:
         base = {f"bank_{k}_{s.ticker}": v for k, v in bank_defaults(s).items() if k in ("roe", "pay", "ke")} if s.is_bank else {f"dcf_{k}_{s.ticker}": v for k, v in dcf_defaults(dcf_setup(s)[0]).items()}
-    base[f"peers_{s.ticker}"] = ", ".join(s.peers[:3])
+    base[f"peers_{s.ticker}"] = ", ".join(s.peers)
     return [name for name, own in (("score", weights() != scorecard.STYLES["Balanced"] or own_scale()),
                                    ("fair value", mix() != comps.START or any(kept(k, v) != v for k, v in base.items())),
                                    ("forecast", is_custom())) if own]
@@ -757,13 +815,13 @@ def reset_own():
     """Back to the starting settings, everywhere."""
     for k in list(st.session_state):
         name = str(k).removeprefix("keep_").removeprefix("saved_")
-        if (name != k and name.startswith(OWN)) or str(k).startswith("held_") or k in ("scale_table", "scale_base", "scale_edit"):
+        if (name != k and name.startswith(OWN)) or str(k).startswith("held_") or str(k).startswith("scale_"):
             del st.session_state[k]
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
 def measure_many(sample, tks: tuple, day) -> dict:
-    """Raw metrics for many companies: {ticker: (name, is_bank, metrics)}. Slow the first time."""
+    """Raw metrics for many companies: {ticker: (name, group, metrics)}. Slow the first time."""
     bar, out = st.progress(0.0, text="Loading companies"), {}
     if sample:
         D = sample_data()
@@ -780,6 +838,6 @@ def measure_many(sample, tks: tuple, day) -> dict:
         fx = 1.0 if c["report_currency"] == c["currency"] else maybe(live_fx, c["report_currency"], c["currency"], default=float("nan"))
         paid = D["dividends"].get(t) if sample else _quiet("dividends", t, live_dividends)
         c = {**c, "div_yield": _yield(c, paid, float(px[t].iloc[-1]), px[t].index[-1])}
-        out[t] = (c["name"], dcf.is_financial(c), scorecard.measure(c, f.get("statements"), px[t], mk, adjusted_beta(raw_beta(px[t], mk)), fx))
+        out[t] = (c["name"], scorecard.group_of(c), scorecard.measure(c, f.get("statements"), px[t], mk, adjusted_beta(raw_beta(px[t], mk)), fx))
     bar.empty()
     return out

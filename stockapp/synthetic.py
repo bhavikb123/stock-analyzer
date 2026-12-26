@@ -72,9 +72,9 @@ def fake_statements(seed: int, financial=False) -> pd.DataFrame:
         assets = rev * 1.8 + equity
         cols[pd.Timestamp(f"{y}-12-31")] = {
             "revenue": rev, "gross_profit": rev * gm, "op_income": op, "ebit": op, "ebitda": op + da,
-            "interest": intr, "pretax": pre, "tax": tax, "net_income": ni, "diluted_shares": shares,
+            "interest": intr, "pretax": pre, "tax": tax, "net_income": ni, "ni_common": ni, "diluted_shares": shares,
             "assets": assets, "liabilities": assets - equity, "total_equity": equity, "equity": equity,
-            "minority": 0.0, "preferred": 0.0, "debt": debt, "goodwill": 0.0, "cash_bs": cash, "cash_inv": cash * 1.3,
+            "minority": 0.0, "preferred": 0.0, "current_assets": rev * .4, "current_liabilities": rev * .25, "debt": debt, "goodwill": 0.0, "cash_bs": cash, "cash_inv": cash * 1.3,
             "cf_net_income": ni, "cfo": cfo, "capex": capex, "sbc": sbc, "cash_change": change,
             "div_paid": -.35 * ni, "div_all": -.35 * ni, "buybacks": -.25 * ni, "fx_effect": 0.0, "cash_begin": begin, "cash_end": cash}
         shares *= 0.99
@@ -94,6 +94,7 @@ def fake_company(k: int, price: float, s: pd.DataFrame) -> dict:
             "market_cap": price * shares, "shares": shares, "eps": eps, "eps_fwd": eps * 1.09,
             "pe": pe, "pe_fwd": pe / 1.09, "ps": price * shares / y["revenue"],
             "pb": price * shares / y["equity"],
+            "ev": float(price * shares + y["debt"] - y["cash_inv"]),
             "ev_ebitda": float((price * shares + y["debt"] - y["cash_inv"]) / y["ebitda"]),
             "gross_margin": float(y["gross_profit"] / y["revenue"]),
             "op_margin": float(y["op_income"] / y["revenue"]),
@@ -112,6 +113,18 @@ def fake_dividends(k: int, days: pd.DatetimeIndex, rate: float) -> pd.Series:
     if k % 5 == 4:
         x[x.index.year < ex[-1].year - 3] *= 1.8
     return x
+
+
+def fake_targets(px: pd.Series, k: int) -> pd.DataFrame:
+    """Twelve made-up firms that each set a new target about every quarter."""
+    rng, out = np.random.default_rng(k + 1300), []
+    for j in range(12):
+        was = np.nan
+        for i in range(300 + 5 * j, len(px), 65):
+            now = float(np.round(px.iloc[i] * (1.09 + rng.normal(0, .08)), 0))
+            out.append({"date": px.index[i], "firm": f"Example Bank {j + 1}", "rating": "Buy" if now > px.iloc[i] * 1.05 else "Hold", "target": now, "was": was})
+            was = now
+    return pd.DataFrame(out).sort_values("date", ascending=False, ignore_index=True)
 
 
 def fake_universe(n: int = 50, seed: int = 0) -> dict:
@@ -146,10 +159,14 @@ def fake_universe(n: int = 50, seed: int = 0) -> dict:
                                      for n, x in (("revenue", rev), ("eps", eps))},
                        "changes": [{"date": px.index[-6 - 9 * j], "firm": f"Example Bank {j + 1}", "rating": x, "target": p * a, "was": p * b}
                                    for j, (x, a, b) in enumerate((("Buy", 1.15, 1.1), ("Hold", 1.02, 1.05), ("Buy", 1.2, 1.12)))],
+                       "firms": fake_targets(px, k),
                        "targets": {"low": p * 0.8, "mean": p * 1.09, "median": p * 1.1, "high": p * 1.4},
                        "growth": c["rev_growth"] * 0.9, "n_analysts": 24.0}
     rates = pd.Series(0.042, index=market.index)
-    return {"prices": prices, "earnings": earnings, "statements": statements, "company": company, "dividends": dividends,
+    move = np.random.default_rng(seed + 2)
+    factors = pd.DataFrame({"market": market.pct_change().fillna(0) - rates / 252, **{n: move.normal(m / 252, .006, len(market)) for n, m in (("size", .015), ("value", .035), ("momentum", .07))},
+                            "safe": rates / 252})
+    return {"prices": prices, "factors": factors, "earnings": earnings, "statements": statements, "company": company, "dividends": dividends,
             "analyst": analyst, "market": market, "rates": rates,
             "peers": {tk: [t for j, t in enumerate(TICKERS[:n]) if j % 5 == k % 5 and j != k][:4]
                       for k, tk in enumerate(TICKERS[:n])}}

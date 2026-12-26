@@ -117,7 +117,7 @@ def info(term: str, live: str | None = None):
     """The ⓘ circle. `live` adds a sentence about the stock on screen."""
     t = TERMS[term]
     with st.container(key=f"info{_next_id()}", width="content"):
-        with st.popover("", icon=":material/info:", type="tertiary"):
+        with st.popover("", icon=":material/info:", type="tertiary", help=esc(t["what"])):          # hover for what it is, press for the rest
             st.markdown(esc(f"**{t['term']}**\n\n**What it is:** {t['what']}\n\n"
                             f"**Why it matters:** {t['why']}\n\n**Watch out:** {t['watch']}"))
             if live:

@@ -21,7 +21,7 @@ from scipy.optimize import brentq
 @dataclass(frozen=True)
 class DCFInputs:
     revenue: float            # last finished financial year
-    growth: float             # yearly growth in years 1-5, after this year; then fades to terminal by year 10
+    growth: float             # average yearly growth in years 1-5, after this year; then fades to terminal by year 10
     margin_now: float
     margin_target: float      # reached by year 5
     wacc: float
@@ -37,13 +37,40 @@ class DCFInputs:
     age: float = 0.0          # how much of this financial year is already over (0 to 1)
     first: float | None = None    # growth in this financial year. None means the same as in years 1-5
     investments: float = 0.0  # shares and bonds held for longer than a year
+    shape: tuple | None = None    # how years 1-5 differ from their average, as in shape_of. None means they're all the same
+
+
+def growth_path(near: float, proven: float) -> list[float]:
+    """Sales growth in years 1 to 5: next year as expected, then most of what's above (or below) the lasting rate fades each year.
+
+    A company that has already grown fast keeps some of it, so its lasting rate is higher. `proven`: the lower one of its growth
+    last year and over the last 3 years. The three numbers come from SEC filings (research/growth_study.py).
+    """
+    lasting = TYPICAL_GROWTH + PROVEN_SHARE * float(np.clip(proven, 0, PROVEN_CAP))
+    near = float(np.clip(near, -.30, 1.0))
+    return [lasting + (near - lasting) * FADE ** t for t in range(5)]
+
+
+def average_growth(path: list[float]) -> float:
+    return float(np.prod([1 + g for g in path]) ** (1 / len(path)) - 1)
+
+
+def shape_of(path: list[float]) -> tuple:
+    """Each year's growth against the average, so the user can move the average and keep the shape."""
+    return tuple((1 + g) / (1 + average_growth(path)) for g in path)
+
+
+def growth_in(i: DCFInputs, t: int) -> float:
+    """Growth in one of years 1 to 5."""
+    return (1 + i.growth) * i.shape[t - 1] - 1 if i.shape else i.growth
 
 
 def project(i: DCFInputs) -> pd.DataFrame:
     """Year 0 is the financial year under way. Years 1 to 10 follow it."""
     rows, rev, rest = [], i.revenue, 1 - i.age
+    fifth = growth_in(i, 5)
     for t in range(11):
-        g = i.first if t == 0 and i.first is not None else i.growth if t <= 5 else i.growth + (i.terminal_growth - i.growth) * (t - 5) / 5
+        g = i.first if t == 0 and i.first is not None else i.growth if t == 0 else growth_in(i, t) if t <= 5 else fifth + (i.terminal_growth - fifth) * (t - 5) / 5
         m = i.margin_now + (i.margin_target - i.margin_now) * min(t, 5) / 5
         new = rev * (1 + g)
         nopat = new * m * (1 - i.tax)
@@ -177,10 +204,10 @@ def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.75      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
+TYPICAL_RATIO = 0.83      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 26, 2026 (weights_study.py --today)
 SWING = 0.20              # a jump in this year's sales that matters
-NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
-NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
+FADE = 0.2                # how much of the growth above the lasting rate is still there a year later
+PROVEN_SHARE, PROVEN_CAP = 0.3, 0.40      # the lasting rate goes up by this share of growth the company has already proven, counted up to 40%
 HIGH_MARGIN = 0.20
 # What big US companies earned on new money 6 to 10 years later, a little above the low end of what the filings show:
 # 18% to 32% with margins above 20%, and 13% to 24% with lower ones (research/README.md).
@@ -252,12 +279,12 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
         margin = target = float(company["op_margin"])
     revs = s.loc["revenue"].dropna()
     cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
-    # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth, counted up to 40%, and
-    # two thirds of a typical large company's missed the next five years by about half as much as assuming
-    # next year's growth lasts (research/README.md).
+    last = first if caught_up else float(revs.iloc[-1] / revs.iloc[-2] - 1) if len(revs) > 1 else 0.0
+    proven = float(np.clip(min(last, cagr), 0, PROVEN_CAP))
     from_analysts = math.isfinite(analyst_growth)
     near = float(analyst_growth if from_analysts else cagr)
-    growth = NEAR_WEIGHT * float(np.clip(near, -0.20, NEAR_CAP)) + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
+    path = growth_path(near, proven)
+    growth = average_growth(path)
     tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
     debt, cash, held = _f(y["debt"]), _f(y["cash_inv"]), spare_investments(company, y)
     yearly_rate = abs(_f(y["interest"], float("nan"))) / debt if debt > 0 else float("nan")
@@ -277,8 +304,8 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     roic = max(w["wacc"] + 0.03, LASTING_RETURN["high" if target >= HIGH_MARGIN else "other"])
     age = (asof - year_end).days / 365.25 if asof is not None and isinstance(year_end, pd.Timestamp) else 0.0
     i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, roic, debt, cash,
-                  _f(b["minority"]) + _f(b["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held)
-    notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
+                  _f(b["minority"]) + _f(b["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held, shape_of(path))
+    notes = {"near": near, "proven": proven, "path": path, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
              "year": year_end + pd.DateOffset(years=1) if isinstance(year_end, pd.Timestamp) else None,
              "balance": b_date if isinstance(b_date, pd.Timestamp) else None, "young": just_profitable(margins), "swing": swing}
     return i, w, notes

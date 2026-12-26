@@ -1,4 +1,4 @@
-"""Track record: were the forecasts right, did the stock beat the index, and can a rule pick winners?"""
+"""Track record: were the forecasts right, did the stock beat the index, and can a formula pick stocks?"""
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -10,7 +10,7 @@ from stockapp import risk
 from stockapp.market import FUNDS
 from stockapp.tickers import is_canadian
 from stockapp.weights import round_100
-from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, hundred, keep, label, money, pct, read_this, show, style
+from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, keep, label, money, pct, read_this, show, style
 
 s = loaders.current()
 T, index = s.ticker, s.bench if s.sample else f"the {s.bench}"
@@ -21,9 +21,8 @@ beat = new["rule"]["a_year"] > new["index"]["a_year"]
 label("Can you trust the forecasts?", "backtest", heading=True)
 answer(f"The one-year forecast range was right <b>{ev['252']['caught'] * 100:.0f} times out of 100</b>, and the goal is 80, because it's an 80% range. "
        + ("Our stock-picking rule has beaten the S&P 500 so far." if beat else "Our stock-picking rule came close to the S&P 500, but didn't beat it."))
-st.caption(f"So the range is a fair guide in most years, though not in a crash like 2008. And don't expect a formula to pick winners. Most professionals can't either: {FUNDS['behind']:.0%} of large US stock funds did worse than the S&P 500 "
-           f"over {FUNDS['years']} years. Both of our results are for years that weren't used to choose the formulas, which is called an out-of-sample test.")
-t_acc, t_why, t_idx, t_pick = st.tabs(["Forecast accuracy", "What drives the range", "Against the index", "Can it pick winners?"])
+st.caption("So the range is a fair guide in most years, but it was relatively inaccurate in a crash like 2008. The range and the stock-picking rule are two different things: the first says how far a price could move, and the second says which stocks to buy.")
+t_acc, t_why, t_idx, t_pick = st.tabs(["Forecast accuracy", "What drives the range", "Against the index", "Picking stocks"])
 
 # ================================================================== forecast accuracy
 with t_acc:
@@ -39,7 +38,7 @@ with t_acc:
         return fig
     with a:
         fig = go.Figure()
-        for k, n, c in (("caught", "Our formula", BLUE), ("textbook_caught", "Textbook formula", "#b7c0ca")):
+        for k, n, c in (("caught", "Default formula", BLUE), ("textbook_caught", "Textbook formula", "#b7c0ca")):
             v = [ev[h][k] for h in names]
             fig.add_trace(go.Bar(x=list(names.values()), y=v, name=n, marker_color=c, text=[f"{x * 100:.0f}" for x in v], textposition="inside", insidetextanchor="start", textangle=0,
                                  hovertemplate="%{y:.1%}<extra>" + n + "</extra>"))
@@ -55,14 +54,11 @@ with t_acc:
                                  hovertemplate="made in %{x}: %{y:.0%} right<extra></extra>"))
         fig.update_layout(barmode="overlay")
         show(goal(style(fig, "1-year range, by the year it was made (%)", 320)), f"The weakest years were {bad[0]} and {bad[1]}, at {o1['by_year'][bad[0]]:.0%} and {o1['by_year'][bad[1]]:.0%}.")
-    st.markdown(f"**It did badly when everything fell together.** One-year forecasts made in {bad[0]} and {bad[1]}, around the financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
-                f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range, so don't count on it in a crash.")
-    st.markdown(f"**A simple textbook formula does nearly as well.** Over one year it was right {e1['textbook_caught']:.0%} of the time, which is closer to the goal than our {e1['caught']:.0%}. "
-                f"What ours adds is a range typically about {1 - e1['width'] / e1['textbook_width']:.0%} narrower, so it says a bit more. Over one month, the two did about the same.")
-    st.markdown(f"**The middle of the range has been too low.** The formula gave a gain a {e1['said_up']:.0%} chance on average, and prices rose {e1['rose']:.0%} of the time. {e1['from']} to {e1['to']} were mostly good years for stocks, "
-                "and we don't count on that to continue.")
+    st.markdown(f"**It was relatively inaccurate in a crash.** One-year forecasts made in {bad[0]} and {bad[1]}, around the 2008 financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
+                f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range.")
     st.caption(f"This is {e1['tests']:,} one-year forecasts made from {e1['from']} to {e1['to']}, for companies in the S&P 500 at the time. On the older years we chose the formula from, {o1['from']} to {o1['to']}, it was right "
-               f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. Some companies that later disappeared are missing from free price data, "
+               f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. "
+               f"Yahoo's analyst targets start in 2012, so they count in {e1['with_analysts']:.0%} of the new forecasts and none of the older ones. Their weight was set with these years in view, but it hardly matters here: with CAPM alone the range was right {e1['capm_alone']['caught']:.0%} of the time. Some companies that later disappeared are missing from free price data, "
                f"so the real figures could be a little lower. Dividends are counted in both the ranges and the results.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
 
     label(f"Every forecast for {T}, last 5 years", "lookahead", heading=True)
@@ -85,28 +81,34 @@ with t_acc:
             fig.add_trace(go.Scatter(x=q["end"], y=np.expm1(q["actual"]), mode="markers", name=n, marker=dict(size=8, color=c, symbol=sy), hovertemplate="%{y:+.1%}"))
         show(style(fig, "", 340, "+.0%"), f"{r['n']} past forecasts for {T}, {r['coverage']:.0%} right.")
         read_this("each bar is the range we would have given, and the mark is what the stock really did, dividends included."
-                  + (" This uses your own formula from the Forecast page." if loaders.is_custom() else ""))
+                  + (" This uses your own formula from the Forecast page, not the default one." if loaders.is_custom() else ""))
 
-        why = risk.explain_misses(df, s.prices, s.market, s.earnings)
+        fund = loaders.sector_prices(s)
+        why = risk.explain_misses(df, s.prices, s.market, s.earnings, fund[1] if fund else None, risk.weight_in(T, fund[0]) if fund else 0.0)
         if len(why):
             label(f"Why did the {each} forecasts miss?", "market_risk", heading=True)
-            n = why["reason"].value_counts()
-            words = {"market": "the whole market", "earnings": "an earnings report", "other": f"{T} itself or its industry"}
-            said = [f"{words[k]} **{v} time{'s' if v > 1 else ''}**" for k, v in n.items()]
-            st.markdown("The main cause was " + (", ".join(said[:-1]) + " and " if len(said) > 1 else "") + said[-1] + ".")
+            words = {"own": f"{T} itself" if fund else f"{T} itself or its industry", "sector": f"its industry ({fund[2]})" if fund else "", "market": "the whole market"}
+            n = {k: int((why["reason"] == k).sum()) for k in words if k in why}
+            misses = f"There {'was 1 miss' if len(why) == 1 else f'were {len(why)} misses'}"
+            said = [f"{words[k]} **{v} time{'s' * (v != 1)}**" for k, v in sorted(n.items(), key=lambda x: -x[1])]
+            rep = int((why["report"] & (why["reason"] == "own")).sum())
+            st.markdown(f"{misses}. The main cause was " + ", ".join(said[:-1]) + " and " + said[-1] + "."
+                        + (f" In {rep} of the {n['own']} it was mostly {T}'s earnings report." if rep else ""))
             last = why.sort_values("end", ascending=False).head(6)
             rows = []
             for x in last.itertuples():
                 move = round(np.expm1(x.actual) * 100, 1)
-                share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100, 1) for k in ("market", "earnings")}
-                share["other"] = round(move - sum(share.values()), 1)             # so the row adds up
+                share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100, 1) for k in ("market", "sector") if k in n}
+                share["own"] = round(move - sum(share.values()), 1)             # so the row adds up
                 near = min(abs(np.expm1(x.actual) - np.expm1(e)) for e in (x.low, x.high)) < .0015         # so a narrow miss doesn't look like a hit
-                n = 2 if near else 1
-                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.{n}f} to {np.expm1(x.high) * 100:+.{n}f}%", f"{np.expm1(x.actual) * 100:+.{n}f}%",
+                dp = 2 if near else 1
+                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.{dp}f} to {np.expm1(x.high) * 100:+.{dp}f}%", f"{np.expm1(x.actual) * 100:+.{dp}f}%",
                              *(f"**{v:+.1f}%**" if k == x.reason else f"{v:+.1f}%" if v else "0%" for k, v in share.items())])
-            st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings", "The rest"]).set_index("Ended"))
-            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta at the time. The three parts add up to the real move."
-                       + (" 0% under earnings means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
+            st.table(pd.DataFrame(rows, columns=["Ended", "The range", "Real move", "Whole market", *(["Its industry"] if fund else []), f"{T} itself" if fund else f"{T} or its industry"]).set_index("Ended"))
+            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta at the time. "
+                       + (f"The industry's part comes from what {fund[0]}, a fund that covers {fund[2]}, did beyond the market. {T} itself is everything left, such as its own news." if fund else
+                          "Everything left is the company or its industry. We can't split those two, because there's no fund for its industry to compare with.")
+                       + " The parts add up to the real move.")
 
 # ================================================================== what makes the range wide
 with t_why:
@@ -120,9 +122,8 @@ with t_why:
         st.info("There isn't enough price history for this.")
     else:
         pc = round_100(part)
-        sector = (s.company or {}).get("sector", "")
-        st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because {'your formula expects' if loaders.is_custom() else 'we expect'} {T}'s price to swing about **{f1['vol']:.0%}** in the year ahead, and those swings have different causes:"))
-        rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its sector, {sector.lower()}" + ("<br>(nothing beyond the market)" if pc["sector"] == 0 else ""), pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
+        st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because {'your formula' if loaders.is_custom() else 'the default formula'} expects {T}'s price to swing about **{f1['vol']:.0%}** in the year ahead, and those swings have different causes:"))
+        rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its industry, {fund[2]}" + ("<br>(nothing beyond the market)" if pc["sector"] == 0 else ""), pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
         fig = go.Figure(go.Bar(y=[r[0] for r in rows], x=[r[1] for r in rows], orientation="h", marker_color=[r[2] for r in rows], width=.55, text=[f"{r[1]}%" for r in rows],
                                textposition="outside", cliponaxis=False, hoverinfo="skip"))
         fig.update_xaxes(visible=False, range=[0, max(r[1] for r in rows) * 1.18])
@@ -137,7 +138,7 @@ with t_why:
             st.caption(f"Beta says how far {T} moves when the market moves. This chart says how much of its movement the market explains."
                        + (f" {T} is part of the index, so we take it out before comparing. That makes the market's share lower than the correlation on Financials suggests." if mine_in[0] > .02 else ""))
         with st.expander("How this is measured"):
-            st.markdown(f"We compare {T}'s weekly moves over 2 years with the {s.bench}'s" + (f", and then with its sector's fund, {fund[0]}. The sector only gets what the market doesn't already explain." if fund else "."))
+            st.markdown(f"We compare {T}'s weekly moves over 2 years with the {s.bench}'s" + (f", and then with {fund[0]}, a fund that covers {fund[2]}. The industry only gets what the market doesn't already explain." if fund else "."))
             if max(mine_in) > 0:
                 held = [f"{w:.0%} of {n}" for w, n in ((mine_in[0], f"the {s.bench}"), (mine_in[1], fund[0] if fund else "")) if w]
                 st.markdown(f"{T} is itself {' and '.join(held)}, so we take it out of {'both' if len(held) > 1 else 'that'} first. Otherwise we'd be comparing it with itself. Beta on the other pages uses the whole index.")
@@ -214,11 +215,13 @@ with t_idx:
 
 # ================================================================== can it pick winners?
 with t_pick:
-    label("Could a rule have beaten the S&P 500?", "oos", heading=True)
+    label("Can a formula pick which stocks to buy?", "oos", heading=True)
+    st.markdown("**This is a different question from the range.** The range says how far one stock's price could move. It doesn't say which stocks will do better than the rest. "
+                "So here we don't use the range at all. We test a rule that picks stocks: every month it buys some S&P 500 companies, and we check if you'd have ended up with more money than by just buying the whole index.")
     R, I, A = (new[k]["a_year"] for k in ("rule", "index", "all"))
     g = pick["growth"]
     first, last = pd.Timestamp(g["dates"][0]) + pd.Timedelta(days=1), pd.Timestamp(g["dates"][-1])
-    st.markdown(esc(f"**{'Yes, so far.' if beat else 'Not quite.'}** From {first:%b %Y} to {last:%b %Y}, our best rule made {R:.1%} a year and the S&P 500 made {I:.1%}. "
+    st.markdown(esc(f"**{'Yes, so far.' if beat else 'Not really.'}** From {first:%b %Y} to {last:%b %Y}, our best rule made {R:.1%} a year and the S&P 500 made {I:.1%}. "
                     f"That turned $10,000 into **${g['rule'][-1]:,.0f}** with the rule and **${g['index'][-1]:,.0f}** in the index."))
     fig = go.Figure()
     for k, n, c in (("index", "S&P 500", ORANGE), ("rule", "Our rule", BLUE), ("all", "Every company equally", AQUA)):
@@ -226,18 +229,19 @@ with t_pick:
     show(style(fig, "", 340, "$,.0f"), f"$10,000 became ${g['rule'][-1]:,.0f} with the rule and ${g['index'][-1]:,.0f} in the S&P 500.")
     read_this(f"$10,000 invested in {first:%B %Y}, dividends included. The rule also pays {rule['cost']:.1%} in trading costs on everything it buys and sells.")
 
-    label("The rule: buy the strongest momentum", "momentum", heading=True)
-    st.markdown(f"At the end of each month, score every company in the S&P 500, then hold the top {rule['share']:.0%} in equal amounts for {rule['hold_months']} month"
-                f"{'s' if rule['hold_months'] > 1 else ''}. That was about {new['bought']} companies at a time. Here's {T}'s score today:")
+    label("How the rule picks: buy recent winners", "momentum", heading=True)
+    st.markdown(f"**Momentum** is how much a stock went up over the past year, leaving out the latest month. The rule says stocks that went up a lot tend to keep going for a while. "
+                f"So at the end of each month it ranks every company in the S&P 500 by momentum and buys the top {rule['share']:.0%}, about {new['bought']} companies, with the same amount in each. "
+                f"A month later it does it again. Here's {T}'s momentum today:")
     if len(s.prices) > 253:
         a_, b_ = float(s.prices.iloc[-22]), float(s.prices.iloc[-253])
         equation(("Price 1 month ago", money(a_, s.cur)), "÷", ("Price 12 months ago", money(b_, s.cur), "adjusted for dividends"), "− 1 =", ("Momentum", pct(a_ / b_ - 1, 0, True), "leaves out the latest month"))
     lo, hi = new["gap_ci"]
-    st.markdown(f"**What this means:** the rule looked great on the years we chose it from, then {'kept its lead' if beat else 'lost its lead'} on new ones. "
-                + ("The gap is small enough to be luck, so think of it as **about the same as the market, not better**." if lo < 0 < hi else ""))
-    with st.expander("How we chose and tested it"):
-        st.markdown(f"We tried {rule['versions_tried']} versions of seven well-known ideas, such as momentum, low volatility and buying dips, using only 1996 to 2011. "
-                    f"This one earned the most after costs. Then we tested it on the years since.")
+    st.markdown(f"**What this means:** the rule made {old['rule']['a_year']:.1%} a year in 1996 to 2011, against {old['index']['a_year']:.1%} for the S&P 500. But we picked it because it did well then. On the years after, it {'kept its lead' if beat else 'lost its lead'}. "
+                + ("The gap is small enough to be luck, so it did **about the same as the market, not better**." if lo < 0 < hi else ""))
+    with st.expander("How we chose this rule, and tested it"):
+        st.markdown(f"**Step 1, choosing.** We tried {rule['versions_tried']} rules, using only 1996 to 2011. They came from seven well-known ideas, such as buying recent winners, calm stocks or stocks that just dipped. Buying recent winners earned the most after costs.")
+        st.markdown("**Step 2, testing.** Any rule can look good on the years it was picked from. So we checked it on later years that played no part in the choice. That's called an out-of-sample test, and it's the only result that counts.")
         st.table(pd.DataFrame({"1996 to 2011 (choosing)": [f"{old[k]['a_year']:.1%} a year" for k in ("rule", "index", "all")],
                                f"2013 to {last:%Y} (testing)": [f"{new[k]['a_year']:.1%} a year" for k in ("rule", "index", "all")],
                                "Biggest fall, testing": [pct(new[k]["worst_drop"], 0) for k in ("rule", "index", "all")]},
@@ -247,12 +251,8 @@ with t_pick:
                     f"Allowing for luck, the rule's true gap to the index could be anywhere from {lo * 100:+.1f} to {hi * 100:+.1f} points a year.")
         st.markdown("Free price data is missing many companies that failed or were bought, mostly before 2012. That flatters the rule, and it's a big part of why it looked so good in the early years. Taxes aren't included.")
 
-    label("Do professional fund managers beat it?", "benchmark", heading=True)
-    a_, b_ = st.columns(2, gap="large", vertical_alignment="center")
-    with a_:
-        hundred(1 - FUNDS["behind"], f"{(1 - FUNDS['behind']) * 100:.0f} of 100 large US stock funds beat the S&P 500")
-    with b_:
-        st.markdown(f"**Most don't.** Over the {FUNDS['years']} years to {FUNDS['to']}, only about {(1 - FUNDS['behind']) * 100:.0f} in 100 large US stock funds beat the S&P 500, after their fees.")
-        st.caption(f"Blue squares beat it and orange ones didn't. Over 1 year, {FUNDS['behind_1y']:.0%} fell behind. Source: [S&P Dow Jones Indices, SPIVA scorecard]({FUNDS['url']}).")
+    label("Can professional fund managers beat the S&P 500?", "benchmark", heading=True)
+    st.markdown(f"**Most don't.** Over the {FUNDS['years']} years to {FUNDS['to']}, only about {(1 - FUNDS['behind']) * 100:.0f} in 100 large US stock funds beat the S&P 500, after their fees. "
+                f"Over 1 year, {FUNDS['behind_1y']:.0%} fell behind. Source: [S&P Dow Jones Indices, SPIVA scorecard]({FUNDS['url']}).")
     st.markdown("**Why is it so hard?** Prices already include what everyone knows, and every trade and fee takes a little away. "
                 "How much a stock usually swings is easier to estimate than which way it will go. That's why this app gives you a range and doesn't tell you what to buy.")

@@ -105,11 +105,31 @@ def test_return_on_equity_is_for_ordinary_shareholders():
 
 # ---- peers
 
-def test_every_company_has_two_or_three_peers_and_never_itself():
+def test_every_company_has_a_few_peers_and_never_itself():
     assert set(TOP_50) <= set(PEERS)
     for t, p in PEERS.items():
-        assert 2 <= len(p) <= 3 and len(set(p)) == len(p) and t not in p
+        assert 2 <= len(p) <= 4 and len(set(p)) == len(p) and t not in p
     assert not {"DELL", "HPQ"} & set(PEERS["AAPL"])
+
+
+def test_every_peer_has_a_reason_and_every_company_a_source():
+    from stockapp.tickers import RESEARCH
+    for t, r in RESEARCH.items():
+        assert r["url"].startswith("https://") and r["source"]
+        for p in r["peers"]:
+            assert p["in"] and p["why"].endswith(".") and isinstance(p["named"], bool)
+            assert peers.rivalry({"ticker": t}, {"ticker": p["t"]}) == p["in"]
+
+
+def test_the_peer_value_is_the_average_of_two_price_tags():
+    """Net debt of 50 on a company worth 100: at half its own EV/EBITDA the whole business is worth 75, so the shares are worth 25."""
+    me = company(ticker="ME", price=10.0, market_cap=100.0, ev=150.0, ev_ebitda=15.0, eps=1.0, eps_fwd=1.0)
+    typ = pd.Series({"P/E": 99.0, "Forward P/E": 20.0, "EV/EBITDA": 7.5})
+    assert peers.implied_prices(me, typ) == pytest.approx({"Forward P/E": 20, "EV/EBITDA": 2.5}) and peers.peer_value(me, typ) == pytest.approx(11.25)
+    assert peers.implied_prices(me | {"industry": "Banks - Regional"}, typ) == {"Forward P/E": 20}                      # debt is a bank's raw material
+    assert list(peers.implied_prices(me, pd.Series({**typ, "EV/EBITDA": 4.0}))) == ["Forward P/E"]                      # the debt alone is more than that
+    assert list(peers.implied_prices(me | {"eps": -1.0, "eps_fwd": -1.0}, typ)) == ["EV/EBITDA"]
+    assert np.isnan(peers.peer_value(me | {"ev": float("nan"), "eps": -1.0, "eps_fwd": -1.0}, typ))
 
 
 def company(**kw):
@@ -132,7 +152,7 @@ def test_a_very_different_margin_or_business_is_never_a_close_match():
 
 def test_direct_rivals_from_another_industry_count_as_the_same_business():
     apple, google = company(ticker="AAPL", industry="Consumer Electronics"), company(ticker="GOOGL", industry="Internet")
-    assert peers.alike(apple, google)["Business"] and peers.alike(google, apple)["Business"] and peers.rivalry(apple, google) == "phones"
+    assert peers.alike(apple, google)["Business"] and peers.alike(google, apple)["Business"] and peers.rivalry(apple, google) == "phones and app stores"
     assert not peers.alike(apple, company(ticker="XOM", industry="Oil"))["Business"]
 
 
@@ -208,8 +228,8 @@ def test_a_jump_that_reverses_takes_sales_and_margin_from_the_same_months():
 
 def test_every_company_we_name_has_peers_and_its_us_listing_shares_them():
     from stockapp.tickers import CROSS_LISTED, NAMES, PEERS, WIKI
-    assert all(2 <= len(PEERS[t]) <= 3 for t in [*NAMES, *(t for t in WIKI if t.endswith(".TO"))])
-    assert PEERS["SU"] == PEERS["SU.TO"] and peers.rivalry({"ticker": "SHOP"}, {"ticker": "AMZN"}) == peers.rivalry({"ticker": "SHOP.TO"}, {"ticker": "AMZN"}) == "online shopping"
+    assert all(2 <= len(PEERS[t]) <= 4 for t in [*NAMES, *(t for t in WIKI if t.endswith(".TO"))])
+    assert PEERS["SU"] == PEERS["SU.TO"] and peers.rivalry({"ticker": "SHOP"}, {"ticker": "AMZN"}) == peers.rivalry({"ticker": "SHOP.TO"}, {"ticker": "AMZN"}) == "online selling"
     assert not any(t in PEERS[t] or CROSS_LISTED.get(t) in PEERS[t] for t in PEERS)
 
 
@@ -243,8 +263,8 @@ def test_this_year_uses_this_years_estimate_and_later_years_use_next_years():
     last = float(s.loc["revenue"].iloc[-1])
     i, _, _ = go(s, pd.Timestamp("2026-12-01"), this_year={"avg": last * 1.96, "growth": .96}, next_year=.30)
     t = dcf.project(i)
-    assert t.loc[0, "Revenue"] == pytest.approx(last * 1.96) and i.growth == pytest.approx(.30 / 3 + .04 * 2 / 3)
-    assert t.loc[1, "Revenue"] == pytest.approx(last * 1.96 * (1 + i.growth)) and list(t.index) == list(range(11))
+    assert t.loc[0, "Revenue"] == pytest.approx(last * 1.96) and i.growth == pytest.approx(dcf.average_growth(dcf.growth_path(.30, .05)))
+    assert t.loc[1, "Revenue"] == pytest.approx(last * 1.96 * 1.30) and list(t.index) == list(range(11))
     none = go(s, this_year=None)[0]
     assert none.first is None and dcf.project(none).loc[0, "Growth"] == none.growth
 
@@ -258,9 +278,27 @@ def test_a_finished_year_without_a_report_starts_from_the_estimates():
     assert not n["caught_up"] and i.age == 1 and i.revenue == pytest.approx(float(s.loc["revenue"].iloc[-1]))
 
 
-def test_very_fast_growth_is_capped_but_the_real_number_is_kept():
-    i, _, n = go(statements(.05, .30), next_year=.717)
-    assert i.growth == pytest.approx(.40 / 3 + .04 * 2 / 3) and n["near"] == .717
+def test_growth_fades_to_a_higher_rate_when_the_company_has_proven_it():
+    """NVIDIA, December 2026: 71.7% expected after doubling for years. Version 5 used a flat 16%."""
+    i, _, n = go(statements(.60, .30), next_year=.717)
+    assert n["path"] == pytest.approx([.717, .2714, .18228, .164456, .1608912]) and .27 < i.growth < .30 and n["proven"] == dcf.PROVEN_CAP
+    one_good_year = go(statements(.02, .30), next_year=.717)[0]
+    assert dcf.growth_in(one_good_year, 5) < .05 < dcf.growth_in(i, 5)
+    # The lower one of last year and the last 3 years counts, and a shrinking company has proven nothing
+    s = statements(.30, .30)
+    s.iloc[0, -1] = s.iloc[0, -2] * 1.10
+    assert go(s)[2]["proven"] == pytest.approx(.10) and go(statements(-.10, .30))[2]["proven"] == 0
+
+
+def test_moving_the_average_growth_keeps_the_shape():
+    i = go(statements(.60, .30), next_year=.717)[0]
+    p = dcf.project(replace(i, growth=.10))["Growth"].loc[1:5]
+    assert np.prod(1 + p) == pytest.approx(1.10 ** 5) and p.is_monotonic_decreasing
+    assert dcf.project(i)["Growth"].loc[6] < dcf.project(i)["Growth"].loc[5] and dcf.project(i)["Growth"].loc[10] == pytest.approx(i.terminal_growth)
+    price = dcf.value(i)["per_share"] * .6
+    assert dcf.value(replace(i, **dcf.price_needs(i, price)["together"]))["per_share"] == pytest.approx(price, rel=1e-6)
+    out = dcf.scenarios(i)
+    assert out["Bear"]["per_share"] < out["Base"]["per_share"] < out["Bull"]["per_share"]
 
 
 @pytest.mark.parametrize("margins, usual, kept", [((.10, .11, .12), .11, 3), ((.01, .15, .163), .1565, 2), ((-.10, .02, .10), .10, 1), ((.09, .08, .04), .07, 3), ((.10, .05, -.02), .13 / 3, 3)])

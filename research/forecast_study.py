@@ -1,11 +1,14 @@
 """How good is the forecast formula on years it had never seen? Writes research/results.json.
 
     python research/forecast_study.py download    about 1,200 price histories from Yahoo, once
+    python research/analyst_study.py download     past analyst targets, once. Then run it without "download" for the firms' records
+    python research/factor_study.py download      Ken French's size, value and momentum returns, once
     python research/forecast_study.py race        compares versions of the formula on 1996-2011 only
     python research/forecast_study.py             tests the app's formula on 2013 onward
     python research/forecast_study.py earnings    does counting earnings days help? The app's 50 companies, live data
 
 Each forecast is for a company that was in the S&P 500 on that date, and only sees data up to that date.
+Yahoo's analyst targets start in 2012, so the older years are tested without them.
 Downloaded data stays in research/data, which git ignores.
 """
 import io
@@ -23,7 +26,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from stockapp import backtest as bt  # noqa: E402
-from stockapp import market, model  # noqa: E402
+from stockapp import analysts, market, model  # noqa: E402
 
 DATA = HERE / "data"
 MEMBERS = "https://raw.githubusercontent.com/fja05680/sp500/master/"
@@ -117,17 +120,22 @@ MIXES = {"the app's (50, 20, 30)": ((50, 20, 30), "geometric", 1), "same, 5% nar
          "same, plain average": ((50, 20, 30), "plain", 1), "equal parts": ((1, 1, 1), "geometric", 1),
          "no typical stock": ((5, 2, 0), "geometric", 1), "last 3 months only": ((1, 0, 0), "geometric", 1),
          "last year only": ((0, 1, 0), "geometric", 1), "typical stock only": ((0, 0, 1), "geometric", 1)}
-DIRECTIONS = {"CAPM (the app's)": {}, "same return for every stock": {"beta": 1.0}, "bond yield only": {"beta": 0.0}, "the stock's own last 3 years": {"past": True}}
+CAPM_ONLY = {"w_factor": 0, "w_capm": 100, "w_target": 0}
+DIRECTIONS = {"CAPM + size, value, momentum": {}, "CAPM alone": {"cfg": CAPM_ONLY}, "same return for every stock": {"beta": 1.0, "cfg": CAPM_ONLY},
+              "bond yield only": {"beta": 0.0, "cfg": CAPM_ONLY}, "the stock's own last 3 years": {"cfg": {"w_factor": 0, "w_past": 100, "w_target": 0}}}
 
 
 def _start(change: dict | None = None) -> None:
     """Load the data in each worker. `change` swaps one part of the formula, for the races below."""
-    global PX, INDEX, BOND, CFG
+    global PX, INDEX, BOND, CFG, FACTORS, TARGETS, RECORDS
     PX, INDEX, BOND = load()
-    change, CFG = change or {}, {}
+    FACTORS, TARGETS = pd.read_pickle(DATA / "factors.pkl"), pd.read_pickle(DATA / "targets.pkl")
+    RECORDS = json.loads((HERE / "analyst_results.json").read_text())["records"]
+    change = change or {}
+    CFG = dict(change.get("cfg", {}))
     if "vol" in change:
         weights, how, trim = change["vol"]
-        CFG = dict(zip(("v_recent", "v_year", "v_typical"), weights))
+        CFG |= dict(zip(("v_recent", "v_year", "v_typical"), weights))
         standard = model.expected_vol
 
         def other(returns, cfg):
@@ -138,8 +146,6 @@ def _start(change: dict | None = None) -> None:
         model.expected_vol = other
     if "beta" in change:
         model.adjusted_beta = lambda raw: change["beta"]
-    if change.get("past"):
-        CFG = {"w_capm": 0, "w_past": 1}
 
 
 def _one(job) -> list:
@@ -147,15 +153,17 @@ def _one(job) -> list:
     p, cal = PX[ticker].dropna().astype(float), INDEX.index
     path, j, out = p.reindex(cal).ffill(), cal.get_loc(day), []      # a bought-out company stays at its last price
     r = np.log(p.loc[:day].iloc[-757:]).diff().dropna().to_numpy()
+    targets, shares, total = TARGETS
+    view = analysts.expected_return(targets[ticker], shares[ticker], total[ticker], day, RECORDS) if ticker in targets and CFG.get("w_target", 1) else None
     for h in horizons:
         if j + h >= len(cal):
             continue
         try:
-            f = model.forecast(p, INDEX, day, h, model.ModelConfig(n_sims=1500, **CFG), BOND, seed=n % 1000)
+            f = model.forecast(p, INDEX, day, h, model.ModelConfig(n_sims=1500, target_return=view, **CFG), BOND, seed=n % 1000, factors=FACTORS)
         except ValueError:                                          # not enough history
             continue
         books = [x for y in TEXTBOOK_YEARS for x in model.textbook_range(r[-252 * y:], h)]
-        out.append((ticker, day, cal[j + h], h, *(f[k] for k in (*QS, "prob_up", *ENDS, "vol")), *books, float(np.log(path.iloc[j + h] / path.iloc[j]))))
+        out.append((ticker, day, cal[j + h], h, *(f[k] for k in (*QS, "prob_up", *ENDS, "vol")), view is not None, *books, float(np.log(path.iloc[j + h] / path.iloc[j]))))
     return out
 
 
@@ -164,7 +172,7 @@ def run(picks: list, horizons, change: dict | None = None) -> pd.DataFrame:
     with Pool(initializer=_start, initargs=(change,)) as pool:
         rows = [r for part in pool.imap_unordered(_one, jobs, chunksize=25) for r in part]
     books = [f"tb{y}_{q[1:]}" for y in TEXTBOOK_YEARS for q in QS]
-    cols = ["ticker", "asof", "end", "h", *QS, "prob_up", *ENDS, "vol", *books, "actual"]
+    cols = ["ticker", "asof", "end", "h", *QS, "prob_up", *ENDS, "vol", "analysts", *books, "actual"]
     return pd.DataFrame(rows, columns=cols).sort_values(["h", "asof", "ticker"], ignore_index=True)
 
 
@@ -210,7 +218,7 @@ def report(x: pd.DataFrame) -> dict:
     ours, theirs = (float((np.expm1(x[f"{p}90"]) - np.expm1(x[f"{p}10"])).median()) for p in ("q", "tb3_"))
     r = {"caught": s["coverage"], "caught_ci": s["ci"], "below": s["below"], "above": s["above"],
          "textbook_caught": books["3"]["caught"], "better_than_textbook": books["3"]["we_score_better_by"], "width": ours, "textbook_width": theirs, "textbook_by_years": books,
-         "middle_miss": float(np.expm1(x.actual - x.q50).abs().median()), "said_up": u["said"], "rose": u["rose"], "levels": by_level(x), "by_risk": by_risk(x),
+         "middle_miss": float(np.expm1(x.actual - x.q50).abs().median()), "said_up": u["said"], "rose": u["rose"], "levels": by_level(x), "by_risk": by_risk(x), "with_analysts": float(x.analysts.mean()),
          "by_year": {str(y): float(g.mean()) for y, g in caught.groupby(x["asof"].dt.year)}}
     r = json.loads(json.dumps(r), parse_float=lambda v: round(float(v), 3))
     return {"tests": len(x), "from": int(x["asof"].dt.year.min()), "to": int(x["asof"].dt.year.max()), **r}
@@ -218,11 +226,17 @@ def report(x: pd.DataFrame) -> dict:
 
 def test() -> None:
     """The app's formula on the years it had never seen, with the older years beside it."""
-    px = load()[0]
+    px, out = load()[0], {}
     new, old = (run(sample(px, *years), HORIZONS) for years in (NEW, OLD))
-    out = {}
+    before = run(sample(px, *NEW), HORIZONS, {"cfg": CAPM_ONLY})        # the same forecasts with CAPM alone, to see what the rest adds
+    miss = lambda d: float(np.expm1(d.actual - d.q50).abs().median())  # noqa: E731
     for h in HORIZONS:
-        out[str(h)] = report(new[new.h == h]) | {"older": report(old[old.h == h])}
+        a, b = new[new.h == h], before[before.h == h]
+        gain = bt.compare_scores(a, b)
+        rank = {k: float(np.mean([g.q50.corr(g.actual, method="spearman") for _, g in d.groupby("asof")])) for k, d in (("app", a), ("capm", b))}
+        out[str(h)] = report(a) | {"capm_alone": json.loads(json.dumps({"caught": bt.score_range(b)["coverage"], "middle_miss": miss(b), "we_score_better_by": gain["gain"], "ci": gain["ci"], "rank": rank}),
+                                                            parse_float=lambda v: round(float(v), 4)), "older": report(old[old.h == h])}
+        print(h, "against CAPM alone", out[str(h)]["capm_alone"])
         for name, x in (("new", out[str(h)]), ("old", out[str(h)]["older"])):
             print(h, name, {k: v for k, v in x.items() if k not in ("by_year", "by_risk", "older")}, "\n    ", x["by_risk"], flush=True)
     (HERE / "results.json").write_text(json.dumps(out, indent=1) + "\n")

@@ -1,13 +1,16 @@
 """The scorecard: rate a company on the qualities the user cares about, weighted their way.
 
-Each metric is turned into 0-100 on a straight line between a "weak" and a "strong" value. The
-defaults are ordinary rules of thumb, shown in the app and editable there. Nothing is hidden and
-nothing is predicted: this says how well a company matches a set of priorities.
+Each metric becomes a score of 0 to 100 by comparing it with real S&P 500 companies: the middle one scores 50, one that beats
+9 in 10 scores 100 and one that 9 in 10 beat scores 0. Growth, profit, debt and price are compared inside the company's own
+sector. The numbers are in good_numbers.json, made by research/scale_study.py, and the user can change them.
+Nothing is predicted: this says how well a company matches a set of priorities.
 """
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,8 +24,7 @@ class Metric:
     key: str
     factor: str
     label: str
-    weak: float     # scores 0
-    strong: float   # scores 100
+    higher: bool    # is a higher number better?
     unit: str       # "%", "x" or "n"
     term: str       # glossary entry
     who: str = "all"  # "all", "company" (not banks) or "bank"
@@ -30,60 +32,80 @@ class Metric:
 
 FACTORS = {
     "Value": "Is the price low for what you get?",
-    "Growth": "Are sales expanding?",
+    "Growth": "Are sales and profit rising?",
     "Profitability": "Does it earn a lot on what it sells and invests?",
     "Financial strength": "Could it handle a bad year?",
     "Momentum": "Has the stock been beating the index?",
     "Stability": "Is the ride smooth?",
     "Income": "Does it pay you to hold it?",
 }
+BY_SECTOR = ("Value", "Growth", "Profitability", "Financial strength")     # what's normal here depends on the industry. A smooth ride doesn't
 
 METRICS = [
-    Metric("pe_fwd", "Value", "Forward P/E", 40, 12, "x", "fwd_pe"),
-    Metric("ev_ebitda", "Value", "EV/EBITDA", 28, 8, "x", "ev_ebitda", "company"),
-    Metric("fcf_yield", "Value", "Free cash flow yield", 0.0, 0.07, "%", "fcf_yield", "company"),
-    Metric("pb", "Value", "Price / book", 3.0, 0.9, "x", "book", "bank"),
-    Metric("rev_growth", "Growth", "Growth, latest quarter", 0.0, 0.20, "%", "rev_growth"),
-    Metric("rev_cagr", "Growth", "Growth, last 3 years", 0.0, 0.18, "%", "rev_growth"),
-    Metric("op_margin", "Profitability", "Operating margin, last year", 0.05, 0.30, "%", "margin", "company"),
-    Metric("roic", "Profitability", "ROIC", 0.05, 0.25, "%", "roic", "company"),
-    Metric("cash_conv", "Profitability", "Cash conversion", 0.6, 1.2, "x", "cash_conv", "company"),
-    Metric("roe", "Profitability", "Return on equity, last year", 0.05, 0.18, "%", "book", "bank"),
-    Metric("net_debt", "Financial strength", "Net debt / EBITDA", 4.0, 0.0, "x", "net_debt", "company"),
-    Metric("interest_cov", "Financial strength", "Interest coverage", 2, 15, "x", "interest_cov", "company"),
-    Metric("cushion", "Financial strength", "Equity cushion", 0.03, 0.08, "%", "cushion", "bank"),
-    Metric("rel_mom", "Momentum", "Year to last month, vs index", -0.25, 0.25, "%", "momentum"),
-    Metric("dist_high", "Momentum", "Distance from 52-week high", -0.35, 0.0, "%", "price"),
-    Metric("vol", "Stability", "Volatility, 1 year", 0.45, 0.15, "%", "volatility"),
-    Metric("beta", "Stability", "Beta", 1.7, 0.6, "n", "beta"),
-    Metric("drawdown", "Stability", "Worst drop, 5 years", 0.60, 0.20, "%", "drawdown"),
-    Metric("div_yield", "Income", "Dividend yield", 0.0, 0.04, "%", "div_yield"),
+    Metric("pe_fwd", "Value", "Forward P/E", False, "x", "fwd_pe"),
+    Metric("ev_ebitda", "Value", "EV/EBITDA", False, "x", "ev_ebitda", "company"),
+    Metric("fcf_yield", "Value", "Free cash flow yield", True, "%", "fcf_yield", "company"),
+    Metric("pb", "Value", "Price to book", False, "x", "pb", "bank"),
+    Metric("rev_growth", "Growth", "Sales growth, latest quarter", True, "%", "rev_growth"),
+    Metric("rev_cagr", "Growth", "Sales growth, last 3 years", True, "%", "rev_growth"),
+    Metric("profit_cagr", "Growth", "Profit growth, last 3 years", True, "%", "profit_growth"),
+    Metric("op_margin", "Profitability", "Operating margin, last year", True, "%", "margin", "company"),
+    Metric("roic", "Profitability", "ROIC", True, "%", "roic", "company"),
+    Metric("fcf_margin", "Profitability", "Free cash flow margin", True, "%", "fcf_margin", "company"),
+    Metric("roe", "Profitability", "Return on equity, last year", True, "%", "roe", "bank"),
+    Metric("net_debt", "Financial strength", "Net debt / EBITDA", False, "x", "net_debt", "company"),
+    Metric("interest_cov", "Financial strength", "Interest coverage", True, "x", "interest_cov", "company"),
+    Metric("cushion", "Financial strength", "Equity cushion", True, "%", "cushion", "bank"),
+    Metric("rel_mom", "Momentum", "Year to last month, vs index", True, "%", "momentum"),
+    Metric("dist_high", "Momentum", "Distance from 52-week high", True, "%", "price"),
+    Metric("vol", "Stability", "Volatility, 1 year", False, "%", "volatility"),
+    Metric("beta", "Stability", "Beta", False, "n", "beta"),
+    Metric("drawdown", "Stability", "Worst drop, 5 years", False, "%", "drawdown"),
+    Metric("div_yield", "Income", "Dividend yield", True, "%", "div_yield"),
 ]
 
-# Checked on 66 real companies in December 2026 (research/scorecard_study.py). With no limits, some mix of weights could call every one
-# of them a high match. The first two bring that down to 24, but one scored only 55 with Balanced weights. With the third it's 12, and none is under 60.
-MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
-WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
-AGREE = 3           # only a high match if this many of the six styles score it HIGH or more
-HIGH, PARTIAL = 65, 45
+GOOD = json.loads((Path(__file__).parent / "good_numbers.json").read_text())       # {"asof", "companies", "groups": {sector: {"n", "scale", "typical"}}}
+BANKS, INSURERS, ALL = "Banks", "Insurers", "S&P 500"
+ENDS = ["Scores 0", "Scores 50", "Scores 100"]
+
+# Checked on 487 S&P 500 companies in December 2026 (research/scale_study.py --check). With Balanced weights 23 in 100 score HIGH or more
+# and 28 in 100 score under PARTIAL. There's no limit on a weight, so putting everything on its best quality gives 96 in 100 a high score.
+# The two rules below stop that: it's still 17 in 100 that are called a high match, the same as with Balanced, and none of them scores under 54 with Balanced.
+HIGH, PARTIAL = 60, 45
+WEAK = 15           # a quality this low is a weak spot: close to the worst of its sector
+AGREE = 4           # only a high match if most of the seven styles score it HIGH or more
 
 # How much each quality counts, in %. Each style adds up to 100.
 STYLES = {
-    "Balanced": dict(zip(FACTORS, (15, 15, 15, 15, 15, 15, 10))),
-    "Value": dict(zip(FACTORS, (30, 10, 20, 20, 0, 10, 10))),
-    "Growth": dict(zip(FACTORS, (10, 30, 25, 15, 20, 0, 0))),
-    "Quality": dict(zip(FACTORS, (10, 10, 30, 25, 5, 15, 5))),
-    "Income": dict(zip(FACTORS, (10, 5, 15, 20, 0, 20, 30))),
-    "Low risk": dict(zip(FACTORS, (10, 5, 15, 25, 0, 30, 15))),
+    #                             Value Growth Profitability Strength Momentum Stability Income
+    "Balanced": dict(zip(FACTORS, (15, 10, 25, 10, 20, 15, 5))),
+    "Value": dict(zip(FACTORS, (45, 0, 25, 15, 0, 5, 10))),
+    "Growth": dict(zip(FACTORS, (0, 50, 20, 5, 25, 0, 0))),
+    "Momentum": dict(zip(FACTORS, (0, 30, 15, 5, 50, 0, 0))),
+    "Quality": dict(zip(FACTORS, (5, 10, 45, 25, 0, 15, 0))),
+    "Income": dict(zip(FACTORS, (10, 0, 15, 20, 0, 10, 45))),
+    "Low risk": dict(zip(FACTORS, (5, 0, 10, 25, 0, 50, 10))),
 }
 
+# Why each quality gets its default share. Numbers: the top fifth of US stocks on each one, July 1963 to 2026, return a year
+# above what their market risk explains (research/scale_study.py --weights, from Ken French's data library).
+WHY = {
+    "Profitability": "The biggest share of the best mix since 1963, and an even bigger one since 1995. Profitable companies stayed ahead when other patterns faded.",
+    "Momentum": "The biggest extra return since 1963, about 3.7% a year. It has been under half that since 1995, so it isn't first.",
+    "Value": "Cheap stocks returned about 3.3% a year extra, but with long bad spells.",
+    "Stability": "Calm stocks returned about 2.1% a year more than their risk explains, and they're easier to hold on to.",
+    "Growth": "Fast growth alone hasn't paid: the fastest growing companies returned about 1.9% a year less. It counts a little, because it shows a healthy business.",
+    "Financial strength": "It mostly protects you in a bad year. We have no 60-year test of it, so it gets a small share.",
+    "Income": "High payers did well, but they're often the same stocks that are cheap, which Value already counts.",
+}
 
 # What each style of investor looks for, shown on hover
 STYLE_NOTES = {
-    "Balanced": "A bit of everything. No single quality decides the score.",
-    "Value": "Looks for stocks that are cheap compared with what the company earns, expecting the price to catch up. The risk: some are cheap for a good reason.",
-    "Growth": "Looks for companies whose sales are rising fast, and accepts a high price for them. The risk: if growth slows, the price can fall hard.",
-    "Quality": "Looks for companies that earn a lot on what they invest and carry little debt. The risk: everyone likes them, so they're rarely cheap.",
+    "Balanced": "Everything counts, but not equally. The qualities that paid best over the last 60 years count most.",
+    "Value": "Looks for cheap stocks of companies that still earn well, expecting the price to catch up. The risk: some are cheap for a good reason.",
+    "Growth": "Looks for companies whose sales and profit are rising fast, and accepts a high price for them. S&P's own growth index uses profit growth, sales growth and momentum too. The risk: if growth slows, the price can fall hard.",
+    "Momentum": "Looks for stocks whose price is already rising, backed by rising profit. Studies found the two together work better than either alone. The risk: it can reverse suddenly, and you buy after the price has gone up.",
+    "Quality": "Looks for companies that earn a lot on what they invest and carry little debt, as S&P's and MSCI's quality indexes do. The risk: everyone likes them, so they're rarely cheap.",
     "Income": "Looks for companies that pay a good dividend and can afford to keep paying it. The risk: a very high dividend can be a sign that a cut is coming.",
     "Low risk": "Looks for calm stocks with strong finances that tend to fall less in bad markets. The risk: they often lag when markets rise.",
 }
@@ -94,10 +116,18 @@ def name_in_text(label: str) -> str:
     return label if label[:2].isupper() else label[0].lower() + label[1:]
 
 
-def default_scale() -> pd.DataFrame:
+def group_of(company: dict, known: bool = True) -> str:
+    """Which companies to compare it with. `known`: only a group we have numbers for."""
+    g = (INSURERS if "insurance" in company.get("industry", "").lower() else BANKS) if is_financial(company) else company.get("sector") or ALL
+    return g if g in GOOD["groups"] or not known else ALL
+
+
+def default_scale(group: str = ALL) -> pd.DataFrame:
+    """What scores 0, 50 and 100 for a company of this group."""
+    own, everyone = GOOD["groups"][group]["scale"], GOOD["groups"][ALL]["scale"]
+    ends = [[x * (100 if m.unit == "%" else 1) for x in (own if m.factor in BY_SECTOR and m.key in own else everyone).get(m.key, [math.nan] * 3)] for m in METRICS]
     return pd.DataFrame({"Quality": [m.factor for m in METRICS], "Metric": [m.label for m in METRICS],
-                         "Scores 0": [m.weak * (100 if m.unit == "%" else 1) for m in METRICS],
-                         "Scores 100": [m.strong * (100 if m.unit == "%" else 1) for m in METRICS],
+                         **{c: [round(e[k], 2) for e in ends] for k, c in enumerate(ENDS)},
                          "Unit": [{"%": "%", "x": "times", "n": ""}[m.unit] for m in METRICS]},
                         index=[m.key for m in METRICS])
 
@@ -119,7 +149,7 @@ def measure(company: dict, s: pd.DataFrame | None, prices: pd.Series, market: pd
         r = ratios(s).iloc[:, -1]
         # The same fiscal-year figures as the Financials page, not Yahoo's latest quarter
         v["op_margin"], v["roe"], v["cushion"] = float(r["Operating margin"]), roe(s), cushion(s)
-        v["roic"], v["cash_conv"] = float(r["ROIC"]), float(r["Cash conversion"])
+        v["roic"], v["fcf_margin"] = float(r["ROIC"]), float(r["FCF margin"])
         v["net_debt"], v["interest_cov"] = float(r["Net debt / EBITDA"]), float(r["Interest coverage"])
         if s.loc["ebitda"].iloc[-1] <= 0:
             v["net_debt"] = float("inf")
@@ -128,6 +158,10 @@ def measure(company: dict, s: pd.DataFrame | None, prices: pd.Series, market: pd
         rev = s.loc["revenue"].dropna().iloc[-4:]
         if len(rev) > 1 and rev.iloc[0] > 0:
             v["rev_cagr"] = float((rev.iloc[-1] / rev.iloc[0]) ** (1 / (len(rev) - 1)) - 1)
+        # Total profit, not profit per share: Yahoo doesn't always redo old share counts after a stock split
+        won = s.loc["ni_common"].fillna(s.loc["net_income"]).dropna().iloc[-4:]
+        if len(won) > 1 and won.iloc[0] > 0:
+            v["profit_cagr"] = float((won.iloc[-1] / won.iloc[0]) ** (1 / (len(won) - 1)) - 1) if won.iloc[-1] > 0 else float("-inf")
     df = pd.concat([prices, market], axis=1, join="inner").dropna()
     p, m = df.iloc[:, 0], df.iloc[:, 1]
     if len(p) > 253:
@@ -148,13 +182,15 @@ def score_metrics(v: dict[str, float], bank: bool, scale: pd.DataFrame | None = 
         if m.who == ("company" if bank else "bank"):
             continue
         k = 100 if m.unit == "%" else 1
-        lo, hi, x = scale.loc[m.key, "Scores 0"] / k, scale.loc[m.key, "Scores 100"] / k, v[m.key]
-        if x is None or math.isnan(x) or lo == hi or math.isnan(lo) or math.isnan(hi):
+        lo, mid, hi = (scale.loc[m.key, c] / k for c in ENDS)
+        x = v.get(m.key, float("nan"))
+        if x is None or math.isnan(x) or not (lo < mid < hi or lo > mid > hi):
             sc = float("nan")
         elif math.isinf(x):
             sc = 0.0
         else:
-            sc = float(np.clip((x - lo) / (hi - lo), 0, 1) * 100)
+            part = (x - lo) / (mid - lo) / 2 if (x < mid) == (lo < mid) else .5 + (x - mid) / (hi - mid) / 2
+            sc = float(np.clip(part, 0, 1) * 100)
         rows.append({"key": m.key, "factor": m.factor, "label": m.label, "value": x, "unit": m.unit,
                      "term": m.term, "score": sc})
     return pd.DataFrame(rows)
@@ -165,29 +201,12 @@ def factor_scores(metrics: pd.DataFrame) -> pd.Series:
     return metrics.groupby("factor")["score"].mean().reindex(FACTORS)
 
 
-def capped(w: pd.Series, measured: pd.Series) -> pd.Series:
-    """Shares of 1 in proportion to `w`, none above the limit. If that leaves some over, the other measured qualities split it equally."""
-    cap = max(MAX_WEIGHT / 100, 1 / measured.sum())
-    share = pd.Series(0.0, w.index)
-    free = list(w.index[measured])
-    while free:
-        part = w[free] if w[free].sum() > 0 else pd.Series(1.0, free)
-        got = part / part.sum() * (1 - share.sum())
-        over = got[got > cap + 1e-12]
-        if over.empty:
-            share[free] = got
-            break
-        share[over.index] = cap
-        free = [q for q in free if q not in over.index]
-    return share
-
-
 def total(factors: pd.Series, weights: dict[str, float]) -> tuple[float, pd.Series]:
-    """(score, share of the total weight). Unmeasured qualities drop out, and the limit still holds for the ones left."""
+    """(score, share of the total weight). Unmeasured qualities drop out and the others share their weight."""
     w = pd.Series(weights, dtype=float).reindex(factors.index).fillna(0).where(factors.notna(), 0)
     if w.sum() <= 0:
         return float("nan"), w
-    share = capped(w, factors.notna())
+    share = w / w.sum()
     return float((factors.fillna(0) * share).sum()), share
 
 
@@ -203,13 +222,13 @@ def styles(factors: pd.Series) -> dict[str, float]:
 
 
 def verdict(score: float, weak: list[str], agree: int) -> str:
-    """The score in a word. `agree`: how many of the six styles score it HIGH or more."""
+    """The score in a word. `agree`: how many of the styles score it HIGH or more."""
     score = round(score)        # what the reader sees
     return "High match" if score >= HIGH and not weak and agree >= AGREE else "Partial match" if score >= PARTIAL else "Low match"
 
 
 def judge(factors: pd.Series, weights: dict[str, float], standard: pd.Series | None = None) -> tuple[float, str, list[str], int]:
-    """(score, word, weak spots, how many of the six styles score it HIGH or more). Every page uses this one.
+    """(score, word, weak spots, how many of the styles score it HIGH or more). Every page uses this one.
 
     `standard`: the qualities on our own scale, when the user has changed it. Weak spots and the styles are always judged
     on that one, or a kinder scale could hide a weakness."""
@@ -234,4 +253,4 @@ def points(factors: pd.Series, share: pd.Series) -> pd.DataFrame:
 
 
 def rate(company, s, prices, market, beta, fx=1.0, scale=None) -> pd.DataFrame:
-    return score_metrics(measure(company, s, prices, market, beta, fx), is_financial(company), scale)
+    return score_metrics(measure(company, s, prices, market, beta, fx), is_financial(company), default_scale(group_of(company)) if scale is None else scale)

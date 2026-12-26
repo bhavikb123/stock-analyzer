@@ -181,7 +181,7 @@ def test_a_style_sets_the_weights_and_explains_itself(yahoo):
     button = next(b for b in at.button if b.label == "Income")
     assert button.help == scorecard.STYLE_NOTES["Income"]
     button.click().run()
-    assert next(x for x in at.slider if x.label == "Income").value == 30
+    assert next(x for x in at.slider if x.label == "Income").value == scorecard.STYLES["Income"]["Income"]
     assert any(scorecard.STYLE_NOTES["Income"] in c.value for c in at.caption)
 
 

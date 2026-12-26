@@ -95,8 +95,23 @@ SECTOR_FUNDS = {"Technology": ("XLK", "XIT.TO"), "Financial Services": ("XLF", "
                 "Real Estate": ("XLRE", "XRE.TO"), "Communication Services": ("XLC", None)}
 
 
-# Weights of the ten largest holdings in each sector fund, and in a fund that holds each index (SPY and XIC.TO).
-# From Yahoo's fund pages, Dec 25, 2026. They change slowly, so a saved copy is enough.
+# A closer match where a fund covers just the industry: (what Yahoo's industry name starts with, the fund, what it covers). US listings only.
+INDUSTRY_FUNDS = (("Semiconductor", "SMH", "semiconductors"), ("Software", "IGV", "software"), ("Banks", "KBWB", "banks"), ("Drug Manufacturers", "PPH", "drug makers"),
+                  ("Medical Devices", "IHI", "medical devices"), ("Aerospace", "ITA", "aerospace and defense"), ("Capital Markets", "IAI", "brokers and exchanges"), ("Insurance", "KIE", "insurers"))
+
+
+def peer_fund(industry: str, sector: str, canadian: bool) -> tuple[str, str] | None:
+    """(ticker, what it covers) of the fund closest to a company's business: its industry's if there is one, otherwise its sector's."""
+    if not canadian:
+        for start, fund, covers in INDUSTRY_FUNDS:
+            if industry.startswith(start):
+                return fund, covers
+    fund = SECTOR_FUNDS.get(sector, (None, None))[canadian]
+    return (fund, sector.lower()) if fund else None
+
+
+# Weights of the ten largest holdings in each of these funds, and in a fund that holds each index (SPY and XIC.TO).
+# From Yahoo's fund pages, Dec 25 and 26, 2026. They change slowly, so a saved copy is enough.
 FUND_WEIGHTS = json.loads((Path(__file__).parent / "fund_weights.json").read_text())
 INDEX_FUNDS = {"^GSPC": "SPY", "^SP500TR": "SPY", "^GSPTSE": "XIC.TO", "XIC.TO": "XIC.TO", "XIU.TO": "XIC.TO", "SPY": "SPY"}
 
@@ -160,20 +175,35 @@ def report_day_share(days: int, times_bigger: float, horizon: int) -> float:
     return big / (horizon - days + big)
 
 
-def explain_misses(tests: pd.DataFrame, prices: pd.Series, market: pd.Series, earnings: pd.DataFrame | None) -> pd.DataFrame:
-    """For each past forecast that missed, split what the price did into market + earnings days + everything else.
+def explain_misses(tests: pd.DataFrame, prices: pd.Series, market: pd.Series, earnings: pd.DataFrame | None, sector: pd.Series | None = None, weight: float = 0.0) -> pd.DataFrame:
+    """For each past forecast that missed, split what the price did into the market, its industry and the company itself.
 
-    The market's part is the index's move x the measured beta on the day of the forecast, since a beta changes over the years. Earnings days get the stock's own move on those days,
-    beyond the market's. The log moves add up exactly. `reason` is the part that pushed hardest in the direction of the miss.
+    The market's part is the index's move x the measured beta on the day of the forecast, since a beta changes over the years. The industry's part is what its sector fund
+    did beyond the market, x how much the stock followed that in the 2 years before. The company itself gets the rest. The log moves add up exactly.
+    `reason` is the part that pushed hardest in the direction of the miss. `report` says whether most of the company's own part came on an earnings day.
+    `weight`: the stock's own share of the sector fund, which is taken out first.
     """
-    r = np.log(pd.concat([prices, market], axis=1, join="inner").dropna()).diff()
+    r = np.log(pd.concat([prices, market] + ([sector] if sector is not None else []), axis=1, join="outer").reindex(prices.index).ffill(limit=5)).diff()
+    if sector is not None and weight:
+        r.iloc[:, 2] = without(r.iloc[:, 2], r.iloc[:, 0], weight)
     rows = []
     for t in tests[tests["inside"] == 0].rename(columns={"index": "index_move"}).itertuples():
-        beta, own = t.beta_raw, r.iloc[:, 0] - t.beta_raw * r.iloc[:, 1]
-        days = earnings.index[(earnings.index > t.asof) & (earnings.index <= t.end)] if earnings is not None else []
-        part = {"market": beta * t.index_move, "earnings": float(own.reindex(days).fillna(0).sum()) if len(days) else 0.0}
-        part["other"] = t.actual - part["market"] - part["earnings"]
+        own, part = r.iloc[:, 0] - t.beta_raw * r.iloc[:, 1], {"market": t.beta_raw * t.index_move}
+        if sector is not None:
+            past = r.loc[:t.asof].iloc[-520:].rolling(5).sum().dropna()
+            follow = 0.0
+            if len(past) > 200:
+                y, x, z = ((c - c.mean()).to_numpy() for _, c in past.items())
+                z, y = z - (x @ z) / (x @ x) * x, y - (x @ y) / (x @ x) * x
+                # A pull the other way isn't its industry moving it
+                follow = max(float(z @ y / (z @ z)), 0.0) if z @ z > 1e-12 else 0.0
+            during = r[(r.index > t.asof) & (r.index <= t.end)]
+            beyond = during.iloc[:, 2].sum() - (np.cov(past.iloc[:, 2], past.iloc[:, 1])[0, 1] / past.iloc[:, 1].var() * during.iloc[:, 1].sum() if follow else 0.0)
+            part["sector"] = follow * float(beyond)
+        part["own"] = t.actual - sum(part.values())
         way = 1 if t.actual > t.q50 else -1
-        rows.append({"asof": t.asof, "end": t.end, "low": t.q10, "high": t.q90, "actual": t.actual, **part,
-                     "reason": max(part, key=lambda k: way * part[k])})
+        days = earnings.index[(earnings.index > t.asof) & (earnings.index <= t.end)] if earnings is not None else []
+        report = way * float(own.reindex(days).fillna(0).sum()) if len(days) else 0.0
+        rows.append({"asof": t.asof, "end": t.end, "low": t.q10, "high": t.q90, "actual": t.actual, **part, "reason": max(part, key=lambda k: way * part[k]),
+                     "report": report > way * part["own"] / 2 and report > 0})
     return pd.DataFrame(rows)

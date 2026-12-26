@@ -1,4 +1,4 @@
-"""Which starting assumptions predict a big company's next five years best? Uses SEC filings.
+"""Which profit margin predicts a big company's margin five years later best? Uses SEC filings. growth_study.py does the same for growth.
 
     python research/valuation_study.py
 
@@ -57,8 +57,7 @@ def usual_margins(m: pd.DataFrame, y: int) -> pd.Series:
 
 def company_years() -> pd.DataFrame:
     s, m = tables()
-    rows = [pd.DataFrame({"year": y, "sales": s[y], "next1": s[y + 1] / s[y] - 1, "next5": (s[y + 5] / s[y]) ** .2 - 1,
-                          "past3": (s[y] / s[y - 3]) ** (1 / 3) - 1, "margin": m[y], "margin3": m[[y - 2, y - 1, y]].mean(axis=1), "usual": usual_margins(m, y),
+    rows = [pd.DataFrame({"year": y, "sales": s[y], "margin": m[y], "margin3": m[[y - 2, y - 1, y]].mean(axis=1), "usual": usual_margins(m, y),
                           "margin_later": m[y + 5]}) for y in range(2011, 2021)]
     d = pd.concat(rows)
     return d[d.sales > BIG]
@@ -66,22 +65,6 @@ def company_years() -> pd.DataFrame:
 
 def main() -> None:
     d = company_years()
-    g = d.dropna(subset=["next1", "next5", "past3"])
-    g = g[(g[["next5", "past3"]].abs() < .6).all(axis=1) & (g.next1.abs() < .8)]    # drops mergers and split-ups
-    old, new = g[g.year <= 2015], g[g.year >= 2016]
-    miss = lambda x, guess: float((x.next5 - guess).abs().mean()) * 100  # noqa: E731
-    print(f"{len(g):,} company-years. The middle one grew {g.next5.median():.1%} a year over the next five years.\n")
-    print("Average miss in five-year sales growth, in points a year (2011-2015 / 2016-2020 starts)")
-    print("Next year's growth stands in for the analysts' forecast, so real forecasts would miss by more.")
-    for w in (1, 3 / 4, 1 / 2, 1 / 3, 1 / 4, 0):
-        guess = lambda x: w * x.next1 + (1 - w) * .04  # noqa: B023,E731
-        print(f"  {w:4.0%} next year's growth + {1 - w:4.0%} of 4%: {miss(old, guess(old)):5.1f} / {miss(new, guess(new)):5.1f}")
-    boom = d.dropna(subset=["next1", "next5"])
-    boom = boom[(boom.next5.abs() < .6) & boom.next1.between(dcf.NEAR_CAP, 2)]
-    print(f"\nWhen next year's growth is over {dcf.NEAR_CAP:.0%} ({len(boom)} company-years, {boom.index.nunique()} companies; the middle one grew {boom.next5.median():.0%} a year over five years)")
-    for cap in (.2, .3, .4, .5, .6, 9):
-        x = boom.next1.clip(upper=cap) * dcf.NEAR_WEIGHT + .04 * (1 - dcf.NEAR_WEIGHT)
-        print(f"  counted up to {'any size' if cap == 9 else f'{cap:.0%}':9}{float((boom.next5 - x).abs().mean()) * 100:5.1f}")
     q = d.dropna(subset=["margin", "margin3", "margin_later"])
     jumped = (q.margin > 0) & (q.usual > q.margin3 + 1e-9)
     print("\nAverage miss in profit margin five years later, in points")

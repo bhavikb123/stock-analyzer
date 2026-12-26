@@ -97,11 +97,11 @@ def test_the_pages_say_what_the_reviewers_asked_for(app):
     assert not app.exception
     w = words(app)
     assert "{'" not in w                   # code that should have been filled in
-    assert "Volatility" in w and "Beta" in w and "analysts estimate the profit per share" in w and "What they look at" in w
+    assert "Volatility" in w and "Beta" in w and "analysts estimate the profit per share" in w and "How an EPS estimate is made" in w and "Consensus rating" in w
     fin = app.switch_page("views/financials.py").run()
     assert not fin.exception
     w = words(fin)
-    assert "checks that matter to an owner" in w and "Measured beta" in w and "Correlation" in w
+    assert "checks that matter to an owner" in w and "most important ratios" in w and "Beta: how much of that risk comes from the market" in w
     sound = [e for e in fin.expander if e.label.startswith("Is the data sound?")]
     assert len(sound) == 1 and any("prices are fresh" in m.value for m in sound[0].caption)
     paying = next(t for t, c in fake_universe(10)["company"].items() if c["div_yield"] > 0)
@@ -188,6 +188,6 @@ def test_summary_says_when_settings_are_the_users_own_and_can_reset_them(app):
         app.session_state[f"keep_{k}"] = app.session_state[f"saved_{k}"] = v
     app.run()
     w = words(app)
-    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "balanced" in w and "standard formula" in w
-    next(b for b in app.button if b.label == "Reset to standard").click().run()
+    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "balanced" in w and "default formula" in w
+    next(b for b in app.button if b.label == "Reset to default").click().run()
     assert not app.exception and "using your own settings" not in words(app)
