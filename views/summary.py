@@ -60,7 +60,7 @@ if ok(fair):
     elif level == "opinion":
         note += "Mostly analyst targets, because of your weights."
     else:
-        note += {"shaky": "Shaky", "rough": "A rough guide"}[level] + (", and not proof it's overpriced: our methods are careful." if gap < -.1 else ", and not a sign to buy." if gap > .1 else ".")
+        note += {"shaky": "Shaky", "rough": "A rough guide"}[level] + (", and not proof it's overpriced: our methods are careful." if gap < -.1 else ", and not a sign to buy." if gap > .1 else ", because the methods disagree." if level == "shaky" and any("disagree" in x for x in reasons) else ".")
     if "fair value" in own and ok(plain := loaders.blended(s, standard=True)[0]):
         note += f" Our standard gives {money(plain, s.cur)}."
 tile(cols[1], "Fair value, your settings" if "fair value" in own else "Our fair value", "fair_value", big, note, "valuation", "See why")
@@ -168,7 +168,9 @@ with b:
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
             st.caption(f"Both lean positive: {RATINGS_MIX['buy']:.0%} of ratings on S&P 500 stocks are buys and only {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})), and [targets tend to be too high](https://www.nber.org/digest/apr03/information-equity-analyst-reports)."
                        + (f" A buy with a target {'this close to' if tg['mean'] >= s.price * .95 else 'below'} the price can mean the price has moved since they set it." if tg.get("mean") and "buy" in consensus(rt).lower() and tg["mean"] / s.price - 1 < .05 else ""))
-        insurer = "insurance" in ((c or {}).get("industry") or "").lower()
+        industry = ((c or {}).get("industry") or "").lower()
+        health = industry == "healthcare plans"             # UnitedHealth: an insurer, though Yahoo files it under health care
+        insurer = "insurance" in industry or health
         st.markdown("**How an estimate is made:** they forecast " + ("income, then take off costs, losses and tax" if s.is_bank else "sales, then take off costs, interest and tax") + ". What's left is profit, and profit ÷ number of shares = the **EPS estimate**.")
         sales = (((s.analyst.get("estimates") or {}).get("revenue") or {}).get("+1y") or {}).get("avg", float("nan"))
         if c and not s.is_bank and eps_cur == s.cur and ok(sales) and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and ok(c["shares"]):
@@ -181,7 +183,7 @@ with b:
                     "Profit is sales × margin, so those two drive most of an estimate.")
         st.table(pd.DataFrame([("What the company says", "Its own forecast (guidance) is the starting point"), *([
             ("Premiums", "What customers pay for cover. More customers or higher prices raise it"),
-            ("Claims", "What it pays out. Storms and accidents can wipe out a year's profit"),
+            ("Claims", "What it pays out" + (" for its customers' care. When they see doctors more often, profit falls" if health else ". Storms and accidents can wipe out a year's profit")),
             ("Investment income", "It invests the premiums until claims come in, so interest rates matter"),
         ] if insurer else [
             ("Loans and deposits", "It earns interest on what it lends, so more loans bring in more"),

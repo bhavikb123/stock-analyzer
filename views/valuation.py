@@ -409,7 +409,7 @@ with t_peers:
             st.info(f"Fewer than two of these are alike enough to {T} to count, so there's no peer value. A company with no ticks below doesn't count. Try closer rivals.")
         pe = float(typ["Forward P/E"])
         if ok(vals["Peer multiples"]) and ok(pe) and ok(c["eps_fwd"]):
-            equation((f"{T}'s forward EPS", money(c["eps_fwd"], cur), "expected over the next 12 months"), "×", ("Peers' forward P/E", times(pe), "average, the most alike count more"), "=", ("Implied value", money(c["eps_fwd"] * pe, cur), "a share"))
+            equation((f"{T}'s forward EPS", money(c["eps_fwd"], cur), "expected over the next 12 months"), "×", ("Peers' forward P/E", times(pe), "average, the most alike count more" if use[use > 0].nunique() > 1 else "their average"), "=", ("Implied value", money(c["eps_fwd"] * pe, cur), "a share"))
         label("How alike are they?", "peers", heading=True)
         marks = {p["ticker"]: comps.alike(c, p) for p in ps_}
         near = {p["ticker"] for p in ps_ if comps.is_close(c, p)}
@@ -427,7 +427,7 @@ with t_peers:
         used = [t for t in use.index if use[t] > 0]
         n = {t: votes[t] for t in used}
         if ok(pe) and not alone:
-            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{', and only once if it is very different in size or {fourth.lower()}' if any(votes[t] < ticks[t] for t in used) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}**."
+            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{f', and only once if it is very different in size or {fourth.lower()}' if any(votes[t] < ticks[t] for t in used) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}**."
                         + (f" {' and '.join(far)}, which says its profit is close to zero, so we leave it out." if far else ""))
         pts = f"{comps.POINTS_LIMIT * 100:.0f} points"
         st.caption(f"**A tick means:** the same industry or a direct rival (the table says in what), between half and twice the size, growth within {pts}, and {fourth.lower()} within {pts}. "

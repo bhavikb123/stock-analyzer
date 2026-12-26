@@ -2,6 +2,7 @@
 hundreds of combinations and reports the simplest one that breaks a rule."""
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -12,6 +13,8 @@ from hypothesis import strategies as st
 from stockapp import backtest as bt
 from stockapp import baserates, dcf, peers, scorecard
 from stockapp.synthetic import fake_universe
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
@@ -139,3 +142,17 @@ def test_the_simple_guess_only_sees_the_past(tests):
     # The first forecasts have seen nothing, so the guess is exactly 50%
     first = d[d["asof"] == d["asof"].min()]
     assert bt.up_score(first)["base_brier"] == pytest.approx(.25)
+
+
+def test_no_code_is_left_in_the_text():
+    """A forgotten f in front of a string shows the reader {fourth.lower()} instead of a word."""
+    import ast
+    import re
+    looks_like_code = re.compile(r"(?<![%\\_^{])\{'?[a-zA-Z_]+[^{}]*?(\.[a-z_]+|\(|\[| if )[^{}]*\}")
+    for f in [*(ROOT / "views").glob("*.py"), *(ROOT / "stockapp").glob("*.py"), ROOT / "ui.py", ROOT / "loaders.py", ROOT / "app.py"]:
+        tree = ast.parse(f.read_text())
+        filled = {id(c) for n in ast.walk(tree) if isinstance(n, ast.FormattedValue) and n.format_spec for c in ast.walk(n.format_spec)}
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in filled | docs and "<style>" not in n.value and "\\" not in n.value:
+                assert not looks_like_code.search(n.value), f"{f.name}:{n.lineno} {n.value[:90]}"
