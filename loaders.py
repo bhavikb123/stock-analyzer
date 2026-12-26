@@ -550,12 +550,7 @@ def scenario_values(s: Stock) -> dict[str, float]:
     return {n: a["per_share"] for n, a in dcf.scenarios(dcf_inputs(s)).items()}
 
 
-METHODS = ("Cash flow model", "Peer multiples", "Analyst targets")
-
-
-def kind(s: Stock) -> tuple[str, float, float]:
-    """(steady, fast or bank, sales growth, operating margin). It decides where the weights start."""
-    return comps.kind(s.is_bank, s.statements, next_growth(s))
+METHODS = tuple(comps.START)
 
 
 def next_growth(s: Stock) -> float:
@@ -564,26 +559,32 @@ def next_growth(s: Stock) -> float:
     return float(g) if ok(g) else float("nan")
 
 
+def own_history(s: Stock) -> dict | None:
+    """The stock's own usual P/E, and the value it gives. None if its profit is in another currency than its price."""
+    if (s.company or {}).get("report_currency", s.cur) != s.cur:
+        return None
+    return comps.own_history(s.earnings, real_prices(s))
+
+
+def fits(s: Stock) -> dict[str, tuple[bool | None, str]]:
+    """How well each method suits this company. See peers.fits."""
+    close = [p["ticker"] for p in load_peers(s, peer_list(s)) if comps.is_close(s.company, p)]
+    notes = dcf_setup(s)[2] if can_value(s) is None and not s.is_bank else {}
+    return comps.fits(s.is_bank, s.statements, next_growth(s), close, bool(notes.get("young") or notes.get("swing")), own_history(s))
+
+
 def has_close_peer(s: Stock, standard: bool = False) -> bool:
     """False only when peers loaded and none is a close match."""
     ps = load_peers(s, peer_list(s, standard)) if s.company else []
     return not ps or any(comps.is_close(s.company, p) for p in ps)
 
 
-def start_mix(s: Stock) -> dict[str, int]:
-    """The weights we suggest, in %."""
-    return comps.KINDS[kind(s)[0]]
+MIX_KEYS = {m: f"mix_{m}" for m in METHODS}                # method -> the setting that holds its weight
 
 
-def mix_keys(s: Stock) -> dict[str, str]:
-    """Method -> the setting that holds its weight. Each kind of company keeps its own."""
-    return {m: f"mix_{kind(s)[0]}_{m}" for m in METHODS}
-
-
-def mix(s: Stock) -> dict[str, float]:
+def mix() -> dict[str, float]:
     """The weights in use, in %."""
-    start = start_mix(s)
-    return {m: kept(k, start[m]) for m, k in mix_keys(s).items()}
+    return {m: kept(k, comps.START[m]) for m, k in MIX_KEYS.items()}
 
 
 def is_insurer(s: Stock) -> bool:
@@ -617,6 +618,9 @@ def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
         imp = comps.implied_prices(s.company, peers[2])
         if imp:
             out["Peer multiples"] = imp.get("Forward P/E", next(iter(imp.values())))
+    own = own_history(s)
+    if own:
+        out["Own history"] = own["value"]
     t = (s.analyst.get("targets") or {}).get("mean")
     if ok(t):
         out["Analyst targets"] = float(t)
@@ -625,7 +629,7 @@ def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
 
 def blended(s: Stock, standard: bool = False) -> tuple[float, dict, dict]:
     v = fair_values(s, standard)
-    fair, share = comps.blend(v, start_mix(s) if standard else mix(s))
+    fair, share = comps.blend(v, comps.START if standard else mix())
     return fair, share, v
 
 
@@ -642,7 +646,7 @@ def why_low(s: Stock) -> str:
     return "because " + " and ".join(why) if why else f"because bond yields are only {dcf_rate(s):.1%}"
 
 
-APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
+APART = 2.0         # when the methods were further from each other than this many times, the result missed by over half more
 
 
 def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool = False) -> tuple[str, list[str]]:
@@ -654,7 +658,7 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool =
     none, shaky, mild = [], [], []
     if not 1 / too_far < fair / s.price < too_far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, which is too far apart to trust.")
-    names, mine = peer_list(s, standard), start_mix(s) if standard else mix(s)
+    names, mine = peer_list(s, standard), comps.START if standard else mix()
     lonely = "Peer multiples" in share and not has_close_peer(s, standard)
     if not none and lonely and not 1 / far < fair / s.price < far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, and no peer is close enough to back that up.")
@@ -665,10 +669,14 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool =
         shaky.append("Peers aren't counted, because an average needs at least two." if len(names) < 2 else
                      "Peers aren't counted, because fewer than two of them are anything like it." if got and got[0]["Forward P/E"].iloc[1:].notna().sum() > 1 else
                      "Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
-    if s.company and not names and mine.get("Peer multiples") and "Cash flow model" in share:
-        shaky.append(f"We have no peers for {s.ticker} yet, so this is the {'excess return model' if s.is_bank else 'DCF'} alone. You can add some on the Peer comparison tab.")
+    if s.company and not names and mine.get("Peer multiples"):
+        shaky.append(f"We have no peers for {s.ticker} yet, so they aren't counted. You can add some on the Peer comparison tab.")
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["swing"]:
         shaky.append(f"Its sales jumped this year and analysts expect some of that to reverse. Prices like oil's do that, and nobody can forecast them well.")
+    own = values.get("Own history", float("nan"))
+    if "Own history" in share and ok(own) and not 1 / comps.DIFFERENT < own / s.price < comps.DIFFERENT:
+        shaky.append(f"The stock is much {'cheaper' if own > s.price else 'more expensive'} than it usually is. "
+                     + ("Buyers may expect less of it than before, and its old P/E can't show that." if own > s.price else "Buyers may expect more of it than before, or a bad quarter is pulling its latest profit down."))
     if len(used) > 1 and max(used) / min(used) > APART:
         jump = ""
         if "Cash flow model" in share and not s.is_bank and (i := dcf_inputs(s, standard)).margin_now > 0 and i.margin_target > i.margin_now * 1.4:
@@ -736,7 +744,7 @@ def own_settings(s: Stock) -> list[str]:
         base = {f"bank_{k}_{s.ticker}": v for k, v in bank_defaults(s).items() if k in ("roe", "pay", "ke")} if s.is_bank else {f"dcf_{k}_{s.ticker}": v for k, v in dcf_defaults(dcf_setup(s)[0]).items()}
     base[f"peers_{s.ticker}"] = ", ".join(s.peers[:3])
     return [name for name, own in (("score", weights() != scorecard.STYLES["Balanced"] or own_scale()),
-                                   ("fair value", mix(s) != start_mix(s) or any(kept(k, v) != v for k, v in base.items())),
+                                   ("fair value", mix() != comps.START or any(kept(k, v) != v for k, v in base.items())),
                                    ("forecast", is_custom())) if own]
 
 

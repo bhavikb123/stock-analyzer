@@ -204,9 +204,40 @@ def add_peers(d: pd.DataFrame, groups: list, distance, margin: str = "margin3") 
     return d[d.peer.notna() & (d.dcf > 0)]
 
 
-def trust(d: pd.DataFrame, k, name: str) -> None:
+def own_history(p: pd.DataFrame, d: pd.DataFrame) -> pd.Series:
+    """Profit times the company's own usual P/E: the middle one of up to 5 earlier years, at least 3. Never the year being valued."""
+    pe = p.assign(pe=p.mcap / p.ni).pivot_table(index="cik", columns="year", values="pe")
+    pe = pe.where((pe >= comps.LEAST_MULTIPLE) & (pe <= comps.MAX_MULTIPLE))
+    past = pd.concat([pe.shift(k, axis=1) for k in range(1, 6)], keys=range(5))
+    usual, n = past.groupby(level=1).median(), past.notna().groupby(level=1).sum()
+    return pd.Series([usual.at[c, y] if n.at[c, y] >= 3 else np.nan for c, y in zip(d.cik, d.year)], d.index) * d.ni
+
+
+def blend(d: pd.DataFrame, weights: tuple) -> pd.Series:
+    """(DCF, peers, own history). Like the app, a method without an answer drops out and the rest share its weight."""
+    v = d[["dcf", "peer", "own"]]
+    w = v.notna() * np.array(weights)
+    return (v.fillna(0) * w).sum(axis=1) / w.sum(axis=1)
+
+
+APP = tuple(comps.START[k] / 100 for k in ("Cash flow model", "Peer multiples", "Own history"))
+MIXES = {"DCF alone": (1, 0, 0), "peers alone": (0, 1, 0), "40/60, no own P/E": (.4, .6, 0), "20/80, no own P/E": (.2, .8, 0), "20/45/35 (the app)": APP, "a third each": (1 / 3,) * 3,
+         "40/30/30": (.4, .3, .3), "10/45/45": (.1, .45, .45), "own P/E alone": (0, 0, 1)}
+
+
+def three_ways(d: pd.DataFrame, groups: dict) -> None:
+    """Middle gap to the share price for mixes of DCF, peers and the company's own usual P/E, where all three have an answer."""
+    x = d[d.own.notna()]
+    print(f"\nWith the company's own usual P/E, {len(x):,} company-years, {x.cik.nunique()} companies. Middle gap to the share price, 2011-2018, 2019-2025 and all years")
+    print(" " * 22 + "".join(f"{n:>26}" for n in groups))
+    for name, w in MIXES.items():
+        g = np.log(blend(x, w) / x.mcap).abs()
+        print(f"  {name:20}" + "".join("   " + " ".join(f"{g[x.index.isin(d[m].index) & y].median():.3f}" for y in (x.year <= 2017, x.year >= 2018, x.year > 0)).rjust(23) for m in groups.values()))
+
+
+def trust(d: pd.DataFrame, name: str) -> None:
     """How far off one value usually is: the limits in peers.FAR."""
-    miss = np.exp(np.log((k * d.dcf + (1 - k) * d.peer) / d.mcap).abs())
+    miss = np.exp(np.log(blend(d, APP) / d.mcap).abs())
     print(f"  {name}: with the app's weights, 3 in 4 values were less than {miss.quantile(.75):.2f} times away from the price and 92 in 100 less than {miss.quantile(.92):.2f} times ({len(d)}, {d.cik.nunique()} companies)")
 
 
@@ -228,26 +259,29 @@ def mix_test(p: pd.DataFrame) -> None:
     def gap(r):
         return lambda o: ((o.margin3 - r.margin3) / .10).abs() + ((o.near - r.near) / .08).abs() + (np.log(o.mcap / r.mcap) / 2).abs()
     d = add_peers(d, [x for _, x in d.groupby(["year", d.sic // 100])], gap)
-    fast = d.near > comps.FAST
+    d["own"] = own_history(p, d)
+    fast = d.near > .10
     print(f"\n{len(d):,} company-years, {d.cik.nunique()} companies. Middle gap to the share price for 0%, 10% ... 100% DCF, the rest peers")
     match = {"no close peer": d.close == 0, "one or two": d.close.between(1, 2), "three": d.close == 3}
     for name, x in (("steady", d[~fast]), *((f"  {k}", d[~fast & m]) for k, m in match.items()), ("  margin over 20%", d[~fast & (d.margin3 > .20)]),
                     ("fast-growing", d[fast]), *((f"  {k}", d[fast & m]) for k, m in match.items()), ("a loss in the last 4 years", d[d.loss])):
         for when, y in (("2011-2018", x[x.year <= 2017]), ("2019-2025", x[x.year >= 2018]), ("all", x)):
             print(f"  {name:28}{when:10}", " ".join(f"{m:.3f}" for m in misses(y)), f" ({len(y)}, {y.cik.nunique()} companies)")
-    k = np.where(fast, *(comps.KINDS[x]["Cash flow model"] / 100 for x in ("fast", "steady")))
-    miss, apart = np.log((k * d.dcf + (1 - k) * d.peer) / d.mcap).abs(), np.log(d.dcf / d.peer).abs() > np.log(2)
+    three_ways(d, {"growing under 10%": ~fast, "over 10%": fast, "over $100B": d.mcap > 1e11, "margin over 20%": d.margin3 > .2})
+    v = d[["dcf", "peer", "own"]]
+    miss, apart = np.log(blend(d, APP) / d.mcap).abs(), np.log(v.max(axis=1) / v.min(axis=1)) > np.log(2)
     print("\nWays to average the peers. Middle gap with the app's weights, in 2011-2018, 2019-2025 and all years")
     for way, about in (("peer", "once per check passed (the app)"), ("median", "the middle one"), ("plain", "all the same"), ("harmonic", "once per check, harmonic")):
-        g = np.log((k * d.dcf + (1 - k) * d[way]) / d.mcap).abs()
+        g = np.log(blend(d.assign(peer=d[way]), APP) / d.mcap).abs()
         print(f"  {about:34}", " ".join(f"{g[m].median():.3f}" for m in (d.year <= 2017, d.year >= 2018, d.year > 0)))
     print()
-    trust(d, k, "Companies")
+    trust(d, "Companies")
     print(f"  Middle miss {miss[apart].median():.3f} when the methods were over 2 times apart ({apart.mean():.0%} of cases), {miss[~apart].median():.3f} otherwise")
     print("\nDoes a low price against the mix lead to better returns? Rank correlation with beating the index (0 = no)")
-    for w in (0, .2, .4, 1):
-        gap = np.log((w * d.dcf + (1 - w) * d.peer) / d.mcap)
-        print(f"  {w:4.0%} DCF:", {f"{k} years": round(float(np.nanmean([gap[i].corr(d.loc[i, f"beat{k}"], method="spearman") for i in d.groupby("year").groups.values()
+    d = d[d.own.notna()]
+    for name, w in MIXES.items():
+        gap = np.log(blend(d, w) / d.mcap)
+        print(f"  {name:20}", {f"{k} years": round(float(np.nanmean([gap[i].corr(d.loc[i, f"beat{k}"], method="spearman") for i in d.groupby("year").groups.values()
                                                                              if d.loc[i, f"beat{k}"].notna().sum() > 30])), 3) for k in (1, 3, 5)})
     giant = d[d.mcap > 1e11]
     print(f"\nDCF as a share of the price: {(d.dcf_before / d.mcap).median():.2f} with the old return on new money, {(d.dcf / d.mcap).median():.2f} with the new one."
@@ -266,7 +300,9 @@ def bank_test(p: pd.DataFrame, name: str, codes: tuple[int, int]) -> None:
     b["near"] = b.growth
     b = add_peers(b, [x for _, x in b.groupby("year")], lambda r: lambda o: np.log(o.mcap / r.mcap).abs() + ((o.roe - r.roe) / .03).abs(), "roe")
     print(f"\n{name}: {len(b)} company-years, {b.cik.nunique()} companies. 0% to 100% excess return model:\n ", " ".join(f"{m:.3f}" for m in misses(b)))
-    trust(b, comps.KINDS["bank"]["Cash flow model"] / 100, name)
+    b["own"] = own_history(p, b)
+    three_ways(b, {name: b.mcap > 0})
+    trust(b, name)
 
 
 # ------------------------------------------------------------------ today's peers

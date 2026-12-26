@@ -193,11 +193,11 @@ def test_moving_a_method_slider_moves_the_fair_value(yahoo):
     at.switch_page("views/valuation.py").run()
     headline = lambda: next(x.proto.body for x in at.get("html") if "fair value is about" in x.proto.body)  # noqa: E731
     before = headline()
-    weight = lambda: {x.label: x.value for x in at.slider if x.label in ("DCF", "Peer comparison", "Analyst targets")}  # noqa: E731
+    weight = lambda: {x.label: x.value for x in at.slider if x.label in ("DCF", "Peer comparison", "Own P/E history", "Analyst targets")}  # noqa: E731
     assert sum(weight().values()) == 100 and weight()["Analyst targets"] == 0
-    next(x for x in at.slider if x.label == "Analyst targets").set_value(50).run()
+    next(x for x in at.slider if x.label == "Analyst targets").set_value(15).run()
     assert not at.exception and headline() != before
-    assert sum(weight().values()) == 100 and weight()["Analyst targets"] == 50
+    assert sum(weight().values()) == 100 and weight()["Analyst targets"] == 15
 
 
 def test_user_settings_survive_changing_pages(yahoo):

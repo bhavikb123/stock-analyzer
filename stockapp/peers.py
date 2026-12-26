@@ -18,7 +18,7 @@ from stockapp.tickers import RIVALS
 
 COLUMNS = {  # label -> (company field, format, is a multiple?)
     "P/E": ("pe", "x", True), "Forward P/E": ("pe_fwd", "x", True),
-    "EV/EBITDA": ("ev_ebitda", "x", True), "Revenue growth": ("rev_growth", "%", False),
+    "EV/EBITDA": ("ev_ebitda", "x", True), "Expected growth": ("growth_next", "%", False),
     "Gross margin": ("gross_margin", "%", False), "Operating margin": ("op_margin", "%", False),
     "Net margin": ("net_margin", "%", False), "Return on equity": ("roe", "%", False),
 }
@@ -38,6 +38,7 @@ def peer_table(company: dict, peers: list[dict]) -> pd.DataFrame:
 
 
 FEWEST = 2              # an average of one company is just that company
+LEAST_MULTIPLE = 4      # and one below this says the profit is about to fall, or was a one-off
 MAX_MULTIPLE = 100      # a P/E above this says the profit is close to zero, and one of them would wreck an average
 
 
@@ -79,20 +80,20 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
                       f"**{abs(d):.0%} {'more' if d > 0 else 'less'}** than for {their} (\\${med[lab]:.0f})."
                       if abs(d) > 0.05 else f"about the same as for {their} (\\${med[lab]:.0f})."))
     earns = "Return on equity" if bank else "Operating margin"
-    gap = {c: (me[c] - med[c]) * 100 for c in ("Revenue growth", earns)
+    gap = {c: (me[c] - med[c]) * 100 for c in ("Expected growth", earns)
            if np.isfinite(me[c]) and np.isfinite(med[c])}
-    words = {"Revenue growth": ("Its revenue is growing", "faster", "slower"), "Operating margin": ("It keeps", "more", "less"),
+    words = {"Expected growth": ("Analysts expect its sales to grow", "faster", "slower"), "Operating margin": ("It keeps", "more", "less"),
              "Return on equity": ("It earns", "more", "less")}
     of = {"Operating margin": "of each \\$1 of sales", "Return on equity": "a year on each \\$1 of its owners' money"}
     for c, g in gap.items():
         a, up, down = words[c]
         if abs(g) < .5:
-            out.append(f"{a} about as fast as {peer}." if c == "Revenue growth" else f"{a} about as much {of[c]} as {peer} ({c.lower()}).")
+            out.append(f"{a} about as fast as {peer}." if c == "Expected growth" else f"{a} about as much {of[c]} as {peer} ({c.lower()}).")
             continue
-        n = "point" if c == "Revenue growth" else "cent"
+        n = "point" if c == "Expected growth" else "cent"
         n += "s" * (round(abs(g)) != 1)
         out.append(f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** than {peer}."
-                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** {of[c]} than {peer} ({c.lower()}).")
+                   if c == "Expected growth" else f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** {of[c]} than {peer} ({c.lower()}).")
     if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
         it = "return on equity" if bank else "margin"
         up, down = ([w for w, g in zip(("growth", it), gap.values()) if s * g >= .5] for s in (1, -1))
@@ -118,10 +119,12 @@ TOO_FAR = 5         # beyond this many times the size, passing the other three i
 ALIKE = {
     "Business": "The same industry on Yahoo Finance, or a direct rival on our own short list, such as Apple and Google in phones. They share customers, costs and risks.",
     "Size": f"Between half and twice the market value. Giants are safer but have less room to grow. More than {TOO_FAR} times bigger or smaller is never a close match.",
-    "Growth": f"Revenue growth in the latest quarter within {POINTS_LIMIT * 100:.0f} points. Faster growth earns a higher P/E.",
-    "Margin": f"Operating margin over the last 12 months within {POINTS_LIMIT * 100:.0f} points. Companies that keep more of each sale earn a higher P/E.",
+    "Growth": f"The sales growth analysts expect next year, within {POINTS_LIMIT * 100:.0f} points. Forward P/E looks ahead, so growth should too: across 128 companies, a higher P/E went with faster expected growth, but not with faster growth in the latest quarter.",
+    "Margin": f"Operating margin over the last 12 months within {POINTS_LIMIT * 100:.0f} points. Companies that keep a similar share of each sale tend to run a similar business.",
 }
-ROE_CHECK = f"Return on equity within {POINTS_LIMIT * 100:.0f} points. Banks that earn more on their owners' money get a higher P/E."
+CHECKED = {  # peers we looked at and left out, December 2026
+    "AAPL": "For Apple we also looked at Meta, Amazon, Samsung, Sony, Dell and HP. Meta and Amazon sell different things, and Sony, Dell and HP are tiny next to it. Yahoo has no forward P/E for Samsung."}
+ROE_CHECK = f"Return on equity within {POINTS_LIMIT * 100:.0f} points. Banks that earn a similar profit on their owners' money tend to run a similar business."
 
 
 def rivalry(company: dict, peer: dict) -> str | None:
@@ -138,10 +141,13 @@ def times_size(company: dict, peer: dict) -> float:
 def alike(company: dict, peer: dict) -> dict[str, bool | None]:
     """Does this peer match on each of the four? None if a number is missing."""
     size = times_size(company, peer)
-    near = lambda f: abs(company[f] - peer[f]) <= POINTS_LIMIT if math.isfinite(company[f]) and math.isfinite(peer[f]) else None  # noqa: E731
+    def near(field):
+        a, b = company.get(field, math.nan), peer.get(field, math.nan)
+        return abs(a - b) <= POINTS_LIMIT if math.isfinite(a) and math.isfinite(b) else None
+
     return {"Business": bool(company["industry"]) and company["industry"] == peer["industry"] or rivalry(company, peer) is not None,
             "Size": size <= SIZE_LIMIT if math.isfinite(size) else None,
-            "Growth": near("rev_growth"), "Margin": near("roe" if is_financial(company) else "op_margin")}
+            "Growth": near("growth_next"), "Margin": near("roe" if is_financial(company) else "op_margin")}
 
 
 def ticks(company: dict, peer: dict) -> int:
@@ -180,33 +186,76 @@ def why_not_close(company: dict, peers: list[dict]) -> str:
            (f" {' and '.join(more)} match{'es' if len(more) == 1 else ''} on more, but {'is' if len(more) == 1 else 'are'} very different in size or margin." if more else "")
 
 
-# Where the weights start, in %. Tested on SEC filings and set next to how professionals do it (research/README.md).
-# For slower growers anything from 10% to 50% for the DCF came about equally close, and for fast ones less was better,
-# so the exact numbers are judgements. Peers that don't match well add a warning, not other weights.
-FAST = 0.10
+# Where the weights start: how often professionals use each method, scaled to 100% and rounded to 5. In 513 analyst reports
+# 74.1% priced a stock against its peers, 63.5% against its own past P/E, and 30.2% with a DCF or a dividend model
+# (Ben-David and Chinco, 2024, tables 5 and 7). Then tested on SEC filings (research/README.md).
+USED = {"Cash flow model": .302, "Peer multiples": .741, "Own history": .635}
+START = {"Cash flow model": 20, "Peer multiples": 45, "Own history": 35, "Analyst targets": 0}     # those shares scaled to 100%, in steps of 5
 # How far a fair value can be from the price before we call it shaky, and before we don't trust it at all, in times.
 # In the same test 3 in 4 values were closer than the first and 92 in 100 closer than the second. Each group has its own.
-FAR = {"company": (1.8, 2.55), "bank": (1.35, 1.6), "insurer": (1.5, 1.9)}
-KINDS = {
-    "steady": {"Cash flow model": 40, "Peer multiples": 60, "Analyst targets": 0},
-    "fast": {"Cash flow model": 20, "Peer multiples": 80, "Analyst targets": 0},
-    "bank": {"Cash flow model": 30, "Peer multiples": 70, "Analyst targets": 0},
-}
+FAR = {"company": (1.75, 2.45), "bank": (1.4, 1.6), "insurer": (1.5, 1.9)}
 
 
-def kind(is_bank: bool, statements: pd.DataFrame | None, expected: float = float("nan")) -> tuple[str, float, float]:
-    """(kind of company, yearly sales growth, usual operating margin), from its last few annual reports.
+DIFFERENT = 1.5     # a P/E this many times away from the usual one says buyers changed their minds
+STEADY = 0.05       # growth or return on equity that moved by less than 5 points a year is about what it was
 
-    `expected`: next year's sales growth from analysts. A company is only a fast grower if that's fast too."""
-    growth = margin = float("nan")
+
+def fits(is_bank: bool, statements: pd.DataFrame | None, expected: float, close: list[str], hard: bool = False, own: dict | None = None) -> dict[str, tuple[bool | None, str]]:
+    """How well each method suits this company: {method: (good, weaker or can't tell, the reason)}. It informs the user and doesn't move the weights.
+
+    `expected`: next year's sales growth from analysts. `close`: peers that are a close match. `hard`: losses, or sales that jump with prices such as oil's. `own`: from own_history.
+    """
+    p = lambda x: f"{x:.0%}".replace("-0%", "0%")  # noqa: E731
+    out = {"Peer multiples": (bool(close), (" and ".join(close) + (" is a close match" if len(close) == 1 else " are close matches")) if close else "no peer is a close match")}
+    past = float("nan")
     if statements is not None:
         rev = statements.loc["revenue"].dropna()
         if len(rev) > 1 and rev.iloc[0] > 0 and rev.iloc[-1] > 0:
-            growth = float((rev.iloc[-1] / rev.iloc[0]) ** (1 / (len(rev) - 1)) - 1)
-        margin = usual_margin(statements.loc["op_income"] / statements.loc["revenue"])[0]
+            past = float((rev.iloc[-1] / rev.iloc[0]) ** (1 / (len(rev) - 1)) - 1)
+    if not math.isfinite(past) or not math.isfinite(expected):
+        same = None, "no growth forecast to compare with"
+    elif abs(expected - past) <= STEADY:
+        same = True, f"sales grew {p(past)} a year, and analysts expect {p(expected)} next year"
+    else:
+        same = False, f"sales grew {p(past)} a year, but analysts expect {p(expected)} next year"
+    out["Own history"] = same
+    if own and not 1 / DIFFERENT < own["usual"] / own["now"] < DIFFERENT:
+        out["Own history"] = False, f"buyers pay {own['now']:.0f}x its profit now, against {own['usual']:.0f}x usually, so they see it differently"
     if is_bank:
-        return "bank", growth, margin
-    return ("fast" if growth > FAST and not expected <= FAST else "steady"), growth, margin
+        earned = (statements.loc["ni_common"] / (statements.loc["equity"] - statements.loc["preferred"].fillna(0))).dropna() if statements is not None else pd.Series(dtype=float)
+        gap = float(earned.max() - earned.min()) if len(earned) > 1 else float("nan")
+        out["Cash flow model"] = (gap <= STEADY, f"return on equity was {p(earned.min())} to {p(earned.max())} in its last {len(earned)} years") if math.isfinite(gap) else (None, "too few years of accounts")
+    elif hard:
+        out["Cash flow model"] = False, "its profit has been too uneven to predict"
+    elif max(past, expected) > .10:
+        out["Cash flow model"] = False, f"growth of {p(max(past, expected))} a year is hard to predict for long"
+    else:
+        kept = (statements.loc["op_income"] / statements.loc["revenue"]).dropna() if statements is not None else pd.Series(dtype=float)
+        out["Cash flow model"] = (kept.max() - kept.min() <= STEADY, f"its operating margin was {p(kept.min())} to {p(kept.max())} in its last {len(kept)} years") if len(kept) > 1 else (None, "too few years of accounts")
+    return out
+
+
+def own_history(earnings: pd.DataFrame | None, prices: pd.Series, years: int = 5) -> dict | None:
+    """What buyers usually paid for this stock: its P/E each month for the last 5 years, on the last 4 reported quarters.
+
+    `prices` are real share prices, not lowered for dividends. None without 12 quarters, or if over 4 months in 10 had no usable P/E
+    (a loss, or a profit close to zero).
+    """
+    if earnings is None or "eps_reported" not in earnings:
+        return None
+    eps = earnings["eps_reported"].dropna().sort_index()
+    eps = eps[eps.index <= prices.index[-1]]
+    if len(eps) < 12:
+        return None
+    year = eps.rolling(4).sum().dropna()
+    px = prices.iloc[::-1].iloc[:252 * years:21].iloc[::-1]             # every 21 trading days, ending today
+    pe = px / year.reindex(px.index, method="ffill")
+    good = pe[(pe >= LEAST_MULTIPLE) & (pe <= MAX_MULTIPLE)]
+    if len(good) < .6 * len(px) or not year.iloc[-1] > 0:
+        return None
+    usual = float(good.median())
+    return {"pe": good, "usual": usual, "eps": float(year.iloc[-1]), "now": float(prices.iloc[-1] / year.iloc[-1]), "value": usual * float(year.iloc[-1]),
+            "low": float(good.quantile(.1)), "high": float(good.quantile(.9))}
 
 
 def blend(values: dict[str, float], weights: dict[str, float]) -> tuple[float, dict[str, float]]:

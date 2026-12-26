@@ -99,6 +99,7 @@ def fake_company(k: int, price: float, s: pd.DataFrame) -> dict:
             "op_margin": float(y["op_income"] / y["revenue"]),
             "net_margin": float(y["net_income"] / y["revenue"]),
             "rev_growth": float(y["revenue"] / prev["revenue"] - 1),
+            "growth_next": float(y["revenue"] / prev["revenue"] - 1) * .9,
             "roe": float(y["net_income"] / y["equity"]), "div_yield": 0.35 / pe, "payout": 0.35,
             "high52": np.nan, "low52": np.nan}
 

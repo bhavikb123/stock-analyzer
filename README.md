@@ -31,7 +31,7 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 | Summary | The main answers and key numbers on one screen, how earnings compare with estimates, and what analysts look at to make them |
 | Scorecard | How well does this company fit **your** priorities? Split 100% between seven qualities, pick a style, rank all 50 companies |
 | Financials | Is the company healthy? Four checks that matter to an owner (three for banks), three ratios to start with, volatility and how it makes beta, and data checks |
-| Valuation | What is a share worth? Three methods blended with **your** weights, a reason for every starting number, and what today's price assumes |
+| Valuation | What is a share worth? Three methods (cash, peers and the stock's own past) blended with **your** weights, a reason for every starting number, and what today's price assumes |
 | Dividends | What does it pay, can the company afford it, and has it grown faster than inflation? |
 | Forecast | What range of prices is likely in a year, how often was that right, and what do analysts expect? Change the formula and test **yours** |
 | Track record | Did past ranges hold? Did the stock beat the index, and how much of that was the stock itself? Could a rule have picked winners? |

@@ -189,6 +189,13 @@ TERMS = {
         'why': 'A P/E of 25 means little until you know what competitors trade at.',
         'watch': 'Poorly chosen peers give misleading results, and a whole industry can be overpriced.',
     },
+    'own_pe': {
+        'term': 'Usual P/E',
+        'group': 'Valuation',
+        'what': "A stock's own middle P/E over the last 5 years. Half the time it cost more than that, and half the time less.",
+        'why': 'Some companies always cost more than their rivals, and this shows how much more is normal for them.',
+        'watch': "It's a poor guide if the business has changed, and it can't tell you if the stock was always too expensive.",
+    },
     'ev_ebitda': {
         'term': 'EV/EBITDA',
         'group': 'Valuation',

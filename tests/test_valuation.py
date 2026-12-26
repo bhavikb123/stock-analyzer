@@ -1,4 +1,4 @@
-"""The version 5 valuation: weights by kind of company, the peers, and the three-way reverse DCF."""
+"""The version 5 valuation: the weights, the peers, a stock's own usual P/E, and the three-way reverse DCF."""
 from dataclasses import replace
 
 import numpy as np
@@ -17,30 +17,72 @@ BASE = dcf.DCFInputs(revenue=1000, growth=0.05, margin_now=0.3, margin_target=0.
 def statements(growth, margin, end="2025-12-31"):
     ends = [pd.Timestamp(end) - pd.DateOffset(years=k) for k in (3, 2, 1, 0)]
     return pd.DataFrame({d: {"revenue": 1e11 * (1 + growth) ** k, "op_income": margin * 1e11 * (1 + growth) ** k, "pretax": 2e10, "tax": 4e9, "debt": 1e10, "cash_inv": 5e9,
-                             "equity": 6e10, "goodwill": 0.0, "minority": 0.0, "preferred": 0.0, "interest": 5e8} for k, d in enumerate(ends)})
+                             "equity": 6e10, "goodwill": 0.0, "minority": 0.0, "preferred": 0.0, "interest": 5e8, "ni_common": 1e10} for k, d in enumerate(ends)})
 
 
 # ---- weights
 
-def test_every_kind_of_company_starts_at_100_percent_with_no_weight_on_opinions():
-    for w in peers.KINDS.values():
-        assert sum(w.values()) == 100 and w["Analyst targets"] == 0
+def test_starting_weights_follow_the_study():
+    """How often analysts use each method, scaled to 100% in steps of 5, with no weight on opinions."""
+    from stockapp.weights import round_100
+    total = sum(peers.USED.values())
+    raw = [20 * v / total for v in peers.USED.values()]
+    steps = [int(x) for x in raw]
+    for k in sorted(range(3), key=lambda k: raw[k] - steps[k], reverse=True)[:20 - sum(steps)]:
+        steps[k] += 1
+    assert [peers.START[k] for k in peers.USED] == [5 * n for n in steps] == [20, 45, 35]
+    assert sum(peers.START.values()) == 100 and peers.START["Analyst targets"] == 0 and round_100(peers.START) == peers.START
 
 
-@pytest.mark.parametrize("bank, growth, margin, kind", [(False, .03, .10, "steady"), (False, .20, .10, "fast"), (False, .03, .35, "steady"), (True, .20, .35, "bank")])
-def test_kind_of_company(bank, growth, margin, kind):
-    k, g, m = peers.kind(bank, statements(growth, margin))
-    assert k == kind and g == pytest.approx(growth, abs=1e-6) and m == pytest.approx(margin)
+def quarters(eps):
+    return pd.DataFrame({"eps_reported": eps}, index=pd.bdate_range("2018-01-15", periods=len(eps), freq="91D"))
 
 
-def test_a_fast_past_with_a_slow_future_is_not_a_fast_grower():
-    """UnitedHealth, December 2026: sales grew 11% a year, and analysts expect 2% next year."""
-    assert peers.kind(False, statements(.114, .05), .022)[0] == "steady"
-    assert peers.kind(False, statements(.114, .05), .15)[0] == peers.kind(False, statements(.114, .05))[0] == "fast"
+def test_own_history_is_the_usual_pe_times_the_latest_profit():
+    days = pd.bdate_range("2018-01-02", "2026-06-30")
+    h = peers.own_history(quarters([1.0] * 33), pd.Series(80.0, index=days))
+    assert h["usual"] == pytest.approx(20) and h["value"] == pytest.approx(80) and h["now"] == pytest.approx(20) and h["eps"] == 4
+    # The price doubles today: the usual P/E hardly moves, so the value stays where it was
+    jump = pd.Series(80.0, index=days)
+    jump.iloc[-5:] = 160.0
+    h = peers.own_history(quarters([1.0] * 33), jump)
+    assert h["value"] == pytest.approx(80) and h["now"] == pytest.approx(40)
+
+
+def test_own_history_never_uses_a_profit_before_it_was_reported():
+    days = pd.bdate_range("2018-01-02", "2026-06-30")
+    e = quarters([1.0] * 33)
+    e.loc[pd.Timestamp("2026-07-20")] = 50.0
+    assert peers.own_history(e, pd.Series(80.0, index=days))["eps"] == 4
+
+
+@pytest.mark.parametrize("eps", [[1.0] * 8, [-1.0] * 33, [1.0] * 32 + [-9.0], [.01] * 33])
+def test_no_own_history_without_enough_steady_profit(eps):
+    assert peers.own_history(quarters(eps), pd.Series(80.0, index=pd.bdate_range("2018-01-02", "2026-06-30"))) is None
+
+
+def test_no_own_history_when_profit_is_in_another_currency():
+    from types import SimpleNamespace
+
+    import loaders
+    assert loaders.own_history(SimpleNamespace(company={"report_currency": "USD"}, cur="CAD")) is None
+
+
+def test_what_each_method_needs_is_checked_for_the_company():
+    steady = statements(.03, .10)
+    yes = peers.fits(False, steady, .04, ["B"])
+    assert all(good for good, _ in yes.values()) and yes["Peer multiples"][1] == "B is a close match"
+    slower = peers.fits(False, statements(.114, .05), .02, [])        # UnitedHealth, December 2026: grew 11% a year, 2% expected
+    assert not any(good for good, _ in slower.values()) and "sales grew 11% a year, but analysts expect 2%" in slower["Own history"][1]
+    assert peers.fits(False, steady, .04, [], hard=True)["Cash flow model"][0] is False
+    assert peers.fits(False, None, float("nan"), [])["Own history"][0] is None
+    fell = peers.fits(False, steady, .04, [], own={"usual": 31.4, "now": 8.8})["Own history"]      # Salesforce, December 2026
+    assert fell[0] is False and "9x its profit now, against 31x usually" in fell[1]
+    assert "return on equity" in peers.fits(True, steady, .04, [])["Cash flow model"][1]
 
 
 def test_a_very_different_size_counts_once_at_most():
-    me = {"ticker": "A", "industry": "Shops", "market_cap": 467e9, "rev_growth": .08, "op_margin": .04}
+    me = {"ticker": "A", "industry": "Shops", "market_cap": 467e9, "growth_next": .08, "op_margin": .04}
     near, tiny = {**me, "ticker": "B", "market_cap": 300e9}, {**me, "ticker": "C", "market_cap": 12e9}
     assert (peers.votes(me, near), peers.ticks(me, tiny), peers.votes(me, tiny)) == (4, 3, 1)
 
@@ -57,11 +99,6 @@ def test_return_on_equity_is_for_ordinary_shareholders():
     assert roe(s) == pytest.approx(11 / 100)
 
 
-def test_kind_without_statements_is_steady():
-    k, g, m = peers.kind(False, None)
-    assert k == "steady" and np.isnan(g) and np.isnan(m)
-
-
 # ---- peers
 
 def test_every_company_has_two_or_three_peers_and_never_itself():
@@ -72,14 +109,14 @@ def test_every_company_has_two_or_three_peers_and_never_itself():
 
 
 def company(**kw):
-    return {"industry": "Chips", "market_cap": 100e9, "rev_growth": .10, "op_margin": .30} | kw
+    return {"industry": "Chips", "market_cap": 100e9, "growth_next": .10, "op_margin": .30} | kw
 
 
 def test_a_close_match_needs_three_ticks_and_a_size_that_is_not_far_off():
     me = company()
     assert peers.is_close(me, company(market_cap=400e9)) and peers.is_close(me, company(market_cap=21e9))
     assert not peers.is_close(me, company(market_cap=600e9)) and not peers.is_close(me, company(market_cap=5e9))     # Ford isn't Tesla
-    assert not peers.is_close(me, company(market_cap=400e9, rev_growth=float("nan")))
+    assert not peers.is_close(me, company(market_cap=400e9, growth_next=float("nan")))
 
 
 def test_a_very_different_margin_or_business_is_never_a_close_match():
@@ -110,9 +147,9 @@ def test_banks_are_described_by_return_on_equity_and_never_by_margin():
 def test_about_the_same_is_not_called_worse():
     """Costco grew faster than its peers and kept as much of each sale, but was told it was worse on margin."""
     read = lambda mine, theirs: " ".join(peers.reading(df := table(mine, theirs), peers.typical(df, dict.fromkeys("ABC", 1))))  # noqa: E731
-    text = read({"rev_growth": .14, "pe_fwd": 30.0}, {"rev_growth": .10})
+    text = read({"growth_next": .14, "pe_fwd": 30.0}, {"growth_next": .10})
     assert "about as much" in text and "So buyers pay more, which fits its faster growth." in text and "worse" not in text
-    assert "pay less even though it has faster growth. Something else" in read({"rev_growth": .14, "pe_fwd": 10.0}, {"rev_growth": .10})
+    assert "pay less even though it has faster growth. Something else" in read({"growth_next": .14, "pe_fwd": 10.0}, {"growth_next": .10})
     assert "So buyers" not in read({"pe_fwd": 30.0}, {})
 
 
@@ -131,7 +168,7 @@ def test_the_most_alike_peers_count_for_the_most():
 
 def test_it_says_what_keeps_the_closest_peer_from_matching():
     me = company(ticker="ME")
-    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9), company(ticker="C", market_cap=900e9, industry="Oil", rev_growth=.5)]) == "Even its closest peer, B, is about 9 times bigger."
+    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9), company(ticker="C", market_cap=900e9, industry="Oil", growth_next=.5)]) == "Even its closest peer, B, is about 9 times bigger."
     assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9, op_margin=.1)]) == "Even its closest peer, B, differs in size and profit margin."
 
 
@@ -145,8 +182,8 @@ def test_alike_uses_the_same_four_checks_with_the_same_limits():
     assert list(peers.alike(me, company())) == list(peers.ALIKE)
     assert all(peers.alike(me, company()).values())
     assert peers.alike(me, company(market_cap=201e9))["Size"] is False and peers.alike(me, company(market_cap=51e9))["Size"] is True
-    assert peers.alike(me, company(rev_growth=.16))["Growth"] is False and peers.alike(me, company(op_margin=.26))["Margin"] is True
-    assert peers.alike(me, company(rev_growth=float("nan")))["Growth"] is None
+    assert peers.alike(me, company(growth_next=.16))["Growth"] is False and peers.alike(me, company(op_margin=.26))["Margin"] is True
+    assert peers.alike(me, company(growth_next=float("nan")))["Growth"] is None
     assert not peers.alike(company(industry=""), company(industry=""))["Business"]
     # A foreign peer is compared in the same currency
     assert peers.alike(me, company(market_cap=9e12, cap_common=90e9))["Size"] is True
@@ -286,7 +323,7 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     monkeypatch.setattr(loaders, "has_close_peer", lambda s, standard=False: True)
     monkeypatch.setattr(loaders, "peer_list", lambda s, standard=False: ["B"])
     monkeypatch.setattr(loaders, "peer_prices", lambda s, standard=False: None)
-    monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
+    monkeypatch.setattr(loaders, "mix", lambda: {"Peer multiples": 60})
     monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False, "swing": False}))
     monkeypatch.setattr(loaders, "low_rate", lambda s, standard=False: False)
     monkeypatch.setattr(loaders, "dcf_inputs", lambda s, standard=False: SimpleNamespace(margin_now=.2, margin_target=.2))
@@ -304,7 +341,7 @@ def test_a_value_far_from_the_price_needs_a_close_peer(monkeypatch):
     import loaders
     monkeypatch.setattr(loaders, "load_peers", lambda s, t: [])
     monkeypatch.setattr(loaders, "peer_list", lambda s, standard=False: ["B", "C"])
-    monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 80})
+    monkeypatch.setattr(loaders, "mix", lambda: {"Peer multiples": 80})
     monkeypatch.setattr(loaders.comps, "why_not_close", lambda c, p: "")
     s = SimpleNamespace(price=100.0, is_bank=False, company={"industry": "Chips"}, ticker="A")
     for close, fair, level in ((True, 195, "shaky"), (False, 195, "none"), (False, 150, "rough")):

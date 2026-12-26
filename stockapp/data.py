@@ -192,7 +192,14 @@ def sound_ratios(company: dict, s: pd.DataFrame | None, fx: float = 1.0) -> dict
 def get_company(ticker: str) -> dict | None:
     try:
         info = yf.Ticker(ticker).info
-        return parse_info(ticker, info) if info and len(info) > 5 else None
+        if not info or len(info) <= 5:
+            return None
+        ahead = _table(lambda: yf.Ticker(ticker).revenue_estimate)
+        try:
+            ahead = float(ahead.loc["+1y", "growth"])           # what analysts expect sales to grow next financial year
+        except Exception:  # noqa: BLE001
+            ahead = float("nan")
+        return {**parse_info(ticker, info), "growth_next": ahead}
     except Exception:  # noqa: BLE001
         return None
 

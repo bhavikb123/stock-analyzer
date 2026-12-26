@@ -172,6 +172,9 @@ There's no official formula. We read what professionals do, then tested mixes ou
 | [Kaplan and Ruback](https://nber.org/papers/w4724) | In 51 large buyouts, a DCF was at least as accurate as comparing companies |
 | [Brownen-Trinh and others, 2023](https://www.bayes.city.ac.uk/__data/assets/pdf_file/0010/729694/Brownen-Trinh-et-al-2023-How-equity-research-analysts-value-banks.pdf), bank analysts | Where the whole bank was valued at once (1,764 reports), multiples were used 1,704 times, residual income 80 times and dividend models 94 times. A report can use more than one |
 | [McKinsey](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) | Pick peers with similar growth and return on capital, even if few, and use forward multiples. It prefers a DCF as the main method. It also calls P/E flawed, because debt and one-off items distort it, and prefers EV/EBITA. We use P/E because beginners can follow it, and show EV/EBITDA next to it as a check |
+| [Ben-David and Chinco, NBER 2024](https://www.nber.org/system/files/working_papers/w32942/w32942.pdf) | In 513 analyst reports, 74.1% priced a stock against its peers, 63.5% against its own past P/E and 30.2% with a DCF or dividend model. **The starting weights come from here** |
+| [CFRA on Apple, March 2026](https://go.cfraresearch.com/hubfs/Events/FUND_LGen_stockreport_AAPL_20260324.pdf) | A $310 target at 32.5 times expected profit, against a usual 28 to 29 times, with a DCF as support |
+| [Yin, Peasnell and Hunt](https://www.research.lancs.ac.uk/portal/en/publications/how-do-sellside-analysts-obtain-priceearnings-multiples-to-value-firms(27f8ea5b-42ef-4857-99fe-79165f84dfb4).html) | Analysts start from a firm's own past multiple, then go higher for better growth and lower for more risk |
 | [OTP Bank's method](https://www.otpbank.hu/static/elemzesikozpont/other/elemzesek/12826_equityvaluationmethodology.pdf) | A target can be a weighted average, and the reason for the weights must be explained |
 | [Henry Fund, University of Iowa, on Apple, Nov 2025](https://henryfund.tippie.uiowa.edu/sites/henryfund.tippie.uiowa.edu/files/2025-11/f25_AAPL.pdf) | 50% DCF, 30% dividends, 20% peers. Its DCF gave $206 when the price was about $270 |
 
@@ -191,45 +194,63 @@ That last limit is a judgement too: it hardly changed this test, but without it 
 | - three close peers (93) | **.201** | .203 | .206 | .222 | .233 | .251 | .291 | .358 | .417 |
 | A loss in the last 4 years (319) | .435 | **.424** | .456 | .445 | .450 | .448 | .449 | .501 | .558 |
 
-Bold marks the smallest gap in each row, not our choice. **The starting weights are judgements inside the range the test allows:**
+Bold marks the smallest gap in each row. With two methods, 10% to 50% DCF was within about one point of the best for slower growers, and less was better for fast ones. So moving weights around hardly helped. A third method did.
 
-- **Companies growing under 10% a year start at 40% DCF.** Anything from 10% to 50% was within about one point of the best. The best was 30% in 2011-2018 and in 2019-2025.
-- **Faster growers start at 20%.** Up to 30% was within one and a half points of the best, and more was worse. A little DCF is kept because it's the only method here that looks at the business itself.
-- **The defaults cost something in two groups.** For fast growers with no close peer, such as NVIDIA, no DCF at all was 3.2 points closer than our 20%. For slow growers with three close peers, 10% was 1.7 points closer than our 40%.
-  We kept one rule for each kind of company, because more rules would be harder to explain and easier to fit to luck.
-- **Peers that don't match well don't change the weights.** They make every mix less certain, so the page adds a warning. An earlier draft moved to 50/50 when no peer was close. That was wrong for fast growers.
-- **A fast past isn't enough.** If analysts expect 10% or less next year, the company starts at 40%, like other slower growers. UnitedHealth grew 11% a year and is expected to grow 2%. Old estimates aren't free, so this part is a judgement we couldn't test.
-- **A high margin alone doesn't change the weights.** For slow growers with margins over 20%, 20% to 60% was within two points (.257 to .273).
-- **Far from the price with no close peer means "not reliable".** The limit is the distance 3 in 4 values stayed within. It's a judgement: with no close peer there's nothing to back such a value up. In December 2026 that applied to NVIDIA, Costco and Berkshire.
-- **After a recent loss, every mix missed by about half again as much.** So the app keeps the weights and says plainly that the value isn't reliable.
+**The third method: the stock's own usual P/E.** Analysts compare a stock with its own past nearly as often as with its peers, and the app didn't. It takes the middle P/E of the last 5 years, once a month, times the profit per share of the last 4 reported
+quarters. It needs 12 quarters, and months with a loss, a P/E under 4 or one over 100 are skipped. If more than 4 months in 10 are skipped, or the company reports in another currency than its share price, the method drops out.
+
+**The starting weights come from the study, not from the test.** 74.1% of 513 reports used peers, 63.5% the stock's own past and 30.2% a DCF or dividend model. Scaled to 100% in steps of 5, that's 45%, 35% and 20%. The study counts how often each
+method is used, not how much weight it gets, so the scaling is our own step. Every company starts there, because one rule with a stated source is easier to explain than several fitted ones.
+The page then shows whether each method suits the company: a steady operating margin and growth under 10% for the DCF, a close match among the peers, and growth and a P/E close to their past for the own P/E.
+
+Then we checked it on 395 companies (2,331 company-years) where all three have an answer. Middle gap to the share price:
+
+| Weights: DCF / peers / own past | Under 10% growth, 2011-2018 | 2019-2025 | All years | Over 10%, 2011-2018 | 2019-2025 | All years |
+|---|---|---|---|---|---|---|
+| 40 / 60 / 0 (before, slower growers) | .258 | .314 | .288 | .298 | .374 | .365 |
+| 20 / 80 / 0 (before, fast growers) | .271 | .319 | .299 | .308 | .368 | .359 |
+| **20 / 45 / 35 (the app)** | .205 | .259 | **.237** | .278 | .312 | **.305** |
+| A third each | .217 | .268 | .241 | .283 | .314 | .309 |
+| 10 / 45 / 45 | .208 | .249 | .233 | .261 | .286 | .282 |
+
+- **Part of the gain is built in.** A usual P/E comes from the stock's own old prices, so it follows the price more than the other two. It also can't tell if a stock was always too expensive.
+- **For banks and insurers it made no clear difference:** .179 against .185 to .188 for banks, and .201 against .195 to .212 for insurers.
+- **It fails when buyers change their minds.** In December 2026 Salesforce cost 9 times its profit, against 31 usually, so this method says it's worth 3.6 times its price. The page then says the value is shaky and why. Dropping such cases didn't make the test closer.
+- **After a recent loss, every mix missed by about half again as much.** So the app says plainly that the value isn't reliable.
+- **Far from the price with no close peer means "not reliable".** The limit is the distance 3 in 4 values stayed within. It's a judgement.
+
+**Growth is what analysts expect next year.** Before, the peer check used the latest quarter's growth. Forward P/E looks ahead, so growth should too. Across 128 companies in the app in December 2026, the rank correlation between forward P/E and
+growth was .40 with next year's expected sales growth and .02 with the latest quarter's. For margin it was .03, so margin says how alike two businesses are more than what they should cost. The test above still uses past growth, because old estimates aren't free.
+
+**Apple's peers.** Google passes three of the four checks and Microsoft two. We also looked at Meta (sells ads, margin fits), Amazon (size fits), Samsung (Yahoo has no forward P/E), and Sony, Dell and HP (tiny next to Apple).
 
 **How the peers are averaged.** A plain middle value ignored how alike they were. In 21 of the app's 45 three-peer lists, the least alike peer set the number. Now each one counts once per check it passes. A company that passes none doesn't count, and with fewer than two that do, there's no peer value.
 
 | With the app's weights | 2011-2018 | 2019-2025 | All years |
 |---|---|---|---|
-| **Once per check passed** | .278 | .352 | .321 |
-| The middle one | .276 | .358 | .322 |
-| All the same | .280 | .361 | .327 |
-| Once per check, harmonic average | .271 | .346 | .313 |
+| **Once per check passed** | .239 | .304 | .284 |
+| The middle one | .242 | .312 | .286 |
+| All the same | .245 | .312 | .284 |
+| Once per check, harmonic average | .233 | .304 | .280 |
 
-So it isn't more accurate than the middle one. We use it because the reader can see how much each peer counts. The harmonic average was slightly closer, but it's harder to follow and check by hand.
+So it's about as accurate as the middle one. We use it because the reader can see how much each peer counts. The harmonic average was slightly closer, but it's harder to follow and check by hand.
 A P/E over 100 is left out, as in the test. On the page, a peer over 5 times bigger or smaller counts once at most, however many checks it passes. Otherwise BJ's ($12 billion) would count the most for Costco ($467 billion).
 
 **The model for banks and insurers** uses return on common equity: profit after preferred dividends ÷ the average equity of ordinary shareholders. For Goldman Sachs that gives a figure close to the 15% it reports. The value is then moved
 forward from the report date to today, by the return owners need less the dividends paid. The test below doesn't do that, because it values each bank soon after its report.
 
 **For banks and insurers** the test has 15 banks (164 company-years) and 40 insurers (387), without health plans. For banks nearly every mix did about equally well (.166 to .176 up to 90% for the model).
-For insurers 20% to 90% was within about two points (.214 to .237). So 30% for the model is a judgement that leans on what bank analysts do. Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
+For insurers 20% to 90% was within about two points (.214 to .237). They start at the same 20 / 45 / 35 as everyone else. Analyst targets start at 0%, because they're opinions built from the same methods and would count them twice.
 
 **How far to trust one value.** Banks sit closer to their value than other companies do, so each group has its own limits. Past the first the app says the value is shaky, and past the second that there's no reliable one.
 
 | Times away from the price | 3 in 4 values were closer than | 92 in 100 were closer than | Limits in the app |
 |---|---|---|---|
-| Companies | 1.79 | 2.56 | 1.8 and 2.55 |
-| Banks | 1.37 | 1.62 | 1.35 and 1.6 |
-| Insurers | 1.49 | 1.89 | 1.5 and 1.9 |
+| Companies | 1.73 | 2.43 | 1.75 and 2.45 |
+| Banks | 1.38 | 1.60 | 1.4 and 1.6 |
+| Insurers | 1.51 | 1.89 | 1.5 and 1.9 |
 
-It also says shaky when the two methods are over 2 times apart (26% of cases), because those missed by .421 against .294 for the rest. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers,
+It also says shaky when the methods are over 2 times apart (36% of cases), because those missed by .384 against .243 for the rest, or when today's P/E is over 1.5 times away from the usual one. Brokers such as Goldman Sachs use the limits for banks. Berkshire Hathaway uses the ones for insurers,
 though it also owns railways and factories, so treat its value with extra care.
 
 **Close to the price isn't the same as right.** No mix could tell which stocks would beat the index over the next 1, 3 or 5 years (rank correlations between -0.03 and 0.04).
@@ -281,8 +302,8 @@ On Dec 24, 2026, 172 of the 185 peers passed at least two checks. Oracle, AMD an
 - **Shopify:** Amazon and eBay, where small shops can sell instead. MercadoLibre passed no check.
 
 A tick on the page needs the same industry on Yahoo Finance (or a place on our short list of direct rivals from other industries, `RIVALS` in `stockapp/tickers.py`), a size between half and twice,
-growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match if one of them is the business, unless one company is more than 5 times the size of the other or their margins are over 30 points apart.
-On Dec 24, 2026, 20 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
+next year's expected growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match if one of them is the business, unless one company is more than 5 times the size of the other or their margins are over 30 points apart.
+On Dec 26, 2026, 18 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
 
 Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends in September 2028 for Apple and in December 2027 for Google, so comparing those would mix periods.
 For companies that report in another currency than they trade in, Yahoo mixes the two, so there we keep its own number.
