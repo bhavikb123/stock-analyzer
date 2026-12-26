@@ -94,7 +94,7 @@ window, 2 years of weekly moves, and the pages say so.
 - **Fundamentals aren't backtested.** Yahoo shows today's version of past figures. The SEC's free filings do hold the original
   ones for US companies, but this tool doesn't use them yet.
 - **Banks and insurers are measured less fully.** Yahoo has no bad loans or official capital ratio (CET1), so their financial strength rests on
-  one number: tangible common equity as a share of tangible assets.
+  one number: tangible common equity as a share of tangible assets. Canadian ones get no score for it, because their accounts count capital differently.
 - **The scorecard isn't backtested**, for the same reason. Only the Balanced weights lean on past returns. It organises your thinking and doesn't predict prices.
 - **Growth history is dated.** It covers 1950 to 2015 (The Base Rate Book, Credit Suisse, 2016), and buying other companies
   counts as growth.

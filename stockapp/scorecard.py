@@ -153,7 +153,7 @@ def measure(company: dict, s: pd.DataFrame | None, prices: pd.Series, market: pd
     if s is not None:
         r = ratios(s).iloc[:, -1]
         # The same fiscal-year figures as the Financials page, not Yahoo's latest quarter
-        v["op_margin"], v["roe"], v["cushion"] = float(r["Operating margin"]), roe(s), cushion(s)
+        v["op_margin"], v["roe"], v["cushion"] = float(r["Operating margin"]), roe(s), math.nan if company.get("report_currency") == "CAD" else cushion(s)     # Canada counts bank capital differently, so next to US ones every big Canadian bank would look weak
         v["roic"], v["fcf_margin"] = float(r["ROIC"]), float(r["FCF margin"])
         v["net_debt"], v["interest_cov"] = float(r["Net debt / EBITDA"]), float(r["Interest coverage"])
         if s.loc["ebitda"].iloc[-1] <= 0:

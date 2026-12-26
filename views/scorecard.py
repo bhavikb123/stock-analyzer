@@ -86,7 +86,8 @@ with right:
     if (odd := sc.ODD_ONES.get(s.company.get("industry"))):
         st.caption(f"**Compared with all {like}.** {odd}")
     if s.is_bank:
-        st.caption("**Banks and insurers** get one test of financial strength, the equity cushion. Yahoo doesn't have their bad loans or official capital ratio, so read this score as less complete.")
+        st.caption("**Canadian banks and insurers** get no score for financial strength. Their accounts count assets and capital differently from US ones, so the comparison wouldn't be fair. The Financials page shows their equity cushion." if s.company.get("report_currency") == "CAD" else
+                   "**Banks and insurers** get one test of financial strength, the equity cushion. Yahoo doesn't have their bad loans or official capital ratio, so read this score as less complete.")
     lo, hi = min(others.values()), max(others.values())
     label("**How much does the score depend on your weights?**", "scorecard")
     split = f"{agree} of the {N} styles score{'s' * (agree == 1)} it {sc.HIGH} or more"
@@ -119,7 +120,7 @@ with t1:
         st.markdown(f"**{f}**  \n:gray[{sc.FACTORS[f]}]")
         for x, col in zip(rows.itertuples(), st.container(key=f"twoup_{f.replace(' ', '_')}").columns(4)):
             v = "Loss expected" if x.key == "pe_fwd" and x.value == float("inf") else "Negative" if x.value == float("inf") else "Now a loss" if x.value == float("-inf") else fmt[x.unit](x.value)
-            stat(col, x.label, x.term, v, f"scores {x.score:.0f}" if ok(x.score) else "no data, left out")
+            stat(col, x.label, x.term, v, (f"scores {x.score:.0f}" + (". Below 0 means more cash than debt" if x.key == "net_debt" and x.value < 0 else "")) if ok(x.score) else "no data, left out")
     with st.expander("How this is calculated"):
         st.markdown("**1. Score each number.** The middle company in the group scores 50. Beating 9 in 10 of them scores 100, and losing to 9 in 10 scores 0. The group is its sector for value, growth, profitability and financial strength, and the whole S&P 500 for the rest. In between it's a straight line. You can change those numbers under \"What counts as good\".")
         one = next((x for x in metrics.itertuples() if ok(x.score) and x.unit == "%" and 0 < x.score < 100), None)

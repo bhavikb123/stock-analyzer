@@ -133,6 +133,7 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
 # What makes two companies alike. The same limits for every company.
 SIZE_LIMIT, POINTS_LIMIT, CLOSE = 2, 0.05, 3
 MARGIN_FAR = 0.30   # the same for margin, in points: Visa keeps 66% of its sales and American Express 19%
+GROWTH_FAR = 0.15   # a peer growing this many points faster or slower is never a close match: Google isn't Apple
 TOO_FAR = 5         # beyond this many times the size, passing the other three isn't enough: Ford isn't Tesla
 ALIKE = {
     "Business": "A rival on our own list, or a company Yahoo Finance puts in the same industry. We made the list from annual reports, and the table says what they compete in. They share customers, costs and risks.",
@@ -189,18 +190,24 @@ def far_apart(company: dict, peer: dict) -> bool:
 
 
 def votes(company: dict, peer: dict) -> int:
-    """How many times a peer's P/E counts: once a tick, but only once if it's very different in size or margin."""
+    """How many times a peer's P/E counts: once a tick, but only once if it's very different in size or margin, or a partner too."""
     n = ticks(company, peer)
-    return min(n, 1) if far_apart(company, peer) else n
+    return min(n, 1) if far_apart(company, peer) or partners(company, peer) else n
+
+
+def partners(company: dict, peer: dict) -> bool:
+    """One owns part of the other, so it isn't a full rival: Coca-Cola and Monster."""
+    return bool((research(company, peer) or {}).get("partner"))
 
 
 def is_close(company: dict, peer: dict) -> bool:
-    return ticks(company, peer) >= CLOSE and alike(company, peer)["Business"] and not far_apart(company, peer)
+    gap = abs(company.get("growth_next", float("nan")) - peer.get("growth_next", float("nan")))
+    return ticks(company, peer) >= CLOSE and alike(company, peer)["Business"] and not far_apart(company, peer) and not partners(company, peer) and not gap > GROWTH_FAR
 
 
 def why_not_close(company: dict, peers: list[dict]) -> str:
     """What keeps the most alike peer from being a close match. Empty if a number is missing, because then we can't tell."""
-    p = max(peers, key=lambda q: (votes(company, q), ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
+    p = max(peers, key=lambda q: (not partners(company, q), votes(company, q), ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
     size = times_size(company, p)
     if ticks(company, p) >= CLOSE and size > TOO_FAR:
         bigger = p.get("cap_common", p["market_cap"]) > company["market_cap"]
@@ -209,7 +216,7 @@ def why_not_close(company: dict, peers: list[dict]) -> str:
         return ""
     names = {"Business": "industry", "Size": "size", "Growth": "growth", "Margin": "return on equity" if is_financial(company) else "profit margin"}
     off = [names[k] for k, v in alike(company, p).items() if not v]
-    more = [q["ticker"] for q in peers if ticks(company, q) > ticks(company, p)]       # alike on more, but over five times bigger or smaller
+    more = [q["ticker"] for q in peers if ticks(company, q) > ticks(company, p) and not partners(company, q)]       # alike on more, but over five times bigger or smaller
     return f"Even its closest peer, {p['ticker']}, differs in {', '.join(off[:-1])}{' and ' if len(off) > 1 else ''}{off[-1]}." + \
            (f" {' and '.join(more)} match{'es' if len(more) == 1 else ''} on more, but {'is' if len(more) == 1 else 'are'} very different in size or margin." if more else "")
 

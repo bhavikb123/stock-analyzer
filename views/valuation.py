@@ -121,7 +121,7 @@ with t_all:
                                "Against price": [pct(v / price - 1, 0, True) if ok(v) else "n/a" for v in vals.values()],
                                "Counts for": [f"{shown.get(k, 0)}%" for k in vals]}, index=[NAMES[k] for k in vals]))
         st.markdown(f"**Why {start['Cash flow model']}%, {start['Peer multiples']}% and {start['Own history']}%?** We start from what professionals do. In [513 analyst reports]({REPORTS}), "
-                    f"74% priced a stock against its peers, 64% against its own past and 30% with a cash flow model like {'ours' if bank else 'the DCF'}. Many used more than one. Scaled to total 100%, that's about 45%, 35% and 20%.")
+                    f"74% priced a stock against its peers, 64% against its own past and 30% with a cash flow model, such as a DCF. Many used more than one. Scaled to total 100%, that's about 45%, 35% and 20%.")
 
     with st.expander("Why these weights, and when to change them"):
         suits = loaders.fits(s) | {k: (None, "") for k, v in vals.items() if not ok(v)}
@@ -293,8 +293,6 @@ with t_cash:
             set_, whole = loaders.dcf_inputs(s), lambda gs: f"{', '.join(pct(g, 0) for g in gs[:-1])} and {pct(gs[-1], 0)}"  # noqa: E731
             st.caption(f"How much sales grow a year, on average, for the next 5 years. Year by year: {whole([dcf.growth_in(set_, t) for t in range(1, 6)])}.")
             path, proven = notes["path"], notes["proven"]
-            if (seen := dcf.happened_before(notes["near"], proven)):
-                st.caption(f"**Is that realistic?** We found {seen[1]} past cases of a company that had already grown fast like {T} and grew fast again the next year. The middle one grew {whole(seen[0])} in those five years.")
             settles = dcf.TYPICAL_GROWTH + dcf.PROVEN_SHARE * proven
             why_g = (f"**Revenue growth, {d['g']:.1f}% a year on average:** " + (f"Analysts expect sales to {direction(notes['near'])} next year, so that's the first year. " if notes["from_analysts"] else
                                                                       f"Sales {'grew' if notes['near'] >= 0 else 'fell'} {pct(abs(notes['near']))} a year recently, so that's the first year. ")
@@ -323,6 +321,9 @@ with t_cash:
         if loaders.low_rate(s):
             st.warning(f"**A discount rate of {pct(loaders.dcf_inputs(s).wacc)} is very low.** A government bond pays {pct(loaders.dcf_rate(s))}. It's this low {loaders.why_low(s)}. That may not last. "
                        "One point more would lower the value a lot, as the chart below shows.")
+        if (seen := dcf.happened_before(notes["near"], proven)):
+            st.caption(f"**Is that realistic?** We found {seen[1]} past cases of a company that had already grown fast like {T} and grew fast again the next year. The middle one grew {whole(seen[0])} in those five years. "
+                       + (f"Most were far smaller, though: {baserates.in_words(baserates.share_at_least(set_.growth, grp[1]))} companies {T}'s size kept up {pct(set_.growth)} a year for five years. So treat this as a hopeful case that rests on analysts being right about next year." if (grp := baserates.group_for(set_.revenue * loaders.usd_rate(s))) and baserates.share_at_least(set_.growth, grp[1]) < .05 else ""))
         with st.expander(f"Why {d['g']:.1f}%, {d['m']:.1f}% and {d['w']:.1f}%?"):
             st.markdown("\n".join(f"- {x_}" for x_ in (why_g, why_m, why_w)))
         with st.expander("Long-term assumptions"):
@@ -486,13 +487,9 @@ with t_peers:
         used = [t for t in use.index if use[t] > 0]
         n = {t: votes[t] for t in used}
         if ok(pe) and not alone:
-            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{f', and only once if it is very different in size or {fourth.lower()}' if any(votes[t] < ticks[t] for t in used) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}** for forward P/E."
+            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{f', and only once if it is very different in size or {fourth.lower()}' if any(comps.far_apart(c, p) and votes[p['ticker']] < ticks[p['ticker']] for p in ps_) else ''}{', and only once if it is a partner too' if any(comps.partners(c, p) and votes[p['ticker']] < ticks[p['ticker']] for p in ps_) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}** for forward P/E."
                         + ("" if bank or "EV/EBITDA" not in prices else " EV/EBITDA is averaged the same way.")
                         + (f" {' and '.join(far)}, which says its profit is close to zero, so that P/E doesn't count." if far else ""))
-        pts = f"{comps.POINTS_LIMIT * 100:.0f} points"
-        st.caption(f"**A tick means:** a rival from our list (the table says in what) or the same industry on Yahoo Finance, between half and twice the size, expected growth within {pts}, and {fourth.lower()} within {pts}. "
-                   f"**A close match** has {comps.CLOSE} ticks and isn't more than {comps.TOO_FAR} times bigger or smaller, or {comps.MARGIN_FAR * 100:.0f} points apart in {fourth.lower()}. A peer beyond that counts once at most.")
-        st.caption(f"**Growth ahead** is the sales growth analysts expect next year. **{fourth}** covers the last 12 months.")
         if not near and comps.why_not_close(c, ps_):
             st.markdown(f"**No company here is really like {T}.** {comps.why_not_close(c, ps_)} So read this value loosely. You can swap the peers above.")
         with st.expander("Why these peers and these four checks?"):
@@ -503,6 +500,8 @@ with t_peers:
                 st.markdown(esc("\n".join(f"- {x}" for x in (
                     f"**Where they come from:** [{r['source'].replace('[', '(').replace(']', ')')}]({r['url']}).{pick}" + (" A 10-K is a company's yearly report to US regulators." if "10-K" in r["source"] else "") + (" A proxy statement is what a company sends its owners before they vote." if "proxy" in r["source"].lower() else ""), f"**Who we left out:** {r['considered']}" if r["considered"] else "",
                     f"**Keep in mind:** {r['note']}" if r["note"] else "") if x)))
+            st.markdown(f"**A close match** has {comps.CLOSE} ticks and isn't more than {comps.TOO_FAR} times bigger or smaller, {comps.GROWTH_FAR * 100:.0f} points apart in growth or {comps.MARGIN_FAR * 100:.0f} points apart in {fourth.lower()}. "
+                        f"A peer that's too far apart in size or {fourth.lower()} counts once at most.")
             st.markdown("**The four checks**\n" + "\n".join(f"- **{fourth if k == 'Margin' else k}:** {comps.ROE_CHECK if bank and k == 'Margin' else t}" for k, t in comps.ALIKE.items())
                         + "\n\nShare prices never play a part in the choice. In our test on 562 companies, counting the most alike ones for more came as close to prices as taking the middle one. "
                         "McKinsey [advises](https://www.mckinsey.com/capabilities/strategy-and-corporate-finance/our-insights/the-right-role-for-multiples-in-valuation) "
@@ -524,6 +523,8 @@ with t_peers:
                 show(style(fig, "", 70 + 42 * len(q), legend=False, ygrid=False), f"{lab}: " + ", ".join(f"{t} {fmt(z)}" for t, z in q.items()) + ".")
         for line in comps.reading(df, typ, bank):
             st.markdown(f"- {line}")
+        if ok(typ["Expected growth"]) and abs(c["growth_next"] - typ["Expected growth"]) > .08:
+            st.caption("Buying or selling a business also shows up as sales growth, so a big gap in growth isn't always customers buying more or less.")
         if len(prices) > 1 and max(prices.values()) > 1.3 * min(prices.values()):
             st.caption("**The two price tags disagree.** That's common when one company has more debt than its peers, or when its profit is changing fast, because EV/EBITDA looks at the last 12 months and forward P/E at the next. So read the average loosely.")
 
@@ -544,7 +545,8 @@ with t_own:
         fig.update_yaxes(ticksuffix="x", rangemode="tozero")
         show(style(fig, "", 300, legend=False), f"{T}'s P/E over the last 5 years. The usual level is {times(past['usual'])} and today's is {times(past['now'])}.")
         gap = past["now"] / past["usual"] - 1
-        read_this(f"the line is what buyers paid for each $1 of yearly profit. Today it's {times(past['now'])}, {'about its usual level' if abs(gap) < .05 else f'{abs(gap):.0%} ' + ('more' if gap > 0 else 'less') + ' than usual'}.")
+        read_this(f"the line is what buyers paid for each $1 of yearly profit. Today it's {times(past['now'])}, {'about its usual level' if abs(gap) < .05 else f'{abs(gap):.0%} ' + ('more' if gap > 0 else 'less') + ' than usual'}."
+                  + (f" The P/E of {times(c['pe'])} on other pages uses the profit in its accounts, {money(c['eps'], cur)} a share. This one uses adjusted EPS, {money(past['eps'], cur)}, because the old years have only that." if ok(c["pe"]) and abs(c["pe"] / past["now"] - 1) > .03 else ""))
         with st.expander("What can go wrong here?"):
             st.markdown("- **The business may have changed.** A company that used to grow fast and doesn't any more shouldn't get its old P/E back, and the other way around.\n"
                         "- **It may always have been too expensive.** This method can't notice that, because it only looks at the stock's own prices.\n"

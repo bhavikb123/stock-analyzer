@@ -62,8 +62,8 @@ usual = scorecard.GOOD["groups"][group]["typical"]
 like = {scorecard.BANKS: "bank", scorecard.INSURERS: "insurer", scorecard.ALL: "S&P 500 company"}.get(group, f"{group.lower()} company")
 WORDS = {"debt_equity": ("less debt than", "more debt than"), "pe": ("cheaper than", "pricier than"), "pb": ("cheaper than", "pricier than"), "payout": ("lower than", "higher than"), "current": ("higher than", "lower than")}
 MISSING = {"pe": "no profit in the last year", "roe": "its equity is below zero", "debt_equity": "its equity is below zero"}
-RATIOS = {"Is it growing, and how much does it earn?": ("rev_growth", "op_margin", "net_margin", "roe", "roic", "roa"),
-          "Is it safe, and what does it cost?": ("fcf_margin", "current", "debt_equity", "interest_cov", "cushion", "payout", "pe", "pb")}
+RATIOS = {"Is it growing, and how much does it earn?": ("rev_growth", "op_margin", "net_margin", "fcf_margin", "roe", "roic", "roa"),
+          "Is it safe, and what does it cost?": ("current", "debt_equity", "interest_cov", "cushion", "payout", "pe", "pb")}
 
 
 def against(k: str) -> tuple[str, int]:
@@ -76,6 +76,8 @@ def against(k: str) -> tuple[str, int]:
     typical = f"typical ({pct(t) if unit == '%' else times(t)})"
     if abs(x - t) <= max(.05 * abs(t), .002 if unit == "%" else .02):
         return f"about {typical}", 0
+    if k == "payout" and x < .75 or k == "cushion" and rc == "CAD":        # paying out more isn't worse while there's room, and Canada counts bank capital differently
+        return f"{'higher' if x > t else 'lower'} than {typical}", 0
     good = (x > t) == higher
     return f"{WORDS.get(k, ('better than', 'worse than'))[not good]} {typical}", 1 if good else -1
 
@@ -90,7 +92,7 @@ st.caption(f"These cover the full fiscal year ending {s.columns[-1]:%b %Y}. Summ
 for title, keys in RATIOS.items():
     st.markdown(f"**{title}**")
     keys = [k for k in keys if k in mine]
-    for k, col in zip(keys, st.container(key=f"twoup_{title[:8].replace(' ', '_')}").columns(5)):
+    for k, col in zip(keys, st.container(key=f"twoup_{title[:8].replace(' ', '_')}").columns(6 if 'roic' in keys else 5)):
         name, term, unit, _, _ = fundamentals.KEY_RATIOS[k]
         stat(col, name, term, pct(mine[k]) if unit == "%" else times(mine[k]), versus[k][0])
 notes = []
@@ -123,7 +125,7 @@ if b and ok(mine) and ok(index):
     label("**Beta: how much it moves when the market moves**", "beta")
     twice, step, beta = b["stock"] / b["market"], b["correlation"], b["beta"]           # 2 years of weekly moves
     st.markdown(f"Some of {T}'s swings come from its own news. If you own many stocks, those mostly cancel out. The rest come from the whole market moving, and you can't avoid those. "
-                f"**Beta measures that second part:** how much {T} moves, on average, when the market moves 1%." + (f"\n\n**So a stock can swing a lot and still have a beta near 1.** Over the last 2 years {T} swung {twice:.1f} times as much as the market, but only some of that was in step with it, so its beta is {beta:.1f}." if twice - beta > .15 else "")
+                f"**Beta measures that second part:** how much {T} moves, on average, when the market moves 1%." + (f"\n\n{'**So a stock can swing a lot and still have a beta near 1.**' if .7 < beta < 1.3 else "**So beta is smaller than the swings.**"} Over the last 2 years {T} swung {twice:.1f} times as much as the market, but only some of that was in step with it, so its beta is {beta:.1f}." if twice - beta > .15 else "")
                 + (f" (The {ratio:.1f} times above is for the last year only.)" if abs(ratio - twice) >= .1 else ""))
     exact = round(round(twice, 1) * round(step, 2), 1) == round(beta, 1)
     equation(("How much it swings", f"{twice:.1f}x", "its volatility ÷ the market's, over 2 years"), "×", ("How closely it follows the market", f"{step:.2f}", "the correlation: 1 is always together, 0 is no link"), "=" if exact else "≈",

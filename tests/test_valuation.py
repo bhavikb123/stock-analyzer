@@ -412,3 +412,17 @@ def test_debt_and_cash_come_from_the_newest_quarter():
     assert (now[0].debt, now[0].cash) == (42e9, 7e9) and now[2]["balance"] == new.name and old[2]["balance"] == s.columns[-1]
     assert now[0].sales_to_capital == old[0].sales_to_capital                                       # that one compares a year's sales with the same report
     assert dcf.default_inputs(s, co, .10, .045, .06, 1.0, day, None, new.rename(pd.Timestamp("2025-07-31")))[0].debt == old[0].debt      # never an older one
+
+
+def test_a_partner_counts_once_and_a_peer_that_grows_much_faster_is_never_a_close_match():
+    from stockapp import peers
+    ko, mnst = company(ticker="KO", industry="Drinks"), company(ticker="MNST", industry="Drinks")
+    assert peers.ticks(ko, mnst) == 4 and peers.votes(ko, mnst) == 1 and not peers.is_close(ko, mnst)
+    assert not peers.is_close(company(growth_next=.05), company(ticker="B", growth_next=.25))
+
+
+def test_growth_starts_at_next_years_and_the_average_is_kept():
+    path = dcf.growth_path(.717, .5)
+    assert [round(g, 2) for g in path] == [.72, .27, .18, .16, .16] and dcf.growth_path(.717, 0)[-1] < .05
+    assert np.prod([1 + dcf.average_growth(path)] * 5) == pytest.approx(np.prod([1 + g for g in path]))
+    assert dcf.happened_before(.717, .4)[1] == 122 and dcf.happened_before(.08, .1) is None

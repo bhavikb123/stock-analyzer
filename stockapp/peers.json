@@ -265,7 +265,7 @@
   "peers": [
    {"t": "PEP", "in": "soft drinks", "why": "Pepsi, Mountain Dew and Gatorade compete with Coca-Cola's drinks around the world.", "named": true},
    {"t": "KDP", "in": "soft drinks", "why": "Keurig Dr Pepper sells Dr Pepper, 7UP and other soft drinks in North America, plus coffee.", "named": true},
-   {"t": "MNST", "in": "soft drinks", "why": "Monster sells energy drinks against Coca-Cola's own. Coca-Cola also owns about a fifth of it and delivers its drinks, so the two are partners too.", "named": false}
+   {"t": "MNST", "in": "soft drinks", "why": "Monster sells energy drinks against Coca-Cola's own. Coca-Cola also owns about a fifth of it and delivers its drinks, so the two are partners too.", "named": false, "partner": true}
   ],
   "source": "10-K for 2025, Competition",
   "url": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm",

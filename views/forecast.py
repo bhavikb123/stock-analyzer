@@ -153,9 +153,12 @@ with t_main:
             st.caption("CAPM only looks at how a stock moves with the whole market. But since 1963, small companies, cheap companies and recent winners have earned extra on top of that. "
                        f"So we check how much {T} moves with each group, and add or take away a little.")
             names = {"size": "Size", "value": "Value", "momentum": "Momentum"}
-            words = {"size": ("moves with small companies", "moves with big companies"), "value": ("moves with cheap stocks", "moves with expensive stocks"), "momentum": ("moves with recent winners", "moves against recent winners")}
+            words = {"size": ("moves with small companies", "moves with big companies"), "value": ("moves with cheap stocks", "moves with expensive stocks"), "momentum": ("has moved with recent winners", "has moved against recent winners")}
             say = lambda k: words[k][add["loadings"][k] < 0] if abs(add["loadings"][k]) >= .1 else "hardly any link"  # noqa: E731
             equation(("CAPM", pct(f["capm_return"])), *(x for k in names for x in ("+" if add["parts"][k] >= 0 else "−", (names[k], pct(abs(add["parts"][k])), say(k)))), same(round(f["capm_return"], 3) + sum(round(add["parts"][k], 3) for k in names), fac), ("CAPM + the three", pct(fac), "a year"))
+            year = float(s.prices.iloc[-1] / s.prices.iloc[-253] - s.market.iloc[-1] / s.market.iloc[-253]) if len(s.prices) > 253 else 0.0
+            if abs(add["loadings"]["momentum"]) >= .1 and add["loadings"]["momentum"] * year < 0 and abs(year) > .1:
+                st.caption(f"{T} itself {'trailed' if year < 0 else 'beat'} the index over the last year. The momentum number looks back 2 years and stops two months ago, so it catches up slowly.")
             with st.expander("Where these numbers come from"):
                 F = loaders.factor_study()
                 st.table(pd.DataFrame({"Paid a year since 1963": [pct(add["premiums"][k] * 2) for k in names], "We count half": [pct(add["premiums"][k]) for k in names],

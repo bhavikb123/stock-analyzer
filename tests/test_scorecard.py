@@ -175,3 +175,12 @@ def test_the_users_own_numbers_apply_to_every_company_and_reset():
     assert not at.exception and "your own scale" in " ".join(x.proto.body for x in at.get("html"))
     next(b for b in at.button if b.label == "Reset to the default numbers").click().run()
     assert not at.exception and "scale_own" not in at.session_state and "your own scale" not in " ".join(x.proto.body for x in at.get("html"))
+
+
+def test_canadian_banks_are_not_called_weak_for_their_accounting_rules():
+    from stockapp.synthetic import fake_universe
+    u = fake_universe(5)
+    bank = next(t for t, c in u["company"].items() if "Bank" in c["industry"])
+    m = sc.rate(u["company"][bank] | {"report_currency": "CAD"}, u["statements"][bank], u["prices"][bank], u["market"], 1.0)
+    f = sc.factor_scores(m)
+    assert np.isnan(f["Financial strength"]) and "Financial strength" not in sc.judge(f, sc.STYLES["Balanced"])[2]
