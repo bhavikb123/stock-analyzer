@@ -178,6 +178,7 @@ TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with o
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
 TYPICAL_RATIO = 0.75      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
+SWING = 0.20              # a jump in this year's sales that matters
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20
@@ -244,6 +245,11 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
         rev, year_end = sales / (1 + first), done
     elif sales > 0 and abs(sales / rev - 1 - first) < .02:
         first = sales / rev - 1         # Yahoo rounds the growth, so use the sales themselves
+    # Sales that jump one year and fall back the next usually moved with a price, such as oil's. Margins move with it, so
+    # an older year's margin on this year's sales would give a profit nobody expects. Take both from the same months.
+    swing = first > SWING and math.isfinite(analyst_growth) and analyst_growth < 0 and math.isfinite(_f(company.get("op_margin"), float("nan")))
+    if swing:
+        margin = target = float(company["op_margin"])
     revs = s.loc["revenue"].dropna()
     cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
     # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth, counted up to 40%, and
@@ -274,7 +280,7 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
                   _f(b["minority"]) + _f(b["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held)
     notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
              "year": year_end + pd.DateOffset(years=1) if isinstance(year_end, pd.Timestamp) else None,
-             "balance": b_date if isinstance(b_date, pd.Timestamp) else None, "young": just_profitable(margins)}
+             "balance": b_date if isinstance(b_date, pd.Timestamp) else None, "young": just_profitable(margins), "swing": swing}
     return i, w, notes
 
 

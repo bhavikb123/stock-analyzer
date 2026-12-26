@@ -118,7 +118,7 @@ def pays():
     with left:
         label("How the yield compares", "div_yield", heading=True)
         peers = loaders.load_peers(s, loaders.peer_list(s))
-        rows = [(s.ticker, a["yield"], BLUE)] + [(p["ticker"], p["div_yield"] if ok(p["div_yield"]) else 0.0, GREY) for p in peers] + \
+        rows = [(s.ticker, a["yield"], BLUE)] + [(p["ticker"], loaders.peer_yield(s, p), GREY) for p in peers] + \
                [(f"{'Canada' if s.cur == 'CAD' else 'US'} 10-year bond", s.rate, AQUA)]
         rows = rows[::-1]
         fig = go.Figure(go.Bar(y=[x[0] for x in rows], x=[x[1] for x in rows], orientation="h", marker_color=[x[2] for x in rows], width=.6,

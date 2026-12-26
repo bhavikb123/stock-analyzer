@@ -49,7 +49,7 @@ def judge_all(got: dict, prices: dict, index: dict) -> list[dict]:
 
 
 if __name__ == "__main__":
-    tickers = list(dict.fromkeys([*NAMES, *PEERS]))
+    tickers = list(dict.fromkeys([*NAMES, *(t for t in PEERS if t.endswith(".TO"))]))
     with ThreadPoolExecutor(4) as ex:
         got = {t: f for t, f in ex.map(facts, tickers) if f}
     index = {b: get_prices(b) for b in {benchmark_for(t)[0] for t in got}}

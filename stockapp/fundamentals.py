@@ -78,7 +78,7 @@ TIE = "Do the statements tie together?"
 MATTERS = "What an investor should know"
 
 
-def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: float = float("nan")) -> list[dict]:
+def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: float = float("nan"), canadian: bool = False) -> list[dict]:
     """Two kinds: do the statements tie together (bookkeeping), and the few things that matter to an owner.
     status: ok / watch / na. Uses the latest year unless it says otherwise. `needed_return` is a bank's cost of equity."""
     y = s.iloc[:, -1]
@@ -114,7 +114,7 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
                 f"It earned {earns:.1%} on its owners' money last year, below the {needed_return:.1%} they need.", "It only adds value when it earns more on its owners' money than they could get elsewhere for the same risk.")
         text = f"Its owners' own money covers ${own * 100:.2f} of every $100 it holds."
         add(MATTERS, "Cushion against losses", own, own >= FLOOR + .01, text, text, f"That's what it can lose before the owners have nothing left. International bank rules set a floor of {FLOOR:.0%} for a similar measure. "
-            "Canadian banks look lower than US ones, partly because of accounting rules.")
+            + ("Canadian banks look lower than US ones, partly because of accounting rules." if canadian else ""))
     else:
         cc = float(ry["Cash conversion"])
         add(MATTERS, "Cash behind the profit", cc, cc >= 0.9, f"${cc:.2f} of operating cash per $1 of profit.",

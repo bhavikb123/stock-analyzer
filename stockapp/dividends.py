@@ -135,7 +135,7 @@ def afford(s: pd.DataFrame | None) -> dict | None:
     if not math.isfinite(paid) or paid == 0:
         return None
     paid, profit, fcf = abs(float(paid)), float(y["net_income"]), float(y["cfo"] + y["capex"])
-    return {"paid": paid, "with_preferred": not math.isfinite(y["div_paid"]), "profit": profit, "fcf": fcf, "year": s.columns[-1],
+    return {"paid": paid, "with_preferred": not math.isfinite(y["div_paid"]), "profit": profit, "fcf": fcf, "cfo": float(y["cfo"]), "year": s.columns[-1],
             "of_profit": paid / profit if profit > 0 else float("nan"), "of_cash": paid / fcf if fcf > 0 else float("nan"),
             "net_debt": float((y["debt"] - y["cash_inv"]) / y["ebitda"]) if y["ebitda"] > 0 else float("nan")}
 
@@ -154,7 +154,7 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
         status, say = "watch", "The company lost money last year, so the dividend wasn't paid from profit."
     else:
         p, c = m["of_profit"], math.inf if m["fcf"] <= 0 else m["of_cash"]
-        cents = lambda x: f"{x * 100:.0f} cent{'' if round(x * 100) == 1 else 's'}"  # noqa: E731
+        cents = lambda x: f"${x:.2f}" if x >= .995 else f"{x * 100:.0f} cent{'' if round(x * 100) == 1 else 's'}"  # noqa: E731
         say = f"Dividends took {cents(p)} of each $1 of profit"
         if bank or math.isnan(c):
             status = "ok" if p <= .75 else "watch"
@@ -164,10 +164,12 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
             say += f" and {cents(c)} of each $1 of free cash flow. " + ("That leaves room if business gets worse." if status == "ok" else "That leaves little room if business gets worse.")
         else:
             status = "watch"
-            say += ", but " + ("free cash flow was below zero" if c == math.inf else f"{c:.0%} of its free cash flow") + ". So last year's cash didn't cover them, and the rest came from savings or borrowing."
+            say += (", but free cash flow was below zero" if c == math.inf else f"{' and' if p > 1 else ', but'} {cents(c)} of each $1 of free cash flow") + \
+                   (". That's more than it earned, and" if p > 1 else ". So") + " last year's cash didn't cover them. The rest came from savings or borrowing."
     facts = []
     if m and not bank and m["profit"] > 0 and m["fcf"] < .75 * m["profit"] and m["of_cash"] > 1:
-        facts.append("Its free cash flow was far below its profit. A big one-time payment can cause that, and the Financials page shows whether the year before was weak too.")
+        facts.append(f"The business itself brought in enough cash, ${m['cfo'] / m['profit']:.2f} for each $1 of profit. Most of it went into equipment and buildings, called capital spending, which can pay off later." if m.get("cfo", 0) >= .9 * m["profit"] else
+                     "Its free cash flow was far below its profit. A big one-time payment can cause that, and the Financials page shows whether the year before was weak too.")
     recent = [c for c in a["cuts"] if c > asof.year - 10]
     years = asof.year - max(a["since"], asof.year - 10)
     if recent:

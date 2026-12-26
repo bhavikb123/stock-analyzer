@@ -101,6 +101,9 @@ with t_all:
                  "Analyst targets": "The average price target from professionals. It's an opinion, not a method."}
         split_100({NAMES[m]: k for m, k in loaders.mix_keys(s).items()}, {NAMES[m]: v for m, v in start.items()}, {NAMES[m]: v for m, v in about.items()})
         st.caption("The weights always total 100%. Move one and the others adjust.")
+        gone = [NAMES[k] for k in vals if mix[k] and not share.get(k)]
+        if gone and share:
+            st.caption(f"{' and '.join(gone)} {'has' if len(gone) == 1 else 'have'} no answer for {T}, so {'it counts' if len(gone) == 1 else 'they count'} for 0% and the rest share the weight.")
     with right:
         label("What each method says", None, heading=True)
         st.table(pd.DataFrame({"Value per share": [esc(money(v, cur)) for v in vals.values()],
@@ -252,6 +255,7 @@ with t_cash:
             st.caption("How fast sales grow each year, for the next 5 years.")
             why_g = (f"**Revenue growth, {d['g']:.1f}%:** " + (f"Analysts expect sales to {direction(notes['near'])} next year" if notes["from_analysts"] else f"Sales {'grew' if notes['near'] >= 0 else 'fell'} {pct(abs(notes['near']))} a year recently")
                      + f", but fast or slow growth rarely lasts. So that counts for a third, and the {dcf.TYPICAL_GROWTH:.0%} of a typical big company counts for two thirds."
+                     + (" A fall can also come from selling part of the business, which sales alone can't show." if notes["near"] < 0 and not notes["swing"] else "")
                      + (f" We count only the first {dcf.NEAR_CAP:.0%} of the {pct(notes['near'])}, because companies growing faster than that usually managed about 15% a year over 5 years."
                           if notes["near"] > dcf.NEAR_CAP else " In past company filings, this came closest."))
         with x[1]:
@@ -259,6 +263,7 @@ with t_cash:
             st.slider("Margin", *lim["m"], step=0.1, format="%.1f%%", key=dkey("m"), label_visibility="collapsed")
             st.caption(f"Profit kept from each \\$1 of sales, before interest and tax. Latest: {pct(base.margin_now)}.")
             why_m = (f"**Operating margin, {d['m']:.1f}%:** " + (
+                "It's the last 12 months. Sales jumped this year and analysts expect some of that to reverse, which usually means prices moved, such as oil or gas. Margins move with them, so older years don't fit" if notes["swing"] else
                 "It's the average of its last 3 annual reports, which predicted later margins better than the latest one alone" if notes["kept"] == 3 else
                 f"It's the average of its last {notes['kept']} annual reports. We leave out years with less than half today's margin, because the business has changed since then" if notes["kept"] == 2 else
                 "It's the latest annual report alone. The years before had less than half today's margin, and the business has changed since then") + ".")
@@ -270,7 +275,7 @@ with t_cash:
                        f"({w['equity_weight']:.0%} of the money) and {pct(w['cost_debt'])} for lenders ({1 - w['equity_weight']:.0%}), less the tax saved on interest."
                      + (f" It starts from the US bond yield of {pct(loaders.dcf_rate(s))}, because {T} reports in US dollars." if loaders.dcf_rate(s) != s.rate else ""))
         if loaders.low_rate(s):
-            st.warning(f"**A discount rate of {pct(loaders.dcf_inputs(s).wacc)} is very low.** A government bond pays {pct(loaders.dcf_rate(s))}. It's this low because {T} has barely followed the market lately (measured beta {s.beta_raw:.2f}), which may not last. "
+            st.warning(f"**A discount rate of {pct(loaders.dcf_inputs(s).wacc)} is very low.** A government bond pays {pct(loaders.dcf_rate(s))}. It's this low {loaders.why_low(s)}. That may not last. "
                        "One point more would lower the value a lot, as the chart below shows.")
         with st.expander(f"Why {d['g']:.1f}%, {d['m']:.1f}% and {d['w']:.1f}%?"):
             st.markdown("\n".join(f"- {x_}" for x_ in (why_g, why_m, why_w)))
@@ -333,12 +338,12 @@ with t_cash:
                             "Even with all three assumptions much worse, this model stays above today's price.")
             if any(ok(a) for a in (*alone.values(), *both.values())):
                 show_ = lambda a: pct(a) if ok(a) else "not enough"  # noqa: E731
-                st.table(pd.DataFrame({"Today": [pct(notes["cagr"]), pct(base.margin_now), pct(w["wacc"])],
+                st.table(pd.DataFrame({"Recent": [pct(notes["cagr"]), pct(base.margin_now), pct(w["wacc"])],
                                        "Needed, all together": [show_(both[k]) for k in alone], "Needed, only this one": [show_(a) for a in alone.values()]},
                                       index=["Revenue growth, a year", "Operating margin", "Discount rate"]))
                 odds = f" In the past, {baserates.in_words(baserates.share_at_least(both['growth'], grp[1]))} companies this size grew {pct(both['growth'])} a year or more for five years (The Base Rate Book, Credit Suisse, 2016)." \
                     if grp and ok(both["growth"]) and both["growth"] > 0 else ""
-                st.caption(f"**Today** is from its last {notes['years']} years of reports. Many other mixes would reach the price too.{odds}")
+                st.caption(f"**Recent** growth is the average of its last {notes['years']} years of reports. Many other mixes would reach the price too.{odds}")
             with st.expander("How this is calculated"):
                 M = own
                 r1 = v["table"].loc[1]

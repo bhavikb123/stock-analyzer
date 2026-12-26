@@ -246,9 +246,10 @@ though it also owns railways and factories, so treat its value with extra care.
 | Long-term investments are counted, such as Apple's $80 billion of bonds and Coca-Cola's $20 billion of stakes in its bottlers | Operating profit leaves out what they earn, so they were counted nowhere. Left out for health insurers and GE, which hold them to pay insurance claims | |
 | Debt, cash and long-term investments come from the newest quarter (before: the last annual report) | They have to match today's share count. Companies borrow to buy back shares or other businesses, and the old way missed the debt. Amazon's DCF went from about $76 to $67 and Abbott's from $87 to $76 | |
 | Leases aren't counted as debt | Yahoo includes them, but operating profit is already after rent, so the rent was counted twice. McDonald's DCF went from $256 to about $273. Finance leases come out too, because Yahoo doesn't always show them apart | |
+| When sales jumped over 20% this year and analysts expect them to fall next year, the margin is the last 12 months' (before: the average of 3 annual reports) | That pattern usually means a price moved, such as oil's, and margins move with it. Enbridge's sales rose 41% while its margin fell from 18% to 13%, so the old way gave C$75 a share, and this gives C$38. It applies to Exxon, Chevron, Enbridge, Suncor and Canadian Natural, and the page calls those values shaky | |
 | All of them | | **0.75** |
 
-The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 11 of the 45 are now above.
+The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 12 of the 45 are now above.
 A gap below has become normal. These are the middle values for US companies worth over $100 billion in the same test:
 
 | March of | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
@@ -266,17 +267,18 @@ Buybacks aren't added, because they split the same value over fewer shares after
 For each company we list its direct rivals and count how many of the four checks below each one passes (`--peers`). Share prices and P/E ratios play no part. The list holds the two or three that pass the most.
 A rival with one tick is only there when it's in the same business and few others pass two, such as Keurig Dr Pepper for Coca-Cola or AMD for NVIDIA. It counts for less.
 
-On Dec 24, 2026, 139 of the 153 peers passed at least two checks. Oracle, Netflix, AMD and GE have only one that does.
+On Dec 24, 2026, 172 of the 186 peers passed at least two checks. Oracle, Netflix, AMD and GE have only one that does.
 
 - **Apple:** Google (phones, 3 of 4) and Microsoft (computers, 2 of 4). Meta passed one check and sells ads, so it's out. Amazon passed two, but not on business.
 - **Microsoft, Google and Amazon:** each other, the three big cloud companies. Apple joins for Microsoft and Google, Costco for Amazon.
 - **Tesla:** GM, Toyota and BYD, the biggest maker of electric cars. All are over 5 times smaller, so nothing matches.
 - **Coca-Cola:** Pepsi, Monster and Keurig Dr Pepper, the other big US drinks companies.
+- **Canadian banks:** each other. They're so alike that nearly every pair passes all four.
 - **Shopify:** Amazon and eBay, where small shops can sell instead. MercadoLibre passed no check.
 
 A tick on the page needs the same industry on Yahoo Finance (or a place on our short list of direct rivals from other industries, `RIVALS` in `stockapp/tickers.py`), a size between half and twice,
 growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match, unless one company is more than 5 times the size of the other.
-On Dec 24, 2026, 19 of the 55 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
+On Dec 24, 2026, 20 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
 
 Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends in September 2028 for Apple and in December 2027 for Google, so comparing those would mix periods.
 For companies that report in another currency than they trade in, Yahoo mixes the two, so there we keep its own number.

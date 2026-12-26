@@ -104,9 +104,9 @@ with t_acc:
                 n = 2 if near else 1
                 rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.{n}f} to {np.expm1(x.high) * 100:+.{n}f}%", f"{np.expm1(x.actual) * 100:+.{n}f}%",
                              *(f"**{v:+.1f}%**" if k == x.reason else f"{v:+.1f}%" if v else "0%" for k, v in share.items())])
-            st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings days", "The rest"]).set_index("Ended"))
+            st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings", "The rest"]).set_index("Ended"))
             st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta at the time. The three parts add up to the real move."
-                       + (" 0% under earnings days means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
+                       + (" 0% under earnings means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
 
 # ================================================================== what makes the range wide
 with t_why:

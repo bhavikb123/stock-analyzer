@@ -76,8 +76,8 @@ with t_main:
         st.markdown(f"**The range was right {ev['caught'] * 100:.0f} times out of 100.** The goal is 80, because this is an 80% range."
                     + (" So it has been a little wider than it needed to be." if ev["caught"] > .82 else ""))
         st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
-                   "and hid what happened next. This is called a backtest, and the formula had never seen these years."
-                   + f" The worst of them was {worst}, at {new[worst] * 100:.0f} in 100. In the financial crisis of {worst_old} it was right only {old[worst_old] * 100:.0f} times."
+                   "and hid what happened next. This is called a backtest. The formula's numbers were set on older years only."
+                   + f" The worst of them was {worst}, at {new[worst] * 100:.0f} in 100. Ranges made in {worst_old}, just before the 2008 crash, were right only {old[worst_old] * 100:.0f} times."
                    + (" We only tested US companies, so for Canadian ones like this it's less certain." if is_canadian(T) else ""))
         st.page_link("views/track_record.py", label="See every test", icon=":material/arrow_forward:", icon_position="right")
     st.markdown(f"**Trust the range more than the median.** The median was typically {ev['middle_miss']:.0%} away from the real price, "
@@ -177,7 +177,7 @@ with t_main:
                     "Canada's government bond yield, from the Bank of Canada" if is_canadian(T) else "The 10-year US Treasury yield, from Yahoo Finance")
             st.table(pd.DataFrame([
                 ("Risk-free rate", bond),
-                ("Equity risk premium", f"Aswath Damodaran, NYU Stern, {IMPLIED_ERP.loc[:s.asof].index[-1]:%B %Y}"),
+                ("Equity risk premium", f"Aswath Damodaran, NYU Stern, {IMPLIED_ERP.loc[:s.asof].index[-1]:%B %Y}" + (". It's for the US market, and we use it for Canada too" if is_canadian(T) else "")),
                 ("Beta", f"Weekly returns against the {s.bench} over 2 years"),
                 ("Volatility", f"{T}'s daily prices. The 32% for a typical stock is the middle S&P 500 stock from 1996 to 2011"),
                 ("Past surprises", f"{T}'s daily prices from {f['window_start']:%b %Y} to {f['asof']:%b %Y}, adjusted for splits and dividends"),

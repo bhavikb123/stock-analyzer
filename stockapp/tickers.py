@@ -47,7 +47,11 @@ PEERS = {
     "NOW": ["WDAY", "CRM", "INTU"], "GS": ["MS", "JPM", "C"],
     # A few Canadian names, which you can type into the search box
     "RY.TO": ["TD.TO", "CM.TO", "BNS.TO"], "TD.TO": ["BNS.TO", "BMO.TO", "CM.TO"], "SHOP.TO": ["AMZN", "EBAY"],
-    "CNR.TO": ["CP.TO", "CSX", "UNP"], "ENB.TO": ["OKE", "KMI", "WMB"],
+    "CNR.TO": ["CP.TO", "CSX", "UNP"], "ENB.TO": ["OKE", "KMI", "WMB"], "BMO.TO": ["CM.TO", "BNS.TO", "TD.TO"],
+    "BNS.TO": ["CM.TO", "BMO.TO", "TD.TO"], "CM.TO": ["BNS.TO", "BMO.TO", "TD.TO"], "CP.TO": ["CNR.TO", "CSX", "UNP"],
+    "TRP.TO": ["WMB", "KMI", "ENB.TO"], "PPL.TO": ["KMI", "WMB", "OKE"], "SU.TO": ["CVE.TO", "IMO.TO", "CNQ.TO"],
+    "CNQ.TO": ["COP", "EOG", "SU.TO"], "BCE.TO": ["RCI-B.TO", "T.TO", "QBR-B.TO"], "ABX.TO": ["NEM", "GFI", "AEM.TO"],
+    "MFC.TO": ["GWO.TO", "SLF.TO", "PRU"],
 }
 
 # Direct rivals that Yahoo Finance files under different industries, and what they compete in. Judged by hand and kept short.
@@ -57,7 +61,7 @@ RIVALS = {frozenset(k.split()): v for k, v in {
     "AMZN SHOP.TO": "online shopping", "EBAY SHOP.TO": "online selling", "ORCL SAP": "business software", "ORCL CRM": "business software", "CSCO ANET": "network equipment",
     "JPM MS": "investment banking", "JPM GS": "investment banking", "GS C": "investment banking", "BAC USB": "everyday banking", "WFC USB": "everyday banking",
     "BRK-B CB": "insurance", "BRK-B PGR": "insurance", "BRK-B TRV": "insurance", "DIS CMCSA": "films and theme parks",
-    "PEP MDLZ": "snacks", "ABT DHR": "medical tests", "CAT CMI": "engines",
+    "CNQ.TO SU.TO": "oil sands", "MFC.TO SLF.TO": "life insurance", "PEP MDLZ": "snacks", "ABT DHR": "medical tests", "CAT CMI": "engines",
 }.items()}
 
 # Same company, two listings: the prices differ because the currencies differ.
@@ -67,6 +71,10 @@ CROSS_LISTED = {
     "SU.TO": "SU", "CNQ.TO": "CNQ", "BCE.TO": "BCE", "ABX.TO": "B", "MFC.TO": "MFC",
 }
 CROSS_LISTED.update({us: ca for ca, us in list(CROSS_LISTED.items())})
+
+# The US listing of a Canadian company has the same rivals.
+PEERS.update({us: PEERS[ca] for us, ca in CROSS_LISTED.items() if ca in PEERS and us not in PEERS})
+RIVALS.update({frozenset(CROSS_LISTED[t] if t.endswith(".TO") and t in CROSS_LISTED else t for t in k): v for k, v in list(RIVALS.items())})
 
 # Wikipedia article for each company. Every title was opened and checked by hand: a guess can land on the wrong page.
 WIKI = {

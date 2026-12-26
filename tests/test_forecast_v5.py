@@ -165,8 +165,8 @@ def test_the_pages_show_it():
     at.switch_page("views/track_record.py").run()
     said = " ".join(m.value for m in at.markdown)
     assert not at.exception and "right only **62 and 68 times in 100**" in said and "The main cause was" in said and "If only the market moved" in said and "News that hasn't happened" in said
-    table = next(t.value for t in at.table if "Earnings days" in t.value.columns)
-    pts = table[["Real move", "Market", "Earnings days", "The rest"]].map(lambda v: round(float(re.sub(r"[*%+]", "", v)) * 10))
+    table = next(t.value for t in at.table if "The rest" in t.value.columns)
+    pts = table[["Real move", "Market", "Earnings", "The rest"]].map(lambda v: round(float(re.sub(r"[*%+]", "", v)) * 10))
     assert (pts.iloc[:, 1:].sum(axis=1) == pts.iloc[:, 0]).all()
 
 

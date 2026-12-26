@@ -138,6 +138,24 @@ def test_alike_uses_the_same_four_checks_with_the_same_limits():
 
 # ---- DCF
 
+def test_a_jump_that_reverses_takes_sales_and_margin_from_the_same_months():
+    """Enbridge, 2026: sales up 41% on energy prices, next year down 14%. The old margin on the new sales doubled its value."""
+    s, co = statements(.05, .19), {"market_cap": 500e9, "shares": 1e9, "industry": "Oil & Gas Midstream", "op_margin": .125}
+    get = lambda nxt, first: dcf.default_inputs(s, co, .10, .045, nxt, 1.0, this_year={"growth": first, "avg": 0.0})  # noqa: E731
+    i, _, notes = get(-.14, .41)
+    assert notes["swing"] and i.margin_now == i.margin_target == .125
+    for nxt, first in ((.10, .41), (-.14, .05), (float("nan"), .41)):               # real growth, a small move or no forecast: as before
+        i, _, notes = get(nxt, first)
+        assert not notes["swing"] and i.margin_target == pytest.approx(.19)
+
+
+def test_every_company_we_name_has_peers_and_its_us_listing_shares_them():
+    from stockapp.tickers import CROSS_LISTED, NAMES, PEERS, WIKI
+    assert all(2 <= len(PEERS[t]) <= 3 for t in [*NAMES, *(t for t in WIKI if t.endswith(".TO"))])
+    assert PEERS["SU"] == PEERS["SU.TO"] and peers.rivalry({"ticker": "SHOP"}, {"ticker": "AMZN"}) == peers.rivalry({"ticker": "SHOP.TO"}, {"ticker": "AMZN"}) == "online shopping"
+    assert not any(t in PEERS[t] or CROSS_LISTED.get(t) in PEERS[t] for t in PEERS)
+
+
 def test_long_term_investments_belong_to_the_owners_unless_they_back_insurance():
     s = statements(.05, .30)
     s.loc["investments"] = 8e10
@@ -253,7 +271,7 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     monkeypatch.setattr(loaders, "peer_list", lambda s, standard=False: ["B"])
     monkeypatch.setattr(loaders, "peer_prices", lambda s, standard=False: None)
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
-    monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False}))
+    monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False, "swing": False}))
     monkeypatch.setattr(loaders, "low_rate", lambda s, standard=False: False)
     monkeypatch.setattr(loaders, "dcf_inputs", lambda s, standard=False: SimpleNamespace(margin_now=.2, margin_target=.2))
     s = SimpleNamespace(price=100.0, is_bank=industry != "Chips", company={"industry": industry}, ticker="A")

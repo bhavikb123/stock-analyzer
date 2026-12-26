@@ -288,12 +288,21 @@ def consumer_prices(s: Stock) -> pd.Series | None:
 
 def dividend_yield(s: Stock) -> float:
     """The same yield the Dividends page shows. 0 if it pays none."""
-    d = dividends(s)
-    if d is None:
-        y = (s.company or {}).get("div_yield")
+    return _yield(s.company, dividends(s), s.price, s.asof)
+
+
+def _yield(company: dict | None, paid: pd.Series | None, price: float, asof) -> float:
+    """The latest payment × payments a year. Yahoo's own figure is the fallback: it can already count a raise that hasn't been paid yet."""
+    if paid is None:
+        y = (company or {}).get("div_yield")
         return y if ok(y) else 0.0
-    a = analyse(d, s.price, s.asof)
+    a = analyse(paid, price, asof)
     return a["yield"] if a else 0.0
+
+
+def peer_yield(s: Stock, p: dict) -> float:
+    """A peer's dividend yield, worked out like the company's own."""
+    return _yield(p, sample_data()["dividends"].get(p["ticker"]) if s.sample else _quiet("dividends", p["ticker"], live_dividends), p["price"], s.asof)
 
 
 def real_prices(s: Stock) -> pd.Series:
@@ -625,6 +634,14 @@ def low_rate(s: Stock, standard: bool = False) -> bool:
     return not s.is_bank and can_value(s) is None and dcf_inputs(s, standard).wacc - dcf_rate(s) < .02
 
 
+def why_low(s: Stock) -> str:
+    """Why the discount rate is so low, in half a sentence."""
+    debt = 1 - dcf_setup(s)[1]["equity_weight"]
+    why = [f"the stock has barely followed the market lately (measured beta {s.beta_raw:.2f})" if abs(s.beta_raw) < .25 else f"the stock moves less than the market (measured beta {s.beta_raw:.2f})"] if s.beta_raw < .75 else []
+    why += [f"{debt:.0%} of its money is debt, which costs less than shareholders' money"] if debt > .25 else []
+    return "because " + " and ".join(why) if why else f"because bond yields are only {dcf_rate(s):.1%}"
+
+
 APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
 
 
@@ -648,6 +665,10 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool =
         shaky.append("Peers aren't counted, because an average needs at least two." if len(names) < 2 else
                      "Peers aren't counted, because fewer than two of them are anything like it." if got and got[0]["Forward P/E"].iloc[1:].notna().sum() > 1 else
                      "Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
+    if s.company and not names and mine.get("Peer multiples") and "Cash flow model" in share:
+        shaky.append(f"We have no peers for {s.ticker} yet, so this is the {'excess return model' if s.is_bank else 'DCF'} alone. You can add some on the Peer comparison tab.")
+    if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["swing"]:
+        shaky.append(f"Its sales jumped this year and analysts expect some of that to reverse. Prices like oil's do that, and nobody can forecast them well.")
     if len(used) > 1 and max(used) / min(used) > APART:
         jump = ""
         if "Cash flow model" in share and not s.is_bank and (i := dcf_inputs(s, standard)).margin_now > 0 and i.margin_target > i.margin_now * 1.4:
@@ -656,7 +677,7 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool =
     if not none and not 1 / far < fair / s.price < far:
         shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer to it.")
     if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s, standard):
-        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s, standard).wacc:.1%}, close to a government bond's {dcf_rate(s):.1%}, because the stock has barely followed the market. That pushes it up.")
+        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s, standard).wacc:.1%}, close to a government bond's {dcf_rate(s):.1%}, {why_low(s)}. That pushes it up.")
     if fair > s.price * 1.5 and not none:
         mild.append(f"It's {fair / s.price - 1:.0%} above the price, so buyers see a risk that these methods don't.")
     if lonely:
@@ -695,7 +716,7 @@ def rate_stock(s: Stock, standard: bool = False) -> pd.DataFrame | None:
     """Every metric with its score, on the user's scale or the standard one."""
     if not s.company:
         return None
-    return scorecard.rate(s.company, s.statements, s.prices, s.market, s.beta, s.fx, None if standard else scale())
+    return scorecard.rate({**s.company, "div_yield": dividend_yield(s)}, s.statements, s.prices, s.market, s.beta, s.fx, None if standard else scale())
 
 
 def judge(s: Stock) -> tuple[float, str, list[str], int]:
@@ -744,6 +765,8 @@ def measure_many(sample, tks: tuple, day) -> dict:
             continue
         mk = m if sample else live_prices(benchmark_for(t)[0])
         fx = 1.0 if c["report_currency"] == c["currency"] else maybe(live_fx, c["report_currency"], c["currency"], default=float("nan"))
+        paid = D["dividends"].get(t) if sample else _quiet("dividends", t, live_dividends)
+        c = {**c, "div_yield": _yield(c, paid, float(px[t].iloc[-1]), px[t].index[-1])}
         out[t] = (c["name"], dcf.is_financial(c), scorecard.measure(c, f.get("statements"), px[t], mk, adjusted_beta(raw_beta(px[t], mk)), fx))
     bar.empty()
     return out

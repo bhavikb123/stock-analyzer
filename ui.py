@@ -65,7 +65,10 @@ CSS = """<style>
   [class*="st-key-twoup"] [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {display: none;}
   [class*="st-key-twoup"] .big {font-size: 1.3rem;}
 }
-@media (max-width: 640px) { .katex-display { font-size: .74em; } }
+@media (max-width: 640px) {
+  .katex-display { font-size: .74em; }
+  [data-testid="stTable"] :is(th, td) {padding: .3rem .25rem !important; font-size: .74rem !important;}
+}
 </style>"""
 
 
@@ -180,6 +183,8 @@ def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str]
         clock = time.time()
         m = st.session_state.get(group) or {"now": {n: st.session_state.get(f"keep_{k}", start[n]) for n, k in keys.items()}, "held": [], "base": None, "was": {}}
         new = st.session_state[f"keep_{keys[name]}"]
+        # Two quick moves can arrive together. The other one has its own turn after this, so leave its slider alone until then.
+        waiting = {n for n, k in keys.items() if n != name and st.session_state.get(f"keep_{k}", start[n]) != m["now"][n]}
         # When someone moves two sliders quickly, the browser still sends the old value of a slider we just moved. That isn't a choice, so skip it.
         if not (m["held"][:1] != [name] and new != m["now"][name] and clock - m["was"].get((name, new), 0) < ECHO):
             # While one slider keeps moving, share out from where the others stood when it started. Going step by step would let rounding pile up.
@@ -193,7 +198,7 @@ def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str]
         else:
             back = {name: m["now"][name]}       # only this one: another slider may be moving, and its own turn comes next
         for n, v in back.items():
-            if st.session_state.get(f"keep_{keys[n]}") != v:        # setting a slider that's still moving would make it jump back
+            if n not in waiting and st.session_state.get(f"keep_{keys[n]}") != v:        # setting a slider that's still moving would make it jump back
                 st.session_state[f"keep_{keys[n]}"] = v
 
     def reset():

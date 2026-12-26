@@ -118,6 +118,8 @@ def test_the_verdict_is_one_sentence_and_at_most_two_facts():
     status, say, facts = dv.verdict(a, {**base, "of_profit": .35, "of_cash": .5, "net_debt": 1.0}, False, NOW)
     assert status == "ok" and "35 cents of each $1 of profit" in say and "50 cents" in say and facts == ["It hasn't been cut in the last 10 years."]
     assert dv.verdict(a, {**base, "of_profit": .5, "of_cash": 1.3, "net_debt": 1.0}, False, NOW)[0] == "watch"          # Coca-Cola's kind of year
+    say, facts = dv.verdict(a, {**base, "profit": 100.0, "cfo": 164.0, "fcf": 41.0, "of_profit": 1.1, "of_cash": 2.65, "net_debt": 1.0}, False, NOW)[1:]
+    assert "$1.10 of each $1 of profit and $2.65 of each $1 of free cash flow. That's more than it earned" in say and "capital spending" in facts[0]       # Enbridge
     status, say, facts = dv.verdict(a, {**base, "profit": -1.0, "of_profit": math.nan, "fcf": -1.0, "of_cash": math.nan, "net_debt": 6.0}, False, NOW)
     assert status == "watch" and "lost money" in say and len(facts) == 2
     assert "free cash flow" not in dv.verdict(a, {**base, "of_profit": .5, "of_cash": 9.0}, True, NOW)[1]                 # means nothing for a bank

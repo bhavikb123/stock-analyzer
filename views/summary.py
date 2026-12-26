@@ -129,7 +129,8 @@ with a:
         fig.update_yaxes(ticksuffix="%")
         show(style(fig, f"Beat the estimate in {int((recent['surprise_pct'] > 0).sum())} of the last {len(recent)} reports", 270, legend=False))
         if now["eps_estimate"] > 0:
-            equation((f"Real EPS, {now['report_date']:%b %Y}", money(now["eps_reported"], eps_cur)), "÷", ("Average estimate", money(now["eps_estimate"], eps_cur)), "− 1 =",
+            eps = lambda x: money(x, eps_cur) if money(now["eps_reported"], eps_cur) != money(now["eps_estimate"], eps_cur) else money(x, eps_cur).split("$")[0] + f"${x:.3f}"  # noqa: E731
+            equation((f"Real EPS, {now['report_date']:%b %Y}", eps(now["eps_reported"])), "÷", ("Average estimate", eps(now["eps_estimate"])), "− 1 =",
                      ("Surprise", f"{now['surprise_pct']:+.0f}%"))
             if eps_cur != s.cur:
                 st.caption(f"EPS is in {eps_cur}, the currency of its accounts.")

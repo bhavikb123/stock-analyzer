@@ -14,7 +14,7 @@ if stock.statements is None:
 s, fin, T = stock.statements, stock.is_bank, stock.ticker
 rc = (stock.company or {}).get("report_currency") or stock.cur
 ICON = {"ok": ":green[:material/check_circle:]", "watch": ":orange[:material/warning:]", "na": ":gray[:material/help:]"}
-every = fundamentals.statement_checks(s, fin, stock.cost_equity)
+every = fundamentals.statement_checks(s, fin, stock.cost_equity, stock.cur == "CAD")
 res = [r for r in every if r["kind"] == fundamentals.MATTERS]
 known = [r for r in res if r["status"] != "na"]
 
