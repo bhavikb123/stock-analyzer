@@ -255,3 +255,12 @@ def test_fair_value_blend():
     fair, share = peers.blend(v, {"a": 3, "b": 1, "c": 6})
     assert fair == pytest.approx(87.5) and share == {"a": 0.75, "b": 0.25}
     assert np.isnan(peers.blend(v, {"c": 5})[0])
+
+
+def test_a_month_with_a_report_swings_more_and_one_without_swings_less():
+    z = np.random.default_rng(1).standard_t(5, 700)
+    width = lambda h, steps, m: np.diff(np.percentile(simulate(z, .08, .3, h, 20000, steps, m, 3, False), [10, 90]))[0]  # noqa: E731
+    plain = width(21, [], 1.0)
+    assert width(21, [10], 3.0) > plain * 1.08 and width(21, [], 3.0) < plain * .97
+    # Three such months with one report in all add up to the volatility we asked for
+    assert (width(21, [10], 3.0) ** 2 + 2 * width(21, [], 3.0) ** 2) / 3 == pytest.approx(plain ** 2, rel=.05)

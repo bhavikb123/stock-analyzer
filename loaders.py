@@ -12,7 +12,7 @@ import streamlit as st
 
 from stockapp import backtest as bt
 from stockapp import dcf, fundamentals, peers as comps, risk, scorecard
-from stockapp.dividends import analyse, share_prices
+from stockapp.dividends import afford, analyse, share_prices
 from stockapp.market import CPI, erp_asof, rate_asof
 from stockapp.model import RANGES, ModelConfig, adjusted_beta, capm, forecast, raw_beta
 from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
@@ -457,9 +457,18 @@ def can_value(s: Stock) -> str | None:
     return None
 
 
+def dcf_rate(s: Stock) -> float:
+    """The bond yield in the currency of the cash flows. Shopify trades in Canadian dollars but earns and reports in US ones."""
+    if s.sample or s.cur == "USD" or (s.company or {}).get("report_currency") != "USD":
+        return s.rate
+    us = maybe(live_rates, False)
+    return s.rate if us is None else rate_asof(us, s.asof)
+
+
 def dcf_setup(s: Stock):
     """(starting inputs, WACC parts, notes) from the company's own numbers."""
-    return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx, s.asof,
+    rate = dcf_rate(s)
+    return dcf.default_inputs(s.statements, s.company, capm(rate, s.beta, s.erp), rate, s.analyst.get("growth", float("nan")), s.fx, s.asof,
                               ((s.analyst.get("estimates") or {}).get("revenue") or {}).get("0y"), balance(s))
 
 
@@ -479,7 +488,8 @@ def dcf_inputs(s: Stock, standard: bool = False):
 
 
 def bank_defaults(s: Stock) -> dict:
-    b, pay = s.statements.iloc[:, -1], s.company["payout"]
+    b, paid = s.statements.iloc[:, -1], afford(s.statements)
+    pay = paid["of_profit"] if paid else s.company["payout"]           # the same one as on the Dividends page
     newest = balance(s)
     if newest is not None and newest.name > b.name:
         b = newest.reindex(b.index).fillna(b).rename(newest.name)       # fillna keeps the values, not the date
@@ -487,7 +497,7 @@ def bank_defaults(s: Stock) -> dict:
     return {"book": float(b["equity"] - (pref if ok(float(pref)) else 0)) / s.company["shares"] * s.fx, "date": year,
             "age": max((s.asof - year).days / 365.25, 0.0) if isinstance(year, pd.Timestamp) else 0.0,
             "roe": round(float(np.clip(fundamentals.roe(s.statements), 0, 0.35)) * 100, 1),
-            "pay": float(round(np.clip(pay, 0, 1) * 20) * 5) if ok(pay) else 35.0,
+            "pay": float(round(np.clip(pay, 0, 1) * 100)) if ok(pay) else 35.0,
             "ke": round(s.cost_equity * 100, 1)}
 
 
@@ -597,7 +607,7 @@ def blended(s: Stock, standard: bool = False) -> tuple[float, dict, dict]:
 
 def low_rate(s: Stock) -> bool:
     """Is the discount rate within 2 points of a safe bond's? That comes from a beta near zero, which may not last."""
-    return not s.is_bank and can_value(s) is None and dcf_inputs(s).wacc - s.rate < .02
+    return not s.is_bank and can_value(s) is None and dcf_inputs(s).wacc - dcf_rate(s) < .02
 
 
 APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
@@ -627,10 +637,23 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, li
     if not none and not 1 / far < fair / s.price < far:
         shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer.")
     if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s):
-        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s).wacc:.1%}, close to a government bond's {s.rate:.1%}, because the stock has barely followed the market. That pushes it up.")
+        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s).wacc:.1%}, close to a government bond's {dcf_rate(s):.1%}, because the stock has barely followed the market. That pushes it up.")
+    if fair > s.price * 1.5:
+        mild.append(f"It's {fair / s.price - 1:.0%} above the price, so buyers see a risk that these methods don't.")
     if lonely:
         mild.append(comps.why_not_close(s.company, load_peers(s, peer_list(s))))
     return "none" if none else "shaky" if shaky else "rough", [x for x in none + shaky + mild if x]
+
+
+def trust(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[str]]:
+    """fair_note, except that the user's own settings can't earn more trust than ours. Leaving out a method adds no evidence."""
+    level, why = fair_note(s, fair, share, values)
+    if level in ("rough", "shaky") and "fair value" in own_settings(s) and ok((ours := blended(s, standard=True))[0]):
+        order = ("rough", "shaky", "none")
+        base = fair_note(s, *ours)[0]
+        if base in order and order.index(base) > order.index(level):
+            return "shaky", ["With our standard settings it's " + ("shaky too" if base == "shaky" else "not reliable at all") + ", and changing the settings adds no evidence.", *why]
+    return level, why
 
 
 # ------------------------------------------------------------------ scorecard

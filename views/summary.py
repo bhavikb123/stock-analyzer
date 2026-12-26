@@ -51,7 +51,7 @@ big, note = money(fair, s.cur), "not enough data"
 if not ok(fair) and "fair value" in own and ok(plain := loaders.blended(s, standard=True)[0]):
     note = f"Your settings can't work together. Press Reset above. Our standard gives {money(plain, s.cur)}."
 if ok(fair):
-    level, reasons = loaders.fair_note(s, fair, share, values)
+    level, reasons = loaders.trust(s, fair, share, values)
     gap = fair / s.price - 1
     note = f"{pct(gap, 0, True)} against today's price. "
     if level == "none":
@@ -161,10 +161,11 @@ with b:
             stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now", big=True)
         if rt and sum(rt.values()):
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
-            st.caption(f"Both lean positive: {RATINGS_MIX['buy']:.0%} of ratings on S&P 500 stocks are buys and only {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})), and targets tend to be too high."
+            st.caption(f"Both lean positive: {RATINGS_MIX['buy']:.0%} of ratings on S&P 500 stocks are buys and only {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})), and [targets tend to be too high](https://www.nber.org/digest/apr03/information-equity-analyst-reports)."
                        + (" A buy with a target this close to the price can mean the price has moved since they set it." if tg.get("mean") and "buy" in consensus(rt).lower() and 0 <= tg["mean"] / s.price - 1 < .05 else ""))
-        st.markdown("**What they look at, and why it matters**")
         insurer = "insurance" in ((c or {}).get("industry") or "").lower()
+        st.markdown("**How an estimate is made:** they forecast " + ("income, then take off costs, losses and tax" if s.is_bank else "sales, then take off costs, interest and tax") + ". What's left is profit, and profit ÷ number of shares = the **EPS estimate**.")
+        st.markdown("**What they look at, and why it matters**")
         st.markdown("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
                     "Loans, the interest margin and credit losses decide most of a bank's profit, so they matter most." if s.is_bank else
                     "Profit is sales × margin, so those two drive most of an estimate.")
@@ -184,20 +185,19 @@ with b:
         ]),
             ("Number of shares", "Fewer shares means more profit for each one"),
         ], columns=["Factor", "Why"]).set_index("Factor"))
-        if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
-            st.markdown("**What P/E are they counting on?** Divide the target by the profit they expect.")
-            equation(("Average target", money(tg["mean"], s.cur), "a year from now"), "÷",
-                     ("EPS estimate", money(nxt["avg"], s.cur), f"for the year to {c['last_year_end'] + pd.DateOffset(years=2):%b %Y}" if pd.notna(c.get("last_year_end")) else "next financial year"), "=",
-                     ("P/E they count on", f"{tg['mean'] / nxt['avg']:.1f}x"))
-            if ok(c["pe_fwd"]):
-                st.caption(f"The forward P/E above, {times(c['pe_fwd'])}, is different. It uses today's price and the profit of the next 12 months.")
-        elif tg.get("mean") and eps_cur != s.cur:
-            st.caption(f"The estimates are in {eps_cur} and the target is in {s.cur}, so we don't divide one by the other here.")
-        with st.expander("Where these numbers come from"):
-            st.markdown(("Income minus costs, losses and tax" if s.is_bank else "Sales minus costs, interest and tax") + " gives profit. Divided by the number of shares, that's the **EPS estimate**. "
-                        "Many analysts then multiply it by the **P/E ratio** they think is fair, and others use a **DCF**.")
+        with st.expander("From estimate to price target"):
+            st.markdown("Many analysts multiply the EPS estimate by the **P/E ratio** they think is fair. Others use a **DCF**.")
+            if tg.get("mean") and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and eps_cur == s.cur:
+                st.markdown("**What P/E are they counting on?** Divide the target by the profit they expect.")
+                equation(("Average target", money(tg["mean"], s.cur), "a year from now"), "÷",
+                         ("EPS estimate", money(nxt["avg"], s.cur), f"for the year to {c['last_year_end'] + pd.DateOffset(years=2):%b %Y}" if pd.notna(c.get("last_year_end")) else "next financial year"), "=",
+                         ("P/E they count on", f"{tg['mean'] / nxt['avg']:.1f}x"))
+                if ok(c["pe_fwd"]):
+                    st.caption(f"The forward P/E above, {times(c['pe_fwd'])}, is different. It uses today's price and the profit of the next 12 months.")
+            elif tg.get("mean") and eps_cur != s.cur:
+                st.caption(f"The estimates are in {eps_cur} and the target is in {s.cur}, so we don't divide one by the other here.")
             if ok(nxt.get("numberOfAnalysts", float("nan"))):
-                st.markdown(f"The EPS estimate is the average of {nxt['numberOfAnalysts']:.0f} analysts. The P/E is the target ÷ that estimate, so it's what they pay for each \\$1 of expected profit, on average.")
+                st.markdown(f"The EPS estimate is the average of {nxt['numberOfAnalysts']:.0f} analysts. ")
             if tg.get("low") and tg.get("high"):
                 st.markdown(esc(f"They don't agree: targets run from {money(tg['low'], s.cur)} to {money(tg['high'], s.cur)}. The average hides that."))
             st.caption("Averages come from Yahoo Finance. Targets are often wrong, and analysts may change them after the price has already moved.")

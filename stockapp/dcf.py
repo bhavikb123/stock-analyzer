@@ -181,8 +181,8 @@ TYPICAL_RATIO = 0.74      # value over price for the middle one of the 45 non-ba
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20
-# What big US companies earned on new money 6 to 10 years later, near the low end of what the filings show:
-# 19% to 36% with margins above 20%, and 13% to 23% with lower ones (research/README.md).
+# What big US companies earned on new money 6 to 10 years later, a little above the low end of what the filings show:
+# 18% to 32% with margins above 20%, and 13% to 24% with lower ones (research/README.md).
 LASTING_RETURN = {"high": 0.20, "other": 0.15}
 
 

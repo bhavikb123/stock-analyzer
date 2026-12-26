@@ -145,7 +145,8 @@ def simulate(z: np.ndarray, annual_return: float, vol: float, horizon: int, n_si
     z = (z - z.mean()) / z.std()
     size = np.ones(horizon)
     size[[e - 1 for e in e_steps if 1 <= e <= horizon]] = e_mult
-    size /= np.sqrt(np.mean(size**2)) if horizon >= 63 else 1.0      # `vol` already includes earnings days
+    # `vol` already includes earnings days, about one in every 63. So a month with a report swings more than usual, and one without swings less.
+    size /= np.sqrt(np.mean(size**2) if horizon >= 63 else (62 + e_mult**2) / 63)
     s = vol / np.sqrt(TRADING_DAYS) * size
     # minus half the variance: keeps the AVERAGE price growing at the expected return
     steps = np.log1p(annual_return) / TRADING_DAYS - 0.5 * s**2 + s * rng.choice(z, (n_sims, horizon))

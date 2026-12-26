@@ -115,7 +115,7 @@ def test_the_most_alike_peers_count_for_the_most():
 
 def test_it_says_what_keeps_the_closest_peer_from_matching():
     me = company(ticker="ME")
-    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9), company(ticker="C", industry="Oil", rev_growth=.5)]) == "Even its closest peer, B, is about 9 times bigger."
+    assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9), company(ticker="C", market_cap=900e9, industry="Oil", rev_growth=.5)]) == "Even its closest peer, B, is about 9 times bigger."
     assert peers.why_not_close(me, [company(ticker="B", market_cap=900e9, op_margin=.1)]) == "Even its closest peer, B, differs in size and profit margin."
 
 
@@ -275,6 +275,18 @@ def test_a_value_far_from_the_price_needs_a_close_peer(monkeypatch):
     for close, fair, level in ((True, 195, "shaky"), (False, 195, "none"), (False, 150, "rough")):
         monkeypatch.setattr(loaders, "has_close_peer", lambda s, c=close: c)
         assert loaders.fair_note(s, fair, {"Peer multiples": 1.0}, {"Peer multiples": fair})[0] == level
+
+
+def test_our_own_settings_set_the_limit_for_trust(monkeypatch):
+    """Leaving out a method can bring the value closer to the price, but it adds no evidence."""
+    import loaders
+    monkeypatch.setattr(loaders, "blended", lambda s, standard=False: ("ours", {}, {}) if standard else None)
+    monkeypatch.setattr(loaders, "ok", lambda x: True)
+    for mine, ours, own, want in (("rough", "shaky", True, "shaky"), ("shaky", "none", True, "shaky"), ("rough", "rough", True, "rough"), ("shaky", "rough", True, "shaky"), ("rough", "shaky", False, "rough")):
+        monkeypatch.setattr(loaders, "own_settings", lambda s, o=own: ["fair value"] if o else [])
+        monkeypatch.setattr(loaders, "fair_note", lambda s, fair, share, v, a=mine, b=ours: (b if fair == "ours" else a, ["why"]))
+        level, why = loaders.trust(None, 1, {}, {})
+        assert level == want and (len(why) == 2) == (own and mine != ours and ours != "rough")
 
 
 def test_debt_and_cash_come_from_the_newest_quarter():

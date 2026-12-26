@@ -89,13 +89,15 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
         if abs(g) < .5:
             out.append(f"{a} about as fast as {peer}." if c == "Revenue growth" else f"{a} about as much {of[c]} as {peer} ({c.lower()}).")
             continue
-        out.append(f"{a} **{abs(g):.0f} points {up if g > 0 else down}** than {peer}."
-                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} cents {up if g > 0 else down}** {of[c]} than {peer} ({c.lower()}).")
+        n = "point" if c == "Revenue growth" else "cent"
+        n += "s" * (round(abs(g)) != 1)
+        out.append(f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** than {peer}."
+                   if c == "Revenue growth" else f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** {of[c]} than {peer} ({c.lower()}).")
     if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
         better, dear = sum(g > 0 for g in gap.values()), me[lab] > med[lab]
         it = "return on equity" if bank else "margin"
         out.append({(True, 2): f"So buyers pay more, and get faster growth and a higher {it} for it.",
-                    (True, 0): f"So buyers pay more even though growth is slower and {it} is lower. Something else has to explain it, such as steadier profit or a trusted brand.",
+                    (True, 0): f"So buyers pay more even though growth is slower and {it} is lower. Something else has to explain it, such as steadier profit or lower risk.",
                     (False, 2): f"So buyers pay less even though growth and {it} are better. That can mean they don't expect it to last.",
                     (False, 0): f"So buyers pay less, which fits its slower growth and lower {it}."}
                    .get((bool(dear), better), f"It's better on one and worse on the other, so growth and {it} alone don't settle which should cost more."))
@@ -150,7 +152,7 @@ def is_close(company: dict, peer: dict) -> bool:
 
 def why_not_close(company: dict, peers: list[dict]) -> str:
     """What keeps the most alike peer from being a close match. Empty if a number is missing, because then we can't tell."""
-    p = max(peers, key=lambda q: (ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
+    p = max(peers, key=lambda q: (votes(company, q), ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
     size = times_size(company, p)
     if ticks(company, p) >= CLOSE:
         bigger = p.get("cap_common", p["market_cap"]) > company["market_cap"]

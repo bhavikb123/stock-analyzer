@@ -16,7 +16,7 @@ python research/forecast_study.py            # tests the app's formula on 2013 o
 - Direction: `10-year bond yield + beta × equity risk premium` (CAPM).
 - Swings: `recent^0.5 × year^0.2 × 32%^0.3`, a weighted geometric average. *Recent* is the stock's volatility over the last 3 months,
   *year* is its last 12 months, and 32% is typical for a large US stock in 1996 to 2011.
-- Shape: 5,000 futures built from the stock's own past daily surprises, with bigger moves on earnings days.
+- Shape: 5,000 futures built from the stock's own past daily surprises, with bigger moves on earnings days (tested separately, below).
 
 **Why this one.** Every choice was made on forecasts from 1996 to 2010, which had all played out by the end of 2011.
 Only then was the formula tested on 2013 onward. Forecasts are for companies that were in the S&P 500 on that date, not today's winners.
@@ -83,6 +83,19 @@ The older years are in brackets, and there the one-year 95% range was slightly o
 | 3 months | 53.1% (53.4%) | 84.0% (83.0%) | 96.2% (94.6%) |
 | 6 months | 55.7% (53.3%) | 84.4% (82.4%) | 96.0% (94.7%) |
 | 1 year | 52.1% (50.3%) | 84.3% (81.0%) | 95.8% (93.7%) |
+
+**Earnings days.** Free earnings dates don't go back far enough for the study above, so it leaves them out. We tested that part on the app's 50 companies from 2019 to 2026
+(`forecast_study.py earnings`). They're today's winners, so only compare the columns with each other.
+
+| Range | Forecasts | Held, without earnings days | Held, with them | Score |
+|---|---|---|---|---|
+| 1 month, with a report in it | 1,349 | 79.8% | 82.9% | 0.2% better |
+| 1 month, no report | 3,201 | 85.2% | 82.1% | 0.3% better |
+| 3 months | 1,550 | 82.1% | 81.6% | the same |
+| 1 year | 350 | 77.1% | 77.1% | the same |
+
+So they hardly change the average result, but a month with a report gets a wider range and a month without one a narrower range, and both come closer to 80%. Expected volatility already
+includes about one report every 63 trading days, so that much is taken out first. Before December 2026 the app didn't do that for one-month ranges, and they were too wide when a report was coming (85.9%).
 
 **The financial crisis.** The averages hide the worst case. One-year forecasts made in 2007 and 2008 held the real price only 62.1% and 67.7% of
 the time (264 and 263 forecasts), and six-month ones made in 2008 only 59.3%. About 36% and 30% of the prices ended *below* the one-year range, and 2% above it,
@@ -225,7 +238,7 @@ though it also owns railways and factories, so treat its value with extra care.
 | Change | Why | Middle value ÷ price, 45 non-banks |
 |---|---|---|
 | Version 4 | | 0.56 |
-| Return on new money after year 10 starts at 15%, or 20% with margins above 20% (before: 3 points above the discount rate, at least 10%) | Six to ten years on, big companies earned 13% to 23%, and 19% to 36% with high margins. The ranges depend on how missing takeover figures are treated. We start near the low end, because failed companies are missing | 0.61 |
+| Return on new money after year 10 starts at 15%, or 20% with margins above 20% (before: 3 points above the discount rate, at least 10%) | Six to ten years on, big companies earned 13% to 24%, and 18% to 32% with high margins. The ranges depend on how missing takeover figures are treated. We start a little above the low end, because failed companies are missing. Starting at 18% instead of 20% would lower Apple's DCF by about 1.5% | 0.61 |
 | Time since the last annual report now counts | A report can be a year old, and the old version discounted as if it came out today | 0.58 |
 | Both | | 0.64 |
 | It starts from this year's expected sales. Before, next year's growth was applied to the last annual report, so this year's own growth was never counted | Analysts expected NVIDIA's sales to grow 96% this year and 72% next year. Only the 72% was used, and a year too early | |

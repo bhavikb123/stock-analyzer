@@ -86,15 +86,6 @@ if not fin:
         b.html(f"<div class='eq' style='display:grid;grid-template-columns:repeat({len(yrs)},minmax(0,1fr))'>{cells}</div>")
     for n, (term, why) in KEY.items():
         row(n, term, why)
-    MORE = {"Cash conversion": ("cash_conv", "Operating cash for each $1 of profit."),
-            "Interest coverage": ("interest_cov", "How many times operating profit could pay the interest."),
-            "Net debt / EBITDA": ("net_debt", "Years of EBITDA it would take to pay off its debt, after using its cash. Below zero means more cash than debt."),
-            "Diluted shares": ("eps", "Shares outstanding, including ones promised to staff."),
-            "Stock pay / revenue": ("sbc", "How much of sales goes to staff as shares.")}
-    with st.expander("More ratios"):
-        for n, (term, why) in MORE.items():
-            if r.loc[n].notna().any():
-                row(n, term, why)
 
 # ================================================================== the stock's own risk
 b = fundamentals.beta_parts(stock.prices, stock.market)

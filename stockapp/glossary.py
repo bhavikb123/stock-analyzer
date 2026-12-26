@@ -167,13 +167,6 @@ TERMS = {
         'why': 'Banks run mostly on other people\'s money. The cushion is how much they can lose before the owners have nothing left.',
         'watch': "It isn't the official ratio, called CET1, which counts riskier loans more. Banks publish that one every quarter.",
     },
-    'sbc': {
-        'term': 'Stock pay / revenue',
-        'group': 'Financial statements',
-        'what': 'Shares given to employees as pay, as a percentage of sales.',
-        'why': "It's a real cost to owners, even though no cash leaves the company.",
-        'watch': 'Free cash flow leaves it out, so companies that pay heavily in shares look richer than they are.',
-    },
     # Valuation
     'pe': {
         'term': 'P/E ratio',
@@ -236,7 +229,7 @@ TERMS = {
         'term': 'Discounted cash flow (DCF)',
         'group': 'DCF',
         'what': 'A way to value a company by adding up the cash it should make in the future, then discounting it, because cash you get later is worth less than cash today.',
-        'why': "It values the business itself, not the mood of the market. It's the standard method in finance.",
+        'why': "It values the business itself, not the mood of the market. It's a standard method in finance.",
         'watch': 'Small changes in the assumptions move the answer a lot, so look at the range of cases, not one number.',
     },
     'fcf': {

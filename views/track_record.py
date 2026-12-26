@@ -133,6 +133,9 @@ with t_why:
                         f"The rest comes from {rest}, and owning many different companies cancels most of that out."))
         if fund and pc["sector"] == 0:
             st.caption(f"Once the market is counted, {T} hasn't moved together with the rest of its sector lately, so the sector gets 0%.")
+        if pc["market"] >= 5:
+            st.caption(f"Beta says how far {T} moves when the market moves. This chart says how much of its movement the market explains."
+                       + (f" {T} is part of the index, so we take it out before comparing. That makes the market's share lower than the correlation on Financials suggests." if mine_in[0] > .02 else ""))
         with st.expander("How this is measured"):
             st.markdown(f"We compare {T}'s weekly moves over 2 years with the {s.bench}'s" + (f", and then with its sector's fund, {fund[0]}. The sector only gets what the market doesn't already explain." if fund else "."))
             if max(mine_in) > 0:
@@ -144,6 +147,7 @@ with t_why:
             label("Earnings days", None, heading=True)
             st.markdown(f"{T} has moved about **{big:.1f} times as much** on earnings days as on a normal day. So {days} of the 252 trading days ahead carry about "
                         f"**{risk.report_day_share(days, big, 252):.0%}** of the swings in our forecast.")
+            st.caption(f"The big accuracy test leaves earnings days out, because old dates aren't free. In a separate test on 50 companies since 2019 they hardly changed the result. [See the study]({loaders.STUDY}).")
 
     label("Does it work for risky stocks too?", "volatility", heading=True)
     R = ev["252"]["by_risk"]

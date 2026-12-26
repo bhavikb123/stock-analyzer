@@ -31,8 +31,9 @@ answer(f"In {in_h}, one share of {s.name} will most likely be worth <b>{money(lo
        + (f" You'd also get about {money(f['dividends'], cur)} in dividends." if horizon == 252 and f["dividends"] else ""))
 st.caption(f"This comes from a Monte Carlo simulation: we play out {len(f['endings']):,} possible futures, and 8 in 10 ended in this range.{' This uses your own formula.' if custom else ''}")
 
-if loaders.rosy(s, horizon):
-    st.warning(loaders.rosy(s, horizon) + (" In our tests, betting that the past return repeats did worst of all." if W["past"] else ""))
+with st.container():            # always here, so the tabs below don't jump back to the first one when the warning comes or goes
+    if loaders.rosy(s, horizon):
+        st.warning(loaders.rosy(s, horizon) + (" In our tests, betting that the past return repeats did worst of all." if W["past"] else ""))
 
 t_main, t_analysts, t_yours, t_risk = st.tabs(["Forecast", "Analyst expectations", "Your formula", "Risk"])
 
@@ -100,12 +101,10 @@ with t_main:
     show(fig, "The 50% range is narrow and often wrong. The 95% range is rarely wrong, and too wide to say much.")
     short = [n for n in RANGES if ev["levels"][str(n)] < n / 100 - .005]
     older = ev["older"]
-    short_old = [n for n in RANGES if older["levels"][str(n)] < n / 100 - .005]
     st.markdown("So 80% leaves out the most extreme 1 in 10 futures at each end, and about 20 misses in 100 are expected. "
                 + (f"The {short[0]}% range was right a bit less often than it promised, so it was slightly overconfident." if short else
                    "Whichever level you pick, what matters is that it keeps its promise. "
-                   + ("All three were right at least that often." if not short_old else
-                      f"From {ev['from']} all three did, but on the older years, {older['from']} to {older['to']}, the {short_old[-1]}% range was right only {older['levels'][str(short_old[-1])] * 100:.0f} times in 100.")))
+                   f"In our tests from {ev['from']} on, all three did."))
     st.caption("80% is a common choice: a [standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
                + (" The success rates in this section are for the standard formula, not yours." if custom else ""))
 
@@ -160,7 +159,7 @@ with t_main:
 
         label("**3. Monte Carlo simulation**", "monte_carlo")
         st.caption(f"We play out {len(f['endings']):,} possible futures, day by day, using surprises {T} has really had before."
-                   + (f" Earnings days get bigger moves, about {f['earnings_mult']:.1f} times a normal day." if f["earnings_mult"] > 1.05 else "")
+                   + (f" Earnings days get bigger moves, about {f['earnings_mult']:.1f} times a normal day. The accuracy test above leaves those out, and in a separate test they hardly changed the result." if f["earnings_mult"] > 1.05 else "")
                    + " Dropping the lowest 10% and the highest 10% of the endings leaves the 80% range.")
         with st.expander("See some of the simulated futures"):
             fig, step = go.Figure(), max(1, horizon // 84)

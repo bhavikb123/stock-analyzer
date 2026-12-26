@@ -3,6 +3,7 @@
     python research/forecast_study.py download    about 1,200 price histories from Yahoo, once
     python research/forecast_study.py race        compares versions of the formula on 1996-2011 only
     python research/forecast_study.py             tests the app's formula on 2013 onward
+    python research/forecast_study.py earnings    does counting earnings days help? The app's 50 companies, live data
 
 Each forecast is for a company that was in the S&P 500 on that date, and only sees data up to that date.
 Downloaded data stays in research/data, which git ignores.
@@ -227,5 +228,33 @@ def test() -> None:
     (HERE / "results.json").write_text(json.dumps(out, indent=1) + "\n")
 
 
+def _with_and_without(job) -> pd.DataFrame:
+    ticker, prices, index, reports, rates, h = job
+    out = []
+    for on in (False, True):
+        d = bt.backtest({ticker: prices}, index, h, 1900, {ticker: reports} if on else None, rates)
+        out.append(d.assign(h=h, on=on))
+    a, b = out
+    return pd.concat([a.assign(report=b["earnings_in_window"]), b.assign(report=b["earnings_in_window"])])
+
+
+def earnings() -> None:
+    """The study above has no earnings dates, because free ones don't go back far enough. Today's winners, so only compare the two columns."""
+    from stockapp import data
+    from stockapp.tickers import TOP_50
+    prices, rates, dates = data.get_many_prices([*TOP_50, "SPY"]), data.get_rates(False), {}
+    for _ in range(5):                                                  # Yahoo turns some requests away, so ask again
+        dates |= {t: e for t in TOP_50 if t not in dates and (e := data.get_earnings(t)) is not None}
+        if len(dates) == len(TOP_50):
+            break
+        time.sleep(5)
+    jobs = [(t, prices[t], prices["SPY"], e, rates, h) for t, e in dates.items() for h in (21, 63, 252)]
+    with Pool() as pool:
+        x = pd.concat(pool.map(_with_and_without, jobs))
+    x["score"] = bt.interval_score(x["actual"], x["q10"], x["q90"])
+    look = lambda by: x.groupby(by).agg(forecasts=("inside", "size"), held=("inside", "mean"), score=("score", "mean")).round(4).to_string()  # noqa: E731
+    print(f"{len(dates)} companies, {x['asof'].min():%Y} to {x['asof'].max():%Y}\n{look(['h', 'on'])}\n\nBy whether a report falls inside\n{look(['h', 'report', 'on'])}")
+
+
 if __name__ == "__main__":
-    {"download": download, "race": race, "test": test}[sys.argv[1] if len(sys.argv) > 1 else "test"]()
+    {"download": download, "race": race, "test": test, "earnings": earnings}[sys.argv[1] if len(sys.argv) > 1 else "test"]()

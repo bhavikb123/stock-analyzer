@@ -52,7 +52,7 @@ METRICS = [
     Metric("net_debt", "Financial strength", "Net debt / EBITDA", 4.0, 0.0, "x", "net_debt", "company"),
     Metric("interest_cov", "Financial strength", "Interest coverage", 2, 15, "x", "interest_cov", "company"),
     Metric("cushion", "Financial strength", "Equity cushion", 0.03, 0.08, "%", "cushion", "bank"),
-    Metric("rel_mom", "Momentum", "12 months vs index", -0.25, 0.25, "%", "momentum"),
+    Metric("rel_mom", "Momentum", "Year to last month, vs index", -0.25, 0.25, "%", "momentum"),
     Metric("dist_high", "Momentum", "Distance from 52-week high", -0.35, 0.0, "%", "price"),
     Metric("vol", "Stability", "Volatility, 1 year", 0.45, 0.15, "%", "volatility"),
     Metric("beta", "Stability", "Beta", 1.7, 0.6, "n", "beta"),

@@ -53,7 +53,7 @@ def against(v):
 
 mine = "fair value" in loaders.own_settings(s)
 plain = loaders.blended(s, standard=True)[0] if mine else fair
-level, reasons = loaders.fair_note(s, fair, share, vals) if ok(fair) else ("none", [])
+level, reasons = loaders.trust(s, fair, share, vals) if ok(fair) else ("none", [])
 name = "Fair value" if mine else "Our fair value"
 
 label("Fair value: what is a share worth?", "fair_value", heading=True)
@@ -63,7 +63,10 @@ with st.container():            # one block whatever happens, so the tabs below 
                f"Mostly analyst targets: <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}." if level == "opinion" else
                f"{'With your settings, fair value' if mine else 'Our fair value'} is about <b>{money(fair, cur)}</b> a share, {against(fair)} of {money(price, cur)}.")
         if level != "opinion" and fair < price * .9:
+            low_model = share.get("Cash flow model") and vals["Cash flow model"] < price * .9
             st.markdown("**That isn't proof it's overpriced.** " + (
+                "Buyers are counting on a future that these methods can't see." if level == "none" else
+                f"It comes from its peers, which cost less for each \\$1 of profit. Buyers may see {T} as safer or better than they are." if not low_model else
                 "Our methods only look at its profit and book value, and buyers may count on more than that." if insurer else
                 f"Our model lets {T}'s extra profit fade within 10 years, and buyers may expect it to last longer." if bank else
                 f"This is common for large, successful companies{', above all in tech' if c['sector'] in ('Technology', 'Communication Services') else ''}. Our methods are careful about growth, and buyers often pay for more."))
@@ -110,7 +113,8 @@ with t_all:
         f"that's where we start every company growing {'over' if kind == 'fast' else 'under'} {comps.FAST:.0%} a year. It doesn't suit {T} well, which is one more reason not to lean on the result." if level == "none" else
         f"{grew}{f', and analysts expect {pct(ahead, 0)} next year' if ok(ahead) else ''}. With growth that fast, most of the value is far in the future and hard to guess, so the DCF counts for less." if kind == "fast" else
         f"{grew}, but analysts expect only {pct(ahead, 0)} next year, so we treat it as a slower grower. For those, the coming years are usually easier to guess, so the DCF counts for more." if ok(sales_growth) and sales_growth > comps.FAST else
-        f"{grew or 'most companies grow slowly'}. Below {comps.FAST:.0%}, the coming years are usually easier to guess, so the DCF counts for more than it does for a fast grower."))
+        f"{grew or 'most companies grow slowly'}. Below {comps.FAST:.0%}, the coming years are usually easier to guess, so the DCF counts for more than it does for a fast grower.")
+        + ("" if level == "none" else " The exact split is our judgement."))
     with st.expander("Why these weights?"):
         st.markdown("There's no official formula. Professionals use judgement, so here are our reasons.")
         pros = ("- **What professionals do:** in a [study of analyst reports on banks](https://www.bayes.city.ac.uk/__data/assets/pdf_file/0010/729694/Brownen-Trinh-et-al-2023-How-equity-research-analysts-value-banks.pdf), "
@@ -122,6 +126,7 @@ with t_all:
                 f"- **What we tested:** we valued 562 US companies in past years with different mixes. When sales grew under {comps.FAST:.0%} a year, anything from 10% to 50% DCF came about equally close to the share price, so 40% is our judgement. "
                 "For faster growers, the less the DCF counted, the closer we got, though the differences were small up to about 40%. We keep 20%, because it's the only method here that looks at the business itself.\n")
         pros += "- **When no peer matches well:** the result is less certain, so we say so at the top." + (" We don't move weight to the DCF, because for fast growers that did worse." if kind == "fast" else "") + "\n"
+        pros += "- **How the test differs from the app:** old analyst forecasts aren't free, so it used past sales growth and last year's P/E.\n"
         st.markdown(pros + "- **Why analysts start at 0%:** a target is an opinion built from these same methods, so it would count them twice. In a "
                     "[study of analyst reports](https://www.nber.org/digest/apr03/information-equity-analyst-reports), only a little over half of targets were reached within a year. Raise it if you trust them.\n"
                     "- **What this can't do:** close to the price doesn't mean right. In our test, no mix could tell which stocks would do better later.")
@@ -203,8 +208,8 @@ with t_cash:
         x = st.columns(3, gap="large")
         x[0].slider("Return on equity (ROE)", 0.0, 35.0, step=0.1, format="%.1f%%", key=keep(f"bank_roe_{T}", d["roe"]))
         x[0].caption(f"Profit made on each \\$1 of owners' money. **Why {d['roe']:.1f}%?** It's what it made last year for ordinary shareholders. It fades over 10 years, because competitors catch up.")
-        x[1].slider("Payout ratio", 0.0, 100.0, step=5.0, format="%.0f%%", key=keep(f"bank_pay_{T}", d["pay"]))
-        x[1].caption(f"The share of profit paid out as dividends. **Why {d['pay']:.0f}%?** It's what it pays today.")
+        x[1].slider("Payout ratio", 0.0, 100.0, step=1.0, format="%.0f%%", key=keep(f"bank_pay_{T}", d["pay"]))
+        x[1].caption(f"The share of profit paid out as dividends. **Why {d['pay']:.0f}%?** It's what it paid in its last financial year. Buybacks aren't counted.")
         x[2].slider("Cost of equity", 5.0, 18.0, step=0.1, format="%.1f%%", key=keep(f"bank_ke_{T}", min(max(d["ke"], 5.0), 18.0)))
         x[2].caption(esc(f"The yearly return shareholders need. **Why {d['ke']:.1f}%?** It's CAPM: {pct(s.rate)} risk-free rate + {s.beta:.2f} beta × {pct(s.erp)} equity risk premium."))
         v = loaders.bank_value(s)
@@ -263,9 +268,10 @@ with t_cash:
             st.slider("WACC", *lim["w"], step=0.1, format="%.1f%%", key=dkey("w"), label_visibility="collapsed")
             st.caption("The yearly return investors need for this much risk.")
             why_w = (f"**Discount rate, {d['w']:.1f}%:** It blends {pct(w['cost_equity'])} for shareholders "
-                       f"({w['equity_weight']:.0%} of the money) and {pct(w['cost_debt'])} for lenders ({1 - w['equity_weight']:.0%}), less the tax saved on interest.")
+                       f"({w['equity_weight']:.0%} of the money) and {pct(w['cost_debt'])} for lenders ({1 - w['equity_weight']:.0%}), less the tax saved on interest."
+                     + (f" It starts from the US bond yield of {pct(loaders.dcf_rate(s))}, because {T} reports in US dollars." if loaders.dcf_rate(s) != s.rate else ""))
         if loaders.low_rate(s):
-            st.warning(f"**A discount rate of {pct(loaders.dcf_inputs(s).wacc)} is very low.** A government bond pays {pct(s.rate)}. It's this low because {T} has barely followed the market lately (measured beta {s.beta_raw:.2f}), which may not last. "
+            st.warning(f"**A discount rate of {pct(loaders.dcf_inputs(s).wacc)} is very low.** A government bond pays {pct(loaders.dcf_rate(s))}. It's this low because {T} has barely followed the market lately (measured beta {s.beta_raw:.2f}), which may not last. "
                        "One point more would lower the value a lot, as the chart below shows.")
         with st.expander(f"Why {d['g']:.1f}%, {d['m']:.1f}% and {d['w']:.1f}%?"):
             st.markdown("\n".join(f"- {x_}" for x_ in (why_g, why_m, why_w)))
@@ -281,10 +287,10 @@ with t_cash:
             x[1].caption("New yearly sales from each \\$1 it invests. Starts at what the company gets today" + (", capped at 4." if d["s2c"] >= 4 else "."))
             x[2].slider("Return on new investment after year 10", *lim["roic"], step=0.1, format="%.1f%%", key=dkey("roic"),
                         help="Also called ROIC: the yearly profit from each $1 put back into the business. Higher means growth costs less. In US company filings, companies keeping over 20 cents of "
-                             "each $1 of sales earned 19% to 36% on new money 6 to 10 years later, and others 13% to 23%. We start near the low end, because companies that failed are missing from that data.")
+                             "each $1 of sales earned 18% to 32% on new money 6 to 10 years later, and others 13% to 24%. We start a little above the low end, because companies that failed are missing from that data.")
             hi = base.margin_target >= dcf.HIGH_MARGIN
             x[2].caption("Yearly profit from each \\$1 it invests by then. " + ("Starts 3 points above the discount rate." if base.terminal_roic > dcf.LASTING_RETURN["high" if hi else "other"] + 1e-9 else
-                         f"Starts at {d['roic']:.0f}%, near the low end of what {'high-margin' if hi else 'other big'} companies really earned."))
+                         f"Starts at {d['roic']:.0f}%, a little above the low end of what {'high-margin' if hi else 'other big'} companies really earned."))
         i = loaders.dcf_inputs(s)
         v = None if broken else dcf.value(i)
         if broken:
@@ -411,7 +417,7 @@ with t_peers:
             m = marks[p["ticker"]]
             shared = comps.rivalry(c, p)
             biz = f"Rival in {shared} ✓" if shared else "Same ✓" if m["Business"] else "Other"
-            rows[p["ticker"]] = [biz, esc(money(p["cap_common"], cur)) + tick(m["Size"]), pct(p["rev_growth"], 0) + tick(m["Growth"]), pct(p[field], 0) + tick(m["Margin"]),
+            rows[p["ticker"]] = [biz, esc(money(p["cap_common"], cur)) + tick(m["Size"]), pct(round(p["rev_growth"], 2) + 0.0, 0) + tick(m["Growth"]), pct(round(p[field], 2) + 0.0, 0) + tick(m["Margin"]),
                                  f"{ticks[p['ticker']]} of 4" + (", close" if p["ticker"] in near else "")]
         st.table(pd.DataFrame(rows, index=["Business", "Size", "Growth", fourth, "Alike"]).T)
         used = [t for t in use.index if use[t] > 0]
