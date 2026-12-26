@@ -96,7 +96,8 @@ def words(at) -> str:
 def test_the_pages_say_what_the_reviewers_asked_for(app):
     assert not app.exception
     w = words(app)
-    assert "Volatility" in w and "Beta" in w and "analysts guess the profit per share" in w and "What they look at" in w
+    assert "{'" not in w                   # code that should have been filled in
+    assert "Volatility" in w and "Beta" in w and "analysts estimate the profit per share" in w and "What they look at" in w
     fin = app.switch_page("views/financials.py").run()
     assert not fin.exception
     w = words(fin)
@@ -106,7 +107,7 @@ def test_the_pages_say_what_the_reviewers_asked_for(app):
     paying = next(t for t, c in fake_universe(10)["company"].items() if c["div_yield"] > 0)
     next(x for x in app.selectbox if x.label == "Company").set_value(paying).run()
     div = app.switch_page("views/dividends.py").run()
-    assert not div.exception and "Growth after inflation" in words(div) and "keep up with prices" in words(div)
+    assert not div.exception and "Growth after inflation" in words(div) and "keep up with inflation" in words(div)
 
 
 def test_the_old_method_page_is_gone_but_its_link_works():

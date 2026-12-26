@@ -61,7 +61,7 @@ METRICS = [
 ]
 
 # Checked on 55 real companies in December 2026 (research/scorecard_study.py). With no limits, some mix of weights could call every one
-# of them a high match. The first two bring that down to 19, but one scored only 54 with Balanced weights. With the third it's 10, and none is under 60.
+# of them a high match. The first two bring that down to 19, but one scored only 55 with Balanced weights. With the third it's 10, and none is under 60.
 MAX_WEIGHT = 30     # % one quality can count for, so one or two perfect ones (60 points at most) can't make a high score alone
 WEAK = 25           # a quality in the bottom quarter of the scale is a weak spot
 AGREE = 3           # only a high match if this many of the six styles score it HIGH or more

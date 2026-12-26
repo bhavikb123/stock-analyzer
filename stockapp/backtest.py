@@ -68,7 +68,7 @@ def backtest(price_map: dict, market: pd.Series, horizon: int = 21, test_days: i
                 "ticker": tk, "asof": asof, "end": market.index[i + horizon],
                 "price": f["price"], "q10": f["q10"], "q50": f["q50"], "q90": f["q90"],
                 "tb10": f["tb10"], "tb50": f["tb50"], "tb90": f["tb90"],
-                "prob_up": f["prob_up"], "pit": float((f["endings"] < actual).mean()),
+                "prob_up": f["prob_up"], "beta_raw": f["beta_raw"], "pit": float((f["endings"] < actual).mean()),
                 "actual": actual,
                 "index": float(np.log(market.iloc[i + horizon] / market.iloc[i])),
                 **_features(hist, market.iloc[:i + 1], e, f)})

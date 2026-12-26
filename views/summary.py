@@ -42,7 +42,8 @@ note = "company data didn't load"
 if ok(sc):
     plain = scorecard.styles(scorecard.factor_scores(loaders.rate_stock(s, True)))["Balanced"]
     held = bool(weak) and round(sc) >= scorecard.HIGH           # only the weak spots keep it from being a high match
-    note = f"{word} with {'your own settings' if 'score' in own else 'Balanced weights'}" + (f", held back by {', '.join(weak).lower()}." if held else "." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")) \
+    line = abs(sc - scorecard.HIGH) < 1 and not weak
+    note = f"{word}{', right on the line,' if line else ''} with {'your own settings' if 'score' in own else 'Balanced weights'}" + (f", held back by {', '.join(weak).lower()}." if held else "." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")) \
         + (" Much of this score comes from your settings and not the company." if "score" in own and sc - plain >= 10 else "")
 tile(cols[0], "Your score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} balanced" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
@@ -120,7 +121,7 @@ with a:
         st.caption("No earnings history available.")
     else:
         now, recent = past.iloc[-1], past.tail(8)
-        st.markdown("Before each report, analysts guess the profit per share (**EPS**). The chart shows how far the real number landed from their average guess.")
+        st.markdown("Before each report, analysts estimate the profit per share (**EPS**). The chart shows how far the real number landed from their average.")
         q = [d.strftime("%b %Y") for d in recent["report_date"]]
         fig = go.Figure(go.Bar(x=q, y=recent["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in recent["surprise_pct"]],
                                text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in recent["surprise_pct"]], textposition="outside", cliponaxis=False,
@@ -158,13 +159,17 @@ with b:
         st.markdown("**Analysts** work at banks and research firms. Each one studies a few companies, builds a forecast, and publishes a price target and a rating.")
         r = st.columns(2)
         if tg.get("mean"):
-            stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now", big=True)
+            stat(r[0], "Average price target", "target", money(tg["mean"], s.cur), f"{pct(tg['mean'] / s.price - 1, 0, True)} from today's price, for a year from now" + (f". Set by {s.analyst['n_targets']:.0f} analysts" if ok(s.analyst.get("n_targets", float("nan"))) else "") + (f" of its US listing, {s.analyst['targets_on']}" if s.analyst.get("targets_on") and s.cur == "CAD" else f" of {s.analyst['targets_on']}" if s.analyst.get("targets_on") else ""), big=True)
         if rt and sum(rt.values()):
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {sum(rt.values())} analysts", big=True)
             st.caption(f"Both lean positive: {RATINGS_MIX['buy']:.0%} of ratings on S&P 500 stocks are buys and only {RATINGS_MIX['sell']:.0%} are sells ([FactSet, {RATINGS_MIX['asof']}]({RATINGS_MIX['url']})), and [targets tend to be too high](https://www.nber.org/digest/apr03/information-equity-analyst-reports)."
-                       + (" A buy with a target this close to the price can mean the price has moved since they set it." if tg.get("mean") and "buy" in consensus(rt).lower() and 0 <= tg["mean"] / s.price - 1 < .05 else ""))
+                       + (f" A buy with a target {'this close to' if tg['mean'] >= s.price * .95 else 'below'} the price can mean the price has moved since they set it." if tg.get("mean") and "buy" in consensus(rt).lower() and tg["mean"] / s.price - 1 < .05 else ""))
         insurer = "insurance" in ((c or {}).get("industry") or "").lower()
         st.markdown("**How an estimate is made:** they forecast " + ("income, then take off costs, losses and tax" if s.is_bank else "sales, then take off costs, interest and tax") + ". What's left is profit, and profit ÷ number of shares = the **EPS estimate**.")
+        sales = (((s.analyst.get("estimates") or {}).get("revenue") or {}).get("+1y") or {}).get("avg", float("nan"))
+        if c and not s.is_bank and eps_cur == s.cur and ok(sales) and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and ok(c["shares"]):
+            equation(("Sales, next year", money(sales, s.cur), "their estimate"), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=",
+                     ("EPS estimate", money(nxt["avg"], s.cur), "next year"))
         st.markdown("**What they look at, and why it matters**")
         st.markdown("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
                     "Loans, the interest margin and credit losses decide most of a bank's profit, so they matter most." if s.is_bank else

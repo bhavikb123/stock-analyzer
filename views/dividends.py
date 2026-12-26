@@ -69,7 +69,7 @@ def pays():
     st.caption(esc(" ".join(facts + ["The board can change the dividend at any time."])))
 
     # ================================================================== history, as paid and in today's dollars
-    label("Did it keep up with prices?", "real", heading=True)
+    label("Did it keep up with inflation?", "real", heading=True)
     if real:
         won = real["real"] > CLOSE_CALL
         same = abs(real["real"]) <= CLOSE_CALL

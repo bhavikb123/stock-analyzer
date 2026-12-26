@@ -245,7 +245,8 @@ though it also owns railways and factories, so treat its value with extra care.
 | Growth over 40% counts as 40% (before: 60%), and margins under half the latest are left out | See the tables above | |
 | Long-term investments are counted, such as Apple's $80 billion of bonds and Coca-Cola's $20 billion of stakes in its bottlers | Operating profit leaves out what they earn, so they were counted nowhere. Left out for health insurers and GE, which hold them to pay insurance claims | |
 | Debt, cash and long-term investments come from the newest quarter (before: the last annual report) | They have to match today's share count. Companies borrow to buy back shares or other businesses, and the old way missed the debt. Amazon's DCF went from about $76 to $67 and Abbott's from $87 to $76 | |
-| All of them | | **0.74** |
+| Leases aren't counted as debt | Yahoo includes them, but operating profit is already after rent, so the rent was counted twice. McDonald's DCF went from $256 to about $273. Finance leases come out too, because Yahoo doesn't always show them apart | |
+| All of them | | **0.75** |
 
 The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 11 of the 45 are now above.
 A gap below has become normal. These are the middle values for US companies worth over $100 billion in the same test:

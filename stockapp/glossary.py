@@ -156,7 +156,7 @@ TERMS = {
     'net_debt': {
         'term': 'Net debt / EBITDA',
         'group': 'Financial statements',
-        'what': 'Debt minus cash, measured in years of EBITDA.',
+        'what': 'Debt minus cash, measured in years of EBITDA. Leases are left out, because the rent is already taken off EBITDA.',
         'why': "It shows how heavy the debt is for this company's size.",
         'watch': 'Normal levels vary by industry, and it means nothing for banks.',
     },

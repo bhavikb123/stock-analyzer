@@ -177,7 +177,7 @@ def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.74      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
+TYPICAL_RATIO = 0.75      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20

@@ -160,16 +160,16 @@ def report_day_share(days: int, times_bigger: float, horizon: int) -> float:
     return big / (horizon - days + big)
 
 
-def explain_misses(tests: pd.DataFrame, prices: pd.Series, market: pd.Series, earnings: pd.DataFrame | None, beta: float) -> pd.DataFrame:
+def explain_misses(tests: pd.DataFrame, prices: pd.Series, market: pd.Series, earnings: pd.DataFrame | None) -> pd.DataFrame:
     """For each past forecast that missed, split what the price did into market + earnings days + everything else.
 
-    The market's part is beta x the index's move. Earnings days get the stock's own move on those days,
+    The market's part is the index's move x the measured beta on the day of the forecast, since a beta changes over the years. Earnings days get the stock's own move on those days,
     beyond the market's. The log moves add up exactly. `reason` is the part that pushed hardest in the direction of the miss.
     """
     r = np.log(pd.concat([prices, market], axis=1, join="inner").dropna()).diff()
-    own = r.iloc[:, 0] - beta * r.iloc[:, 1]
     rows = []
     for t in tests[tests["inside"] == 0].rename(columns={"index": "index_move"}).itertuples():
+        beta, own = t.beta_raw, r.iloc[:, 0] - t.beta_raw * r.iloc[:, 1]
         days = earnings.index[(earnings.index > t.asof) & (earnings.index <= t.end)] if earnings is not None else []
         part = {"market": beta * t.index_move, "earnings": float(own.reindex(days).fillna(0).sum()) if len(days) else 0.0}
         part["other"] = t.actual - part["market"] - part["earnings"]

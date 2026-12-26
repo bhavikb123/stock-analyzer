@@ -10,7 +10,7 @@ from stockapp import risk
 from stockapp.data import RATINGS, consensus
 from stockapp.market import IMPLIED_ERP
 from stockapp.model import RANGES
-from stockapp.tickers import is_canadian
+from stockapp.tickers import CROSS_LISTED, is_canadian
 from ui import (BLUE, INK, MUTED, ORANGE, answer, equation, esc, exact, hundred, keep, label, money, ok, pct, read_this, show, split_100,
                 stat, style)
 
@@ -244,9 +244,12 @@ with t_analysts:
             st.caption("Revenue is total sales. EPS, or earnings per share, is profit divided by the number of shares. Years are the company's own financial years. A wide gap between lowest and highest means analysts disagree.")
     if A.get("changes"):
         with st.expander("Latest rating changes"):
-            st.table(pd.DataFrame([{"Date": f"{x['date']:%b %d, %Y}", "Firm": x["firm"], "Rating": x["rating"],
-                                    "Price target": esc((f"{money(x['was'], cur)} → " if x["was"] and x["was"] != x["target"] else "") + (money(x["target"], cur) if x["target"] else "n/a"))}
+            two = is_canadian(T) and T in CROSS_LISTED              # these firms' targets can be in either currency
+            st.table(pd.DataFrame([{"Date": f"{x['date']:%b %d, %Y}", "Firm": x["firm"], "Rating": x["rating"]} | ({} if two else {
+                                    "Price target": esc((f"{money(x['was'], cur)} → " if x["was"] and x["was"] != x["target"] else "") + (money(x["target"], cur) if x["target"] else "n/a"))})
                                    for x in A["changes"]]), hide_index=True)
+            if two:
+                st.caption("Each firm's own target is left out, because some are in US dollars and some in Canadian ones, and Yahoo doesn't say which.")
 
 # ================================================================== the user's formula
 with t_yours:

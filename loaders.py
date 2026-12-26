@@ -15,7 +15,7 @@ from stockapp import dcf, fundamentals, peers as comps, risk, scorecard
 from stockapp.dividends import afford, analyse, share_prices
 from stockapp.market import CPI, erp_asof, rate_asof
 from stockapp.model import RANGES, ModelConfig, adjusted_beta, capm, forecast, raw_beta
-from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
+from stockapp.tickers import CROSS_LISTED, NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
 from stockapp.weights import round_100
 from ui import kept, ok
 
@@ -87,6 +87,18 @@ def _one_currency(c: dict) -> dict:
     return c if a == b else _api().one_currency(c, maybe(live_fx, a, b, default=float("nan")))
 
 
+def _best_targets(tk: str, c: dict) -> dict:
+    """How many analysts set the average target. A company with two listings gets the one more analysts cover, in this listing's
+    currency: 3 of them have a target for Shopify in Toronto, and about 50 for the same company in New York."""
+    here, other = c.get("n_targets", float("nan")), CROSS_LISTED.get(tk)
+    o = maybe(_api().get_company, other) if other else None
+    if o and o["targets"].get("mean") and ok(o["n_targets"]) and not here >= o["n_targets"]:
+        fx = maybe(live_fx, o["currency"], c["currency"], default=float("nan"))
+        if ok(fx):
+            return {"targets": {k: v * fx for k, v in o["targets"].items()}, "n_targets": o["n_targets"], "targets_on": other}
+    return {"n_targets": here}
+
+
 def _fetch_facts(tk) -> dict:
     """Company facts, statements, earnings and analyst views, fetched side by side."""
     d = _api()
@@ -99,6 +111,7 @@ def _fetch_facts(tk) -> dict:
     c = out["company"] = _one_currency(out["company"])
     fx = 1.0 if c["report_currency"] == c["currency"] else maybe(live_fx, c["report_currency"], c["currency"], default=float("nan"))
     out["company"] = d.sound_ratios(c, out["statements"], fx)
+    out["analyst"] = out["analyst"] | _best_targets(tk, c)
     out["missing"] = missing_parts(tk, out)
     return out
 
@@ -440,7 +453,9 @@ def load_peers(s: Stock, tks: list[str]) -> list[dict]:
 MOST_PEERS = 6
 
 
-def peer_list(s: Stock) -> list[str]:
+def peer_list(s: Stock, standard: bool = False) -> list[str]:
+    if standard:
+        return s.peers[:3]
     txt = kept(f"peers_{s.ticker}", ", ".join(s.peers[:3]))
     return [t for t in dict.fromkeys(x.strip().upper() for x in txt.split(",")) if t and t != s.ticker][:MOST_PEERS]
 
@@ -540,9 +555,9 @@ def next_growth(s: Stock) -> float:
     return float(g) if ok(g) else float("nan")
 
 
-def has_close_peer(s: Stock) -> bool:
+def has_close_peer(s: Stock, standard: bool = False) -> bool:
     """False only when peers loaded and none is a close match."""
-    ps = load_peers(s, peer_list(s)) if s.company else []
+    ps = load_peers(s, peer_list(s, standard)) if s.company else []
     return not ps or any(comps.is_close(s.company, p) for p in ps)
 
 
@@ -568,7 +583,7 @@ def is_insurer(s: Stock) -> bool:
 
 def peer_prices(s: Stock, standard: bool = False) -> tuple[pd.DataFrame, dict[str, int], pd.Series] | None:
     """(the peer table, how many checks each peer passes, their weighted average), or None if fewer than two loaded."""
-    ps = load_peers(s, s.peers[:3] if standard else peer_list(s)) if s.company else []
+    ps = load_peers(s, peer_list(s, standard)) if s.company else []
     if len(ps) < 2:
         return None
     df, ticks = comps.peer_table(s.company, ps), {p["ticker"]: comps.votes(s.company, p) for p in ps}
@@ -605,15 +620,15 @@ def blended(s: Stock, standard: bool = False) -> tuple[float, dict, dict]:
     return fair, share, v
 
 
-def low_rate(s: Stock) -> bool:
+def low_rate(s: Stock, standard: bool = False) -> bool:
     """Is the discount rate within 2 points of a safe bond's? That comes from a beta near zero, which may not last."""
-    return not s.is_bank and can_value(s) is None and dcf_inputs(s).wacc - dcf_rate(s) < .02
+    return not s.is_bank and can_value(s) is None and dcf_inputs(s, standard).wacc - dcf_rate(s) < .02
 
 
 APART = 2.0         # when the methods were further from each other than this many times, the result missed by about 40% more
 
 
-def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[str]]:
+def fair_note(s: Stock, fair: float, share: dict, values: dict, standard: bool = False) -> tuple[str, list[str]]:
     """How far to trust this fair value: ("opinion", "none", "shaky" or "rough", the reasons, worst first). Summary and Valuation both use it."""
     if share.get("Analyst targets", 0) > .5:
         return "opinion", ["Targets tend to follow the price, so this lands near it whatever the business is worth."]
@@ -622,26 +637,30 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, li
     none, shaky, mild = [], [], []
     if not 1 / too_far < fair / s.price < too_far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, which is too far apart to trust.")
-    lonely = "Peer multiples" in share and not has_close_peer(s)
+    names, mine = peer_list(s, standard), start_mix(s) if standard else mix(s)
+    lonely = "Peer multiples" in share and not has_close_peer(s, standard)
     if not none and lonely and not 1 / far < fair / s.price < far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, and no peer is close enough to back that up.")
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
         none.append(f"{s.ticker} lost money until recently, so there's too little history to go on.")
-    if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
-        got = peer_prices(s)
-        shaky.append("Peers aren't counted, because an average needs at least two." if len(peer_list(s)) < 2 else
+    if s.company and names and mine.get("Peer multiples") and "Peer multiples" not in share:
+        got = peer_prices(s, standard)
+        shaky.append("Peers aren't counted, because an average needs at least two." if len(names) < 2 else
                      "Peers aren't counted, because fewer than two of them are anything like it." if got and got[0]["Forward P/E"].iloc[1:].notna().sum() > 1 else
                      "Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
     if len(used) > 1 and max(used) / min(used) > APART:
-        shaky.append("The methods disagree a lot.")
+        jump = ""
+        if "Cash flow model" in share and not s.is_bank and (i := dcf_inputs(s, standard)).margin_now > 0 and i.margin_target > i.margin_now * 1.4:
+            jump = f" The DCF counts on its operating margin going from {i.margin_now:.1%} back to {i.margin_target:.1%}."
+        shaky.append("The methods disagree a lot." + jump)
     if not none and not 1 / far < fair / s.price < far:
-        shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer.")
-    if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s):
-        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s).wacc:.1%}, close to a government bond's {dcf_rate(s):.1%}, because the stock has barely followed the market. That pushes it up.")
-    if fair > s.price * 1.5:
+        shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer to it.")
+    if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s, standard):
+        (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s, standard).wacc:.1%}, close to a government bond's {dcf_rate(s):.1%}, because the stock has barely followed the market. That pushes it up.")
+    if fair > s.price * 1.5 and not none:
         mild.append(f"It's {fair / s.price - 1:.0%} above the price, so buyers see a risk that these methods don't.")
     if lonely:
-        mild.append(comps.why_not_close(s.company, load_peers(s, peer_list(s))))
+        mild.append(comps.why_not_close(s.company, load_peers(s, names)))
     return "none" if none else "shaky" if shaky else "rough", [x for x in none + shaky + mild if x]
 
 
@@ -650,7 +669,7 @@ def trust(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, list[s
     level, why = fair_note(s, fair, share, values)
     if level in ("rough", "shaky") and "fair value" in own_settings(s) and ok((ours := blended(s, standard=True))[0]):
         order = ("rough", "shaky", "none")
-        base = fair_note(s, *ours)[0]
+        base = fair_note(s, *ours, standard=True)[0]
         if base in order and order.index(base) > order.index(level):
             return "shaky", ["With our standard settings it's " + ("shaky too" if base == "shaky" else "not reliable at all") + ", and changing the settings adds no evidence.", *why]
     return level, why

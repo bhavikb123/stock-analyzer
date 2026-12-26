@@ -71,7 +71,7 @@ def _usual_cash(conv: pd.Series) -> str:
     if not math.isfinite(before):
         return ""
     return (f" It was ${before:.2f} the year before, and one year can mislead." if before >= .9 else
-            f" It was ${before:.2f} the year before too, so it isn't a one-year blip. The cash flow statement shows where the rest went.")
+            f" It was ${before:.2f} the year before too. Two weak years are worth a look: the cash flow statement shows if large one-time payments explain them.")
 
 
 TIE = "Do the statements tie together?"

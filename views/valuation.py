@@ -125,8 +125,7 @@ with t_all:
                 "and 79% used a method like DCF. So most use both, and so do we. It didn't ask how much weight each one gets.\n"
                 f"- **What we tested:** we valued 562 US companies in past years with different mixes. When sales grew under {comps.FAST:.0%} a year, anything from 10% to 50% DCF came about equally close to the share price, so 40% is our judgement. "
                 "For faster growers, the less the DCF counted, the closer we got, though the differences were small up to about 40%. We keep 20%, because it's the only method here that looks at the business itself.\n")
-        pros += "- **When no peer matches well:** the result is less certain, so we say so at the top." + (" We don't move weight to the DCF, because for fast growers that did worse." if kind == "fast" else "") + "\n"
-        pros += "- **How the test differs from the app:** old analyst forecasts aren't free, so it used past sales growth and last year's P/E.\n"
+        pros += "- **What the test left out:** old analyst forecasts aren't free, so it used past sales growth and last year's P/E. " + ("" if bank else f"The step at {comps.FAST:.0%} growth is ours too, so a company close to it could use either split.") + "\n"
         st.markdown(pros + "- **Why analysts start at 0%:** a target is an opinion built from these same methods, so it would count them twice. In a "
                     "[study of analyst reports](https://www.nber.org/digest/apr03/information-equity-analyst-reports), only a little over half of targets were reached within a year. Raise it if you trust them.\n"
                     "- **What this can't do:** close to the price doesn't mean right. In our test, no mix could tell which stocks would do better later.")

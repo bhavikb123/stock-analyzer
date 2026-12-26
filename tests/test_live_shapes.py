@@ -249,3 +249,23 @@ def test_two_visitors_at_once_do_not_crash_each_other():
     with ThreadPoolExecutor(3) as pool:
         for at in pool.map(visit, (0, .1, .2)):
             assert not at.exception, at.exception[0].message
+
+
+def test_leases_are_not_counted_as_debt():
+    """Yahoo's total debt includes them, but operating profit and EBITDA are already after the rent."""
+    day = pd.Timestamp("2026-09-30")
+    q = pd.DataFrame({day: {"Total Debt": 54.5, "Capital Lease Obligations": 14.7, "Stockholders Equity": 5.0}, day - pd.DateOffset(months=3): {"Total Debt": 50.0, "Capital Lease Obligations": np.nan, "Stockholders Equity": 4.0}})
+    new = data.tidy_balance(q)
+    assert new["debt"] == pytest.approx(39.8) and new.name == day and "leases" not in new
+    assert data.tidy_balance(q.iloc[:, 1:])["debt"] == 50
+
+
+def test_a_second_listing_uses_the_targets_more_analysts_set(monkeypatch):
+    import loaders
+    us = {"targets": {"low": 120.0, "mean": 178.0, "high": 220.0}, "n_targets": 50, "currency": "USD"}
+    monkeypatch.setattr(loaders, "live_fx", lambda a, b: 1.4)
+    monkeypatch.setattr(loaders, "_api", lambda: type("D", (), {"get_company": staticmethod(lambda t: us)}))
+    got = loaders._best_targets("SHOP.TO", {"n_targets": 3, "currency": "CAD"})
+    assert got["targets"]["mean"] == pytest.approx(178 * 1.4) and got["n_targets"] == 50 and got["targets_on"] == "SHOP"
+    assert loaders._best_targets("SHOP.TO", {"n_targets": 60, "currency": "CAD"}) == {"n_targets": 60}
+    assert loaders._best_targets("AAPL", {"n_targets": 38, "currency": "USD"}) == {"n_targets": 38}

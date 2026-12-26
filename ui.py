@@ -164,7 +164,7 @@ def exact(*formulas):
         st.latex(x)
 
 
-ECHO = 2.0          # seconds a browser can lag behind
+ECHO = 3.0          # seconds a browser can lag behind
 
 
 def held_key(keys: dict[str, str]) -> str:
@@ -189,7 +189,10 @@ def split_100(keys: dict[str, str], start: dict[str, int], notes: dict[str, str]
             was = {k: at for k, at in m["was"].items() if clock - at < ECHO} | {(n, v): clock for n, v in m["now"].items() if n != name and out[n] != v}
             m = {"now": out, "held": [name, *held], "base": base, "was": was}
             st.session_state[group] = m
-        for n, v in m["now"].items():
+            back = m["now"]
+        else:
+            back = {name: m["now"][name]}       # only this one: another slider may be moving, and its own turn comes next
+        for n, v in back.items():
             if st.session_state.get(f"keep_{keys[n]}") != v:        # setting a slider that's still moving would make it jump back
                 st.session_state[f"keep_{keys[n]}"] = v
 

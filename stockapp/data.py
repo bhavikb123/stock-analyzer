@@ -154,6 +154,8 @@ def parse_info(ticker: str, info: dict) -> dict:
         "payout": _num(info, "payoutRatio"),
         "ex_dividend": pd.to_datetime(_num(info, "exDividendDate"), unit="s", errors="coerce"),
         "last_year_end": pd.to_datetime(_num(info, "lastFiscalYearEnd"), unit="s", errors="coerce"),
+        "targets": {k: v for k in ("low", "mean", "median", "high") if math.isfinite(v := _num(info, f"target{k.title()}Price"))},
+        "n_targets": _num(info, "numberOfAnalystOpinions"),
         "high52": _num(info, "fiftyTwoWeekHigh"), "low52": _num(info, "fiftyTwoWeekLow"),
     }
 
@@ -207,7 +209,7 @@ ROWS = {
     "total_equity": ["Total Equity Gross Minority Interest", "Stockholders Equity"],
     "equity": ["Stockholders Equity", "Common Stock Equity"], "minority": ["Minority Interest"],
     "preferred": ["Preferred Stock"],
-    "debt": ["Total Debt"], "cash_bs": ["Cash And Cash Equivalents"],
+    "debt": ["Total Debt"], "leases": ["Capital Lease Obligations"], "cash_bs": ["Cash And Cash Equivalents"],
     "cash_inv": ["Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"],
     "cf_net_income": ["Net Income From Continuing Operations", "Net Income"],
     "cfo": ["Operating Cash Flow"], "capex": ["Capital Expenditure"],
@@ -220,7 +222,7 @@ ROWS = {
 }
 _IS = ("revenue", "gross_profit", "op_income", "ebit", "ebitda", "interest", "pretax", "tax",
        "net_income", "ni_common", "diluted_shares")
-_BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt",
+_BS = ("assets", "liabilities", "total_equity", "equity", "minority", "preferred", "debt", "leases",
        "cash_bs", "cash_inv", "goodwill", "investments")
 
 
@@ -235,12 +237,19 @@ def _row(src: pd.DataFrame, key: str) -> pd.Series:
     return src.loc[hit] if hit is not None else pd.Series(np.nan, index=src.columns)
 
 
+def _without_leases(df: pd.DataFrame) -> pd.DataFrame:
+    """Debt without leases. Yahoo counts them in, but the rent is already taken off operating profit and EBITDA,
+    so leaving them in would count it twice. This takes out finance leases too, which Yahoo doesn't always show apart."""
+    df.loc["debt"] = (df.loc["debt"] - df.loc["leases"].fillna(0)).clip(lower=0)
+    return df.drop("leases")
+
+
 def tidy_statements(inc, bal, cfs) -> pd.DataFrame | None:
     """Merge the three annual statements: rows = short names, columns = fiscal years, old to new."""
     if any(x is None or x.empty for x in (inc, bal, cfs)):
         return None
     out = {key: _row(inc if key in _IS else bal if key in _BS else cfs, key) for key in ROWS}
-    df = pd.DataFrame(out).T.astype(float)
+    df = _without_leases(pd.DataFrame(out).T.astype(float))
     df.columns = pd.DatetimeIndex(df.columns)
     df = df.sort_index(axis=1)
     df = df.loc[:, df.loc["revenue"].notna() & df.loc["assets"].notna()]
@@ -257,7 +266,7 @@ def get_statements(ticker: str) -> pd.DataFrame | None:
 
 def tidy_balance(quarters: pd.DataFrame) -> pd.Series:
     """The newest quarter's balance sheet by our short names, named by its date."""
-    df = pd.DataFrame({key: _row(quarters, key) for key in _BS}).astype(float)
+    df = _without_leases(pd.DataFrame({key: _row(quarters, key) for key in _BS}).T.astype(float)).T
     df.index = pd.DatetimeIndex(df.index)
     return df[df["equity"].notna()].sort_index().iloc[-1]
 

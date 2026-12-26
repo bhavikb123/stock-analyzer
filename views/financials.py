@@ -100,7 +100,7 @@ if b and ok(mine) and ok(index):
                 "Accounts show how risky the business is. Volatility shows how risky it feels to own the shares.")
     st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
     label("**How volatility makes beta**", "beta")
-    st.markdown("Beta is how much the stock tends to move when the market moves.")
+    st.markdown("Volatility counts all of a stock's movement. Beta counts only the part that goes with the market, so a stock can swing a lot and still have a low beta.")
     st.caption("It's usually measured on weekly moves over 2 years. " + (
         f"Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} on that measure and {mine:.0%} on the one above." if f"{b['stock']:.0%}" != f"{mine:.0%}" else
         "The volatility above used daily moves over 1 year."))

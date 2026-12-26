@@ -53,7 +53,7 @@ def test_report_day_share():
 
 
 def _miss(i, j, actual, idx, days):
-    return {"asof": days[i], "end": days[j], "q10": -.08, "q50": .005, "q90": .08, "actual": actual, "index": idx, "inside": int(-.08 <= actual <= .08)}
+    return {"asof": days[i], "end": days[j], "q10": -.08, "q50": .005, "q90": .08, "beta_raw": 1.2, "actual": actual, "index": idx, "inside": int(-.08 <= actual <= .08)}
 
 
 def test_a_miss_is_split_into_parts_that_add_up():
@@ -64,10 +64,10 @@ def test_a_miss_is_split_into_parts_that_add_up():
     x[70] = -.11                                    # its own news
     stock, market = series(x, days), series(m, days)
     tests = pd.DataFrame([_miss(5, 26, -.12, -.10, days), _miss(26, 47, .15, 0, days), _miss(47, 68, 0, 0, days), _miss(68, 89, -.11, 0, days)])
-    out = risk.explain_misses(tests, stock, market, pd.DataFrame(index=[days[35]]), 1.2)
+    out = risk.explain_misses(tests, stock, market, pd.DataFrame(index=[days[35]]))
     assert out["reason"].tolist() == ["market", "earnings", "other"]            # the third forecast was right, so it's not listed
     assert (out["market"] + out["earnings"] + out["other"]).tolist() == pytest.approx(out["actual"].tolist())
-    assert risk.explain_misses(tests.iloc[2:3], stock, market, None, 1.2).empty
+    assert risk.explain_misses(tests.iloc[2:3], stock, market, None).empty
 
 
 def test_saved_study_has_every_range_and_risk_group():

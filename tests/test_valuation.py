@@ -249,12 +249,13 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     from types import SimpleNamespace
 
     import loaders
-    monkeypatch.setattr(loaders, "has_close_peer", lambda s: True)
-    monkeypatch.setattr(loaders, "peer_list", lambda s: ["B"])
-    monkeypatch.setattr(loaders, "peer_prices", lambda s: None)
+    monkeypatch.setattr(loaders, "has_close_peer", lambda s, standard=False: True)
+    monkeypatch.setattr(loaders, "peer_list", lambda s, standard=False: ["B"])
+    monkeypatch.setattr(loaders, "peer_prices", lambda s, standard=False: None)
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
     monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False}))
-    monkeypatch.setattr(loaders, "low_rate", lambda s: False)
+    monkeypatch.setattr(loaders, "low_rate", lambda s, standard=False: False)
+    monkeypatch.setattr(loaders, "dcf_inputs", lambda s, standard=False: SimpleNamespace(margin_now=.2, margin_target=.2))
     s = SimpleNamespace(price=100.0, is_bank=industry != "Chips", company={"industry": industry}, ticker="A")
     got, reasons = loaders.fair_note(s, fair, {"Cash flow model": .4, "Peer multiples": .6}, {"Cash flow model": model, "Peer multiples": peer})
     assert got == level and bool(reasons) == (level != "rough")
@@ -268,12 +269,12 @@ def test_a_value_far_from_the_price_needs_a_close_peer(monkeypatch):
 
     import loaders
     monkeypatch.setattr(loaders, "load_peers", lambda s, t: [])
-    monkeypatch.setattr(loaders, "peer_list", lambda s: ["B", "C"])
+    monkeypatch.setattr(loaders, "peer_list", lambda s, standard=False: ["B", "C"])
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 80})
     monkeypatch.setattr(loaders.comps, "why_not_close", lambda c, p: "")
     s = SimpleNamespace(price=100.0, is_bank=False, company={"industry": "Chips"}, ticker="A")
     for close, fair, level in ((True, 195, "shaky"), (False, 195, "none"), (False, 150, "rough")):
-        monkeypatch.setattr(loaders, "has_close_peer", lambda s, c=close: c)
+        monkeypatch.setattr(loaders, "has_close_peer", lambda s, standard=False, c=close: c)
         assert loaders.fair_note(s, fair, {"Peer multiples": 1.0}, {"Peer multiples": fair})[0] == level
 
 
@@ -284,7 +285,7 @@ def test_our_own_settings_set_the_limit_for_trust(monkeypatch):
     monkeypatch.setattr(loaders, "ok", lambda x: True)
     for mine, ours, own, want in (("rough", "shaky", True, "shaky"), ("shaky", "none", True, "shaky"), ("rough", "rough", True, "rough"), ("shaky", "rough", True, "shaky"), ("rough", "shaky", False, "rough")):
         monkeypatch.setattr(loaders, "own_settings", lambda s, o=own: ["fair value"] if o else [])
-        monkeypatch.setattr(loaders, "fair_note", lambda s, fair, share, v, a=mine, b=ours: (b if fair == "ours" else a, ["why"]))
+        monkeypatch.setattr(loaders, "fair_note", lambda s, fair, share, v, standard=False, a=mine, b=ours: (b if standard else a, ["why"]))
         level, why = loaders.trust(None, 1, {}, {})
         assert level == want and (len(why) == 2) == (own and mine != ours and ours != "rough")
 

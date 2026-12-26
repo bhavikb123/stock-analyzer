@@ -87,7 +87,7 @@ with t_acc:
         read_this("each bar is the range we would have given, and the mark is what the stock really did, dividends included."
                   + (" This uses your own formula from the Forecast page." if loaders.is_custom() else ""))
 
-        why = risk.explain_misses(df, s.prices, s.market, s.earnings, s.beta_raw)
+        why = risk.explain_misses(df, s.prices, s.market, s.earnings)
         if len(why):
             label(f"Why did the {each} forecasts miss?", "market_risk", heading=True)
             n = why["reason"].value_counts()
@@ -100,10 +100,12 @@ with t_acc:
                 move = round(np.expm1(x.actual) * 100, 1)
                 share = {k: round(getattr(x, k) / x.actual * np.expm1(x.actual) * 100, 1) for k in ("market", "earnings")}
                 share["other"] = round(move - sum(share.values()), 1)             # so the row adds up
-                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.1f} to {np.expm1(x.high) * 100:+.1f}%", f"{move:+.1f}%",
+                near = min(abs(np.expm1(x.actual) - np.expm1(e)) for e in (x.low, x.high)) < .0015         # so a narrow miss doesn't look like a hit
+                n = 2 if near else 1
+                rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.{n}f} to {np.expm1(x.high) * 100:+.{n}f}%", f"{np.expm1(x.actual) * 100:+.{n}f}%",
                              *(f"**{v:+.1f}%**" if k == x.reason else f"{v:+.1f}%" if v else "0%" for k, v in share.items())])
             st.table(pd.DataFrame(rows, columns=["Ended", "Our range", "Real move", "Market", "Earnings days", "The rest"]).set_index("Ended"))
-            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta of {s.beta_raw:.2f}. The three parts add up to the real move."
+            st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta at the time. The three parts add up to the real move."
                        + (" 0% under earnings days means no report came out in that time." if any(x[4].strip("*") == "0%" for x in rows) else ""))
 
 # ================================================================== what makes the range wide
@@ -131,8 +133,6 @@ with t_why:
         st.markdown(f"**{T} has hardly moved with the market lately.** Its swings come from {rest}, and owning many different companies cancels most of that out." if pc["market"] < 5 else
                     esc(f"**If only the market moved {T},** the range would be about {money(mid * (lo / mid) ** k, s.cur)} to {money(mid * (hi / mid) ** k, s.cur)}. "
                         f"The rest comes from {rest}, and owning many different companies cancels most of that out."))
-        if fund and pc["sector"] == 0:
-            st.caption(f"Once the market is counted, {T} hasn't moved together with the rest of its sector lately, so the sector gets 0%.")
         if pc["market"] >= 5:
             st.caption(f"Beta says how far {T} moves when the market moves. This chart says how much of its movement the market explains."
                        + (f" {T} is part of the index, so we take it out before comparing. That makes the market's share lower than the correlation on Financials suggests." if mine_in[0] > .02 else ""))
