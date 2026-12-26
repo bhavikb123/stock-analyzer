@@ -384,7 +384,7 @@ def rosy(s: Stock, h: int) -> str:
     mine, ours = chance_of_loss(get_forecast(s, h)), chance_of_loss(get_forecast(s, h, standard=True))
     if mine >= .2 or mine >= ours - .1:
         return ""
-    return f"Your formula gives a {mine:.0%} chance of losing money, and our standard one {ours:.0%}. The difference is your settings, not the company."
+    return f"With your formula, the chance of losing money is only {mine:.0%}. With our standard one it's {ours:.0%}, so this comes from your settings, not the company."
 
 
 def sector_prices(s: Stock) -> tuple[str, pd.Series] | None:
