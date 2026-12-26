@@ -124,7 +124,7 @@ The middle of the one-year range was typically 17% away from the real price. The
 
 **Limits.** Only companies in the S&P 500 were tested, so the results may not carry over to the Canadian stocks in the app.
 Free price data leaves out some companies that went bust or were bought, so the real result would be a little worse.
-One-year forecasts made a month apart overlap, so there's less independent evidence than the counts suggest.
+One-year forecasts made a month apart overlap, so there's less independent evidence than the counts suggest, and the one-year intervals above are a little too narrow.
 
 ## 2. The valuation
 
@@ -273,6 +273,7 @@ On Dec 24, 2026, 172 of the 186 peers passed at least two checks. Oracle, Netfli
 - **Microsoft, Google and Amazon:** each other, the three big cloud companies. Apple joins for Microsoft and Google, Costco for Amazon.
 - **Tesla:** GM, Toyota and BYD, the biggest maker of electric cars. All are over 5 times smaller, so nothing matches.
 - **Coca-Cola:** Pepsi, Monster and Keurig Dr Pepper, the other big US drinks companies.
+- **JPMorgan:** Morgan Stanley, Citigroup and Bank of America. It earns 18% a year on its owners' money, like Morgan Stanley. Bank of America earns 11%, so it counts for less, although its business is closer. A bank's P/E follows what it earns, so we kept the same rule as for everyone else.
 - **Canadian banks:** each other. They're so alike that nearly every pair passes all four.
 - **Shopify:** Amazon and eBay, where small shops can sell instead. MercadoLibre passed no check.
 

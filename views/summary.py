@@ -169,8 +169,9 @@ with b:
         st.markdown("**How an estimate is made:** they forecast " + ("income, then take off costs, losses and tax" if s.is_bank else "sales, then take off costs, interest and tax") + ". What's left is profit, and profit ÷ number of shares = the **EPS estimate**.")
         sales = (((s.analyst.get("estimates") or {}).get("revenue") or {}).get("+1y") or {}).get("avg", float("nan"))
         if c and not s.is_bank and eps_cur == s.cur and ok(sales) and ok(nxt.get("avg", float("nan"))) and nxt["avg"] > 0 and ok(c["shares"]):
-            equation(("Sales, next year", money(sales, s.cur), "their estimate"), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=",
-                     ("EPS estimate", money(nxt["avg"], s.cur), "next year"))
+            by = f"year to {c['last_year_end'] + pd.DateOffset(years=2):%b %Y}" if pd.notna(c.get("last_year_end")) else "next financial year"
+            equation(("Sales estimate", money(sales, s.cur), by), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=",
+                     ("EPS estimate", money(nxt["avg"], s.cur), by))
         st.markdown("**What they look at, and why it matters**")
         st.markdown("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
                     "Loans, the interest margin and credit losses decide most of a bank's profit, so they matter most." if s.is_bank else

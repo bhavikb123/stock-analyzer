@@ -94,8 +94,15 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
         out.append(f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** than {peer}."
                    if c == "Revenue growth" else f"{a} **{abs(g):.0f} {n} {up if g > 0 else down}** {of[c]} than {peer} ({c.lower()}).")
     if len(gap) == 2 and np.isfinite(me[lab]) and np.isfinite(med[lab]):
-        better, dear = sum(g > 0 for g in gap.values()), me[lab] > med[lab]
         it = "return on equity" if bank else "margin"
+        up, down = ([w for w, g in zip(("growth", it), gap.values()) if s * g >= .5] for s in (1, -1))
+        better, dear = len(up), me[lab] > med[lab]
+        if abs(me[lab] / med[lab] - 1) <= .05 or not up and not down:
+            return out
+        if len(up) + len(down) == 1:        # the other one is about the same
+            out.append(f"So buyers pay {'more' if dear else 'less'}{', which fits its' if bool(up) == dear else ' even though it has'} {('faster' if up else 'slower') if (up or down)[0] == 'growth' else 'higher' if up else 'lower'} {(up or down)[0]}."
+                       + ("" if bool(up) == dear else " Something else has to explain it, such as " + ("steadier profit or lower risk." if dear else "doubts that it will last.")))
+            return out
         out.append({(True, 2): f"So buyers pay more, and get faster growth and a higher {it} for it.",
                     (True, 0): f"So buyers pay more even though growth is slower and {it} is lower. Something else has to explain it, such as steadier profit or lower risk.",
                     (False, 2): f"So buyers pay less even though growth and {it} are better. That can mean they don't expect it to last.",
@@ -161,7 +168,9 @@ def why_not_close(company: dict, peers: list[dict]) -> str:
         return ""
     names = {"Business": "industry", "Size": "size", "Growth": "growth", "Margin": "return on equity" if is_financial(company) else "profit margin"}
     off = [names[k] for k, v in alike(company, p).items() if not v]
-    return f"Even its closest peer, {p['ticker']}, differs in {', '.join(off[:-1])}{' and ' if len(off) > 1 else ''}{off[-1]}."
+    more = [q["ticker"] for q in peers if ticks(company, q) > ticks(company, p)]       # alike on more, but over five times bigger or smaller
+    return f"Even its closest peer, {p['ticker']}, differs in {', '.join(off[:-1])}{' and ' if len(off) > 1 else ''}{off[-1]}." + \
+           (f" {' and '.join(more)} match{'es' if len(more) == 1 else ''} on more, but {'is' if len(more) == 1 else 'are'} a very different size." if more else "")
 
 
 # Where the weights start, in %. Tested on SEC filings and set next to how professionals do it (research/README.md).

@@ -89,6 +89,17 @@ def test_monthly_yearly_and_uneven_payers():
     assert a["times"] == 2 and a["rate"] == 3 and a["cuts"] == [] and len(a["special"]) == 0
 
 
+def test_a_cut_in_the_middle_of_a_year_is_reported_once():
+    att = pay({2020: .52, 2021: .52, 2022: .278, 2023: .278, 2024: .278, 2025: .278, 2026: .278})
+    att.iloc[8] = .52                                                       # the first payment of 2022 came before the cut
+    assert dv.analyse(att, 25.0, NOW)["cuts"] == [2022]
+    wells = pay({2018: .43, 2019: .51, 2020: .51, 2021: .10, 2022: .25, 2023: .30, 2024: .35, 2025: .40, 2026: .45})
+    wells.iloc[10:12], wells.iloc[14:16] = .10, .20                          # cut in August 2020, raised in August 2021
+    assert dv.analyse(wells, 80.0, NOW)["cuts"] == [2020]
+    twice = pay({2018: 1.0, 2019: 1.0, 2020: .6, 2021: .3, 2022: .3, 2023: .3, 2024: .3, 2025: .3, 2026: .3})
+    assert dv.analyse(twice, 80.0, NOW)["cuts"] == [2020, 2021]
+
+
 def test_payments_set_in_another_currency_wobble_without_being_cuts():
     rng = np.random.default_rng(1)
     d = pay({y: 1.0 for y in range(2017, 2027)})

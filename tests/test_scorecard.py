@@ -109,7 +109,7 @@ def test_the_page_keeps_100_percent_and_names_weak_spots():
         next(s for s in at.slider if s.label == q).set_value(x).run()
         assert not at.exception and sum(mine().values()) == 100 and mine()[q] == x and max(mine().values()) <= sc.MAX_WEIGHT
     said = " ".join(m.value for m in at.markdown)
-    assert "Other investors would give it" in said
+    assert "The six styles give it" in said
     three = [next(q for q in Q if q == n) for n in ("Profitability", "Momentum", "Stability")]
     next(b for b in at.button if b.label == "Balanced").click().run()                    # a style also forgets what was set by hand
     for q in three:

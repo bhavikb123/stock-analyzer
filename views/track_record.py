@@ -182,7 +182,7 @@ with t_idx:
     st.markdown(esc(f"**$10,000 put into {T} {span} ago would be ${end_p:,.0f} today.** In {index}, it would be ${end_m:,.0f}."))
     d = bt.versus_index(s.prices, s.market, s.rates).set_index("Period")
     st.table(pd.DataFrame({T: d["Stock"].map(lambda v: pct(v, 0, True)), "Index": d["Index"].map(lambda v: pct(v, 0, True)),
-                           "Gap": d["Difference"].map(lambda v: f"{v * 100:+.0f} pts"),
+                           "Gap": [f"{round(a * 100) - round(b * 100):+d} pts" for a, b in zip(d["Stock"], d["Index"])],
                            f"{T} fall": d["Stock worst drop"].map(lambda v: pct(v, 0)), "Index fall": d["Index worst drop"].map(lambda v: pct(v, 0))}))
     st.caption("These are total returns, with dividends included. The gap is in percentage points. Fall means maximum drawdown, the biggest drop from a high point.")
 

@@ -100,6 +100,15 @@ def test_banks_are_described_by_return_on_equity_and_never_by_margin():
     assert "It keeps **15 cents more** of each" in read(table({"op_margin": .45}, {"op_margin": .30}))
 
 
+def test_about_the_same_is_not_called_worse():
+    """Costco grew faster than its peers and kept as much of each sale, but was told it was worse on margin."""
+    read = lambda mine, theirs: " ".join(peers.reading(df := table(mine, theirs), peers.typical(df, dict.fromkeys("ABC", 1))))  # noqa: E731
+    text = read({"rev_growth": .14, "pe_fwd": 30.0}, {"rev_growth": .10})
+    assert "about as much" in text and "So buyers pay more, which fits its faster growth." in text and "worse" not in text
+    assert "pay less even though it has faster growth. Something else" in read({"rev_growth": .14, "pe_fwd": 10.0}, {"rev_growth": .10})
+    assert "So buyers" not in read({"pe_fwd": 30.0}, {})
+
+
 def test_the_most_alike_peers_count_for_the_most():
     df = table({}, {})
     df.loc[["A", "B", "C"], "Forward P/E"] = [10.0, 20.0, 40.0]

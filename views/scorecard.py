@@ -87,7 +87,7 @@ with right:
     label("**How much does the score depend on your weights?**", "scorecard")
     split = f"{agree} of the 6 styles score{'s' * (agree == 1)} it {sc.HIGH} or more"
     near = round(hi) - round(lo) <= 10
-    st.markdown(f"Other investors would give it **{lo:.0f} to {hi:.0f}**" + (" on our standard scale. " if own else ". ")
+    st.markdown(f"The six styles give it **{lo:.0f} to {hi:.0f}**" + (" on our standard scale. " if own else ". ")
                 + (f"**{'All' if agree else 'None'} of the 6 styles score it {sc.HIGH} or more**" + (", so the weights don't change the answer much." if hi - lo < 20 else ", but the scores are far apart, so it depends on what you want from a stock.")
                    if agree in (0, 6) else f"**{split}**. The scores are close, so the styles nearly agree. It just sits near the line." if near else
                    f"**{split}**, so the answer depends on what you want from a stock.")

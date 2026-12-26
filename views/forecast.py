@@ -77,7 +77,7 @@ with t_main:
                     + (" So it has been a little wider than it needed to be." if ev["caught"] > .82 else ""))
         st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
                    "and hid what happened next. This is called a backtest. The formula's numbers were set on older years only."
-                   + f" The worst of them was {worst}, at {new[worst] * 100:.0f} in 100. Ranges made in {worst_old}, just before the 2008 crash, were right only {old[worst_old] * 100:.0f} times."
+                   + f" The worst year tested since {ev['from']} was {worst}, at {new[worst] * 100:.0f} in 100. Ranges made in {worst_old}, just before the 2008 crash, were right only {old[worst_old] * 100:.0f} times."
                    + (" We only tested US companies, so for Canadian ones like this it's less certain." if is_canadian(T) else ""))
         st.page_link("views/track_record.py", label="See every test", icon=":material/arrow_forward:", icon_position="right")
     st.markdown(f"**Trust the range more than the median.** The median was typically {ev['middle_miss']:.0%} away from the real price, "
@@ -103,8 +103,8 @@ with t_main:
     older = ev["older"]
     st.markdown("So 80% leaves out the most extreme 1 in 10 futures at each end, and about 20 misses in 100 are expected. "
                 + (f"The {short[0]}% range was right a bit less often than it promised, so it was slightly overconfident." if short else
-                   "Whichever level you pick, what matters is that it keeps its promise. "
-                   f"In our tests from {ev['from']} on, all three did."))
+                   f"In our tests from {ev['from']} on, all three were right at least as often as they promised."
+                   + (" The 80% range was a bit wider than it had to be." if ev["levels"]["80"] > .82 else "")))
     st.caption("80% is a common choice: a [standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
                + (" The success rates in this section are for the standard formula, not yours." if custom else ""))
 
@@ -233,15 +233,17 @@ with t_analysts:
         label("Revenue and EPS estimates", "estimate", heading=True)
         rc = (s.company or {}).get("report_currency") or cur
         rows = {}
+        done = (s.company or {}).get("last_year_end")
+        by = [f"year to {done + pd.DateOffset(years=k):%b %Y}" for k in (1, 2)] if pd.notna(done) else ["this financial year", "next financial year"]
         for key, name in (("revenue", "Revenue"), ("eps", "EPS")):
-            for per, when in (("0y", "This year"), ("+1y", "Next year")):
+            for per, when in (("0y", by[0]), ("+1y", by[1])):
                 e = est.get(key, {}).get(per)
                 if e and ok(e.get("avg")):
-                    rows[f"{name}, {when.lower()}"] = {"Average estimate": esc(money(e["avg"], rc)), "Growth": pct(e.get("growth"), 0, True),
+                    rows[f"{name}, {when}"] = {"Average estimate": esc(money(e["avg"], rc)), "Growth": pct(e.get("growth"), 0, True),
                                                       "Lowest to highest": esc(f"{money(e.get('low'), rc)} to {money(e.get('high'), rc)}")}
         if rows:
             st.table(pd.DataFrame(rows).T)
-            st.caption("Revenue is total sales. EPS, or earnings per share, is profit divided by the number of shares. Years are the company's own financial years. A wide gap between lowest and highest means analysts disagree.")
+            st.caption("Revenue is total sales. EPS, or earnings per share, is profit divided by the number of shares. Some companies' financial years don't end in December. A wide gap between lowest and highest means analysts disagree.")
     if A.get("changes"):
         with st.expander("Latest rating changes"):
             two = is_canadian(T) and T in CROSS_LISTED              # these firms' targets can be in either currency

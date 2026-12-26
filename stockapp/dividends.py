@@ -52,7 +52,12 @@ def yearly(regular: pd.Series) -> pd.Series:
 
 
 def find_cuts(regular: pd.Series, y: pd.Series, slack: float) -> list[int]:
-    """Years when the regular dividend fell by more than `slack`, or stopped."""
+    """Years when the regular dividend fell by more than `slack`, or stopped. A cut is dated by its first lower payment."""
+    v = regular.to_numpy()
+
+    def fell_in(k: int, n: int) -> bool:
+        """Was a payment that year lower than the one before it, and lower than the same one a year earlier?"""
+        return any(regular.index[i].year == k and v[i] < v[i - 1] * (1 - slack) and v[i] < v[max(i - n, 0)] * (1 - slack) for i in range(1, len(v)))
     paid, count, out = regular.groupby(regular.index.year).sum(), regular.groupby(regular.index.year).size(), []
     for a, b in zip(y.index[:-1], y.index[1:]):
         if b - a > 1:                                       # whole years with nothing paid
@@ -60,7 +65,10 @@ def find_cuts(regular: pd.Series, y: pd.Series, slack: float) -> list[int]:
         # The total has to fall too. A move from 2 payments a year to 4 makes each one smaller without being a cut,
         # and the year it happens (Accenture, 2019) can look low until the next one.
         elif y[b] < y[a] * (1 - slack) and paid[b] < paid[a] * (1 - slack) and not (y.get(b + 1, 0) >= y[a] and count[b + 1] > count[b]):
-            out.append(int(b))
+            # One cut in the middle of a year lowers two yearly averages: AT&T cut once, in 2022, and 2023 is lower than 2022 too.
+            year = int(a) if not fell_in(b, count[a]) and fell_in(a, count[a]) else int(b)
+            if year not in out:
+                out.append(year)
     return out
 
 
