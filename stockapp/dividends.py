@@ -64,6 +64,23 @@ def find_cuts(regular: pd.Series, y: pd.Series, slack: float) -> list[int]:
     return out
 
 
+def share_prices(adjusted: pd.Series, paid: pd.Series | None) -> pd.Series:
+    """What the shares really traded at. Our price history is adjusted for dividends: every earlier price is lowered by
+    the part of it each dividend was worth. This undoes that, from the newest dividend back."""
+    if paid is None or paid.empty or len(adjusted) < 2:
+        return adjusted
+    a = adjusted.to_numpy(float)
+    out, factor, end = a.copy(), 1.0, len(a)
+    for day, amount in paid[::-1].items():
+        i = int(adjusted.index.searchsorted(day))
+        if not 0 < i < len(a):
+            continue
+        out[i:end], end = a[i:end] / factor, i
+        factor = a[i - 1] / (a[i - 1] / factor + amount)
+    out[:end] = a[:end] / factor
+    return pd.Series(out, adjusted.index, name=adjusted.name)
+
+
 def analyse(history: pd.Series, price: float, asof: pd.Timestamp, next_ex: pd.Timestamp | None = None) -> dict | None:
     """Everything the Dividends page shows about the payments. None if the company doesn't pay one now."""
     d = history[(history > 0) & (history.index <= asof)].sort_index()
@@ -155,12 +172,14 @@ def verdict(a: dict, m: dict | None, bank: bool, asof: pd.Timestamp) -> tuple[st
     years = asof.year - max(a["since"], asof.year - 10)
     if recent:
         facts.append(f"It fell in {', '.join(map(str, recent))}." + (" Some of that can be the exchange rate." if a["varies"] else ""))
-        status = "watch" if status == "ok" and recent[-1] > asof.year - 5 else status
+        if status == "ok" and recent[-1] > asof.year - 5:
+            status, say = "watch", f"{say[:-1]}, but it was lowered in {recent[-1]}."
     elif years >= 3:
         facts.append(f"It hasn't been cut in the last {years} years.")
     if m and not bank and m["net_debt"] >= 3:
         facts.append(f"Paying off its debt, after using its cash, would take {m['net_debt']:.1f} years of EBITDA, and lenders get paid first.")
-        status = "watch" if status == "ok" else status
+        if status == "ok":
+            status, say = "watch", f"{say[:-1]}, but the company has a lot of debt."
     return status, say, facts
 
 

@@ -292,11 +292,15 @@ def todays_ratio() -> None:
     todo = list(TOP_50)
 
     def one(t):
-        return t, data.get_company(t), data.get_statements(t), data.get_analyst(t)
+        try:
+            latest = data.get_balance(t)
+        except Exception:  # noqa: BLE001
+            latest = None
+        return t, data.get_company(t), data.get_statements(t), data.get_analyst(t), latest
     for k in range(6):                                                  # Yahoo turns some requests away, so ask again
         with ThreadPoolExecutor(4) as ex:
-            for t, c, s, a in ex.map(one, todo):
-                if c is None or s is None or not a["estimates"].get("revenue") or t not in prices:
+            for t, c, s, a, latest in ex.map(one, todo):
+                if c is None or s is None or latest is None or not a["estimates"].get("revenue") or t not in prices:
                     continue
                 if dcf.is_financial(c):
                     out[t] = np.nan
@@ -304,7 +308,7 @@ def todays_ratio() -> None:
                 px, day = prices[t], prices[t].index[-1]
                 rate = rate_asof(rates, day)
                 ke = capm(rate, adjusted_beta(raw_beta(px, prices["SPY"])), erp_asof(day))
-                i = dcf.default_inputs(s, c, ke, rate, a["growth"], 1.0, day, a["estimates"]["revenue"].get("0y"))[0]
+                i = dcf.default_inputs(s, c, ke, rate, a["growth"], 1.0, day, a["estimates"]["revenue"].get("0y"), latest)[0]
                 out[t] = dcf.value(i)["per_share"] / px.iloc[-1]
         todo = [t for t in TOP_50 if t not in out]
         if not todo:

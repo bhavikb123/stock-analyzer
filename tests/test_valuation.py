@@ -105,7 +105,8 @@ def test_the_most_alike_peers_count_for_the_most():
     df.loc[["A", "B", "C"], "Forward P/E"] = [10.0, 20.0, 40.0]
     assert peers.counts(df, {"A": 3, "B": 1, "C": 0}).tolist() == [.75, .25, 0]
     assert peers.typical(df, {"A": 3, "B": 1, "C": 0})["Forward P/E"] == pytest.approx(12.5)
-    assert peers.typical(df, dict.fromkeys("ABC", 0))["Forward P/E"] == pytest.approx(70 / 3)          # nobody is alike, so all count the same
+    # A company that isn't alike at all never sets the value, and neither does a single one
+    assert np.isnan(peers.typical(df, dict.fromkeys("ABC", 0))["Forward P/E"]) and np.isnan(peers.typical(df, {"A": 0, "B": 3, "C": 0})["Forward P/E"])
     df.loc["A", "Forward P/E"] = 400.0                                                              # hardly any profit: left out
     assert peers.typical(df, {"A": 3, "B": 1, "C": 1})["Forward P/E"] == pytest.approx(30)
     df.loc[["B", "C"], "Forward P/E"] = np.nan
@@ -250,6 +251,7 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     import loaders
     monkeypatch.setattr(loaders, "has_close_peer", lambda s: True)
     monkeypatch.setattr(loaders, "peer_list", lambda s: ["B"])
+    monkeypatch.setattr(loaders, "peer_prices", lambda s: None)
     monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 60})
     monkeypatch.setattr(loaders, "dcf_setup", lambda s: (None, None, {"young": False}))
     monkeypatch.setattr(loaders, "low_rate", lambda s: False)
@@ -259,3 +261,28 @@ def test_how_far_to_trust_a_value(monkeypatch, industry, fair, model, peer, leve
     assert loaders.fair_note(s, 90, {"Cash flow model": 1.0}, {"Cash flow model": 90})[0] == "shaky"       # Yahoo sent no peers
     # Leaning on analysts can't make the answer look more trustworthy
     assert loaders.fair_note(s, 100, {"Analyst targets": .6, "Peer multiples": .4}, {"Analyst targets": 100, "Peer multiples": 100})[0] == "opinion"
+
+
+def test_a_value_far_from_the_price_needs_a_close_peer(monkeypatch):
+    from types import SimpleNamespace
+
+    import loaders
+    monkeypatch.setattr(loaders, "load_peers", lambda s, t: [])
+    monkeypatch.setattr(loaders, "peer_list", lambda s: ["B", "C"])
+    monkeypatch.setattr(loaders, "mix", lambda s: {"Peer multiples": 80})
+    monkeypatch.setattr(loaders.comps, "why_not_close", lambda c, p: "")
+    s = SimpleNamespace(price=100.0, is_bank=False, company={"industry": "Chips"}, ticker="A")
+    for close, fair, level in ((True, 195, "shaky"), (False, 195, "none"), (False, 150, "rough")):
+        monkeypatch.setattr(loaders, "has_close_peer", lambda s, c=close: c)
+        assert loaders.fair_note(s, fair, {"Peer multiples": 1.0}, {"Peer multiples": fair})[0] == level
+
+
+def test_debt_and_cash_come_from_the_newest_quarter():
+    day = pd.Timestamp("2026-12-24")
+    s = statements(.05, .2, "2026-01-31")
+    co = {"market_cap": 500e9, "shares": 1e9, "industry": "Software"}
+    new = pd.Series({"debt": 42e9, "cash_inv": 7e9, "equity": 1e9}, name=pd.Timestamp("2026-07-31"))
+    old, now = (dcf.default_inputs(s, co, .10, .045, .06, 1.0, day, None, b) for b in (None, new))
+    assert (now[0].debt, now[0].cash) == (42e9, 7e9) and now[2]["balance"] == new.name and old[2]["balance"] == s.columns[-1]
+    assert now[0].sales_to_capital == old[0].sales_to_capital                                       # that one compares a year's sales with the same report
+    assert dcf.default_inputs(s, co, .10, .045, .06, 1.0, day, None, new.rename(pd.Timestamp("2025-07-31")))[0].debt == old[0].debt      # never an older one

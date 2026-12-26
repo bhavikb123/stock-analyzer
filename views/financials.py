@@ -20,7 +20,7 @@ known = [r for r in res if r["status"] != "na"]
 
 # ================================================================== the answer
 label("Is the company in good shape?", "checks", heading=True)
-answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks that matter to an owner.")
+answer(f"{stock.name} passes <b>{sum(r['status'] == 'ok' for r in known)} of {len(known)}</b> checks that matter to an owner{', one of them only partly checked' if any(fundamentals.NO_INTEREST in r['text'] for r in known) else ''}.")
 st.caption(f"From its accounts for the fiscal year ending {s.columns[-1]:%b %Y}, reported in {rc}."
            + (" Banks run on deposits and loans, so the usual cash flow and debt checks don't apply. Yahoo doesn't have their bad loans or official capital ratio (CET1), so look for those in the quarterly report." if fin else ""))
 EXPLAIN = {"Cash behind the profit": "cash_conv", "Debt": "net_debt", "Margins": "margin", "Return on equity": "book", "Cushion against losses": "cushion"}
@@ -105,12 +105,13 @@ if b and ok(mine) and ok(index):
     ratio = mine / index
     st.markdown(f"**{T}'s volatility is {mine:.0%} a year, against {index:.0%} for {name}.** That's from daily moves over the last year, and it means the price swung "
                 f"{f'{ratio:.1f} times as much' if ratio >= 1.05 else 'about as much' if ratio > .95 else f'only {ratio:.1f} times as much'}. "
+                f"In about 2 of 3 years, a return lands within {mine * 100:.0f} points of its average. "
                 "Accounts show how risky the business is. Volatility shows how risky it feels to own the shares.")
     st.caption(f"The forecast expects {loaders.get_forecast(stock, 252)['vol']:.0%} for the year ahead. It mixes the last year with the last 3 months and what's typical for a large stock.")
     label("**How volatility makes beta**", "beta")
     st.markdown("Beta is how much the stock tends to move when the market moves.")
     st.caption("It's usually measured on weekly moves over 2 years. " + (
-        f"Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} here and not {mine:.0%}." if f"{b['stock']:.0%}" != f"{mine:.0%}" else
+        f"Above is daily moves over 1 year, so {T}'s volatility is {b['stock']:.0%} on that measure and {mine:.0%} on the one above." if f"{b['stock']:.0%}" != f"{mine:.0%}" else
         "The volatility above used daily moves over 1 year."))
     # Rounded numbers don't always multiply out exactly
     exact = round(round(b["correlation"], 2) * round(b["stock"], 3) / round(b["market"], 3), 2) == round(b["beta"], 2)
@@ -132,7 +133,7 @@ with st.expander("Is the data sound? " + ("Everything checked out" if not bad el
         for good, t, d in data:
             if not good:
                 st.markdown(esc(f"{ICON['watch']} **{t}:** {d}."))
-        st.caption("Passed: " + (", ".join(t.lower() for good, t, _ in data if good) or "none") + ".")
+        st.caption("Passed: " + (", ".join(t.lower().replace("yahoo", "Yahoo") for good, t, _ in data if good) or "none") + ".")
     with c2:
         st.markdown("**Do the three statements tie together?**")
         for x in tie:

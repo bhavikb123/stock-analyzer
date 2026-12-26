@@ -48,7 +48,9 @@ This is the standard formula. Each part can be changed on the Forecast page.
    published estimate, using the figure known at the time of each forecast.
 2. **Swings: a weighted mix.** 50% the stock's last 3 months, 20% its last year and 30% a typical large stock (32% a year).
    Recent swings say the most, and unusual ones tend to fade.
-3. **Futures: 5,000 simulations.** Daily moves are redrawn from the stock's own past, so extremes happen as often as they
+3. **Dividends come out.** CAPM gives a total return. A share price falls by each dividend, so the page takes the yield out before it shows
+   a price. The tests below count dividends in both the ranges and the results.
+4. **Futures: 5,000 simulations.** Daily moves are redrawn from the stock's own past, so extremes happen as often as they
    really did. Earnings days get larger moves, sized from past report days.
 
 The weights were chosen on forecasts made from 1996 to 2010 and then tested on 2013 onward.

@@ -267,13 +267,6 @@ TERMS = {
         'why': 'Comparing it with the share price suggests whether a stock is over- or undervalued.',
         'watch': "There's no single right answer. Different assumptions give different values.",
     },
-    'mos': {
-        'term': 'Margin of safety',
-        'group': 'DCF',
-        'what': 'How far the share price sits below your estimate of intrinsic value.',
-        'why': 'It gives you a cushion if your estimate is wrong.',
-        'watch': "If the estimate is badly off, the cushion isn't real.",
-    },
     'reverse_dcf': {
         'term': 'Reverse DCF',
         'group': 'DCF',
@@ -303,13 +296,6 @@ TERMS = {
         'watch': 'Book value depends on loans being worth what the bank says they are.',
     },
     # Analyst views
-    'catalyst': {
-        'term': 'Catalyst',
-        'group': 'Analyst views',
-        'what': 'An event that could make other investors change their minds, like an earnings report or a product launch.',
-        'why': 'A cheap stock can stay cheap for years. A catalyst is the reason the gap might close.',
-        'watch': 'A date on the calendar isn\'t enough. Say what you expect to be different from what others expect.',
-    },
     'ratings': {
         'term': 'Buy, hold and sell ratings',
         'group': 'Analyst views',
@@ -423,13 +409,6 @@ TERMS = {
         'why': 'It puts a number on a bad outcome, which is how banks report risk.',
         'watch': 'It says nothing about how bad that worst 5% gets.',
     },
-    'cvar': {
-        'term': 'Expected shortfall (CVaR)',
-        'group': 'Risk and Monte Carlo',
-        'what': 'The average loss across the worst 5% of simulated outcomes.',
-        'why': 'It answers the question VaR leaves open: when it goes wrong, how wrong?',
-        'watch': 'It rests on the rarest outcomes, which are the hardest to estimate.',
-    },
     'sharpe': {
         'term': 'Sharpe ratio',
         'group': 'Risk and Monte Carlo',
@@ -507,13 +486,6 @@ TERMS = {
         'what': 'Splitting a return into what the market gave you and what was left over. The leftover is alpha.',
         'why': "A stock that rose 15% while the market rose 20% didn't do anything special.",
         'watch': "Most alpha is luck. A t-stat between -2 and 2 means you can't tell it from zero.",
-    },
-    'ci': {
-        'term': '95% confidence interval',
-        'group': 'Backtesting',
-        'what': 'The span of values that fits the evidence, allowing for luck.',
-        'why': 'A score from 60 tests is only an estimate. The interval shows how far off it could be.',
-        'watch': 'Stocks move together, so 50 stocks on one day count for far less than 50 separate days.',
     },
     'range_score': {
         'term': 'Range score',

@@ -54,7 +54,7 @@ def pays():
     stat(r[2], "Growth after inflation", "real", f"{pct(real['real'], sign=True)} a year" if real else "n/a",
          f"since {a['grew_from']}, but it's still far below {cut['year']}" if real and cut and cut["below"] > .25 else f"since {a['grew_from']}, but still below {cut['year']}" if real and cut else f"prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
     stat(r[3], "Raised in a row", "div_growth", f"{a['streak']}{'+' if a['streak_from_start'] and a['streak'] else ''} year{'s' * (a['streak'] != 1)}",
-         f"at least, as the data starts in {a['since']}" if a["streak_from_start"] and a["streak"] else "years with a higher dividend" if a["streak"] else "no raise in the latest year",
+         f"at least, as the data starts in {a['since']}" if a["streak_from_start"] and a["streak"] else "calendar years with a higher dividend" if a["streak"] else "no raise in the latest year",
          big=True)
     with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
         st.caption(f"To get the next payment, buy before the ex-dividend date: **{a['next_ex']:%b %d, %Y}**." if a["next_known"] else
@@ -80,8 +80,9 @@ def pays():
         else:
             st.markdown(esc(f"**{('Just about' if real['real'] >= 0 else 'Not quite') if same else 'Yes' if won else 'No'}.** To buy what {per(start)} bought in {a['grew_from']}, the dividend had to reach {per(real['needed'])} by {a['grew_to']}. "
                             f"It was {per(end)}, so it buys {'about the same' if same else 'more than before' if won else 'less than before'}."))
-        equation(("1 + dividend growth", f"{1 + a['growth']:.4f}", "a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", "a year"), "− 1 =",
-                 ("Growth after inflation", f"{pct(real['real'], 1, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
+        with st.expander("How growth after inflation is calculated"):
+            equation(("1 + dividend growth", f"{1 + a['growth']:.4f}", "a year"), "÷", ("1 + inflation", f"{1 + real['prices']:.4f}", "a year"), "− 1 =",
+                     ("Growth after inflation", f"{pct(real['real'], 1, True)} a year", f"{a['grew_from']} to {a['grew_to']}"))
     y = a["yearly"]
     y = y.reindex(range(max(y.index[0], s.asof.year - 14), y.index[-1] + 1), fill_value=0.0)
     paid_now = int((dv.split_special(history)[0].index.year == s.asof.year).sum())
@@ -106,7 +107,7 @@ def pays():
     if lined:
         who, url = CPI_SOURCE[s.cur]
         st.caption((f"This dividend changes a little each time, because it's set in another currency or follows profits. So part of its growth can be the exchange rate. " if a["varies"] else "")
-                   + f"Prices: {'Canadian' if s.cur == 'CAD' else 'US'} consumer price index, yearly averages, from [{who}]({url}).")
+                   + f"Prices: {'Canadian' if s.cur == 'CAD' else 'US'} consumer price index, yearly averages, from [{who}]({url})." + (f" {cpi.index[-1]} is the average so far." if cpi.index[-1] == s.asof.year else ""))
     if ok(back) and back > 0:
         with st.container(horizontal=True, vertical_alignment="center", gap="xxsmall"):
             st.caption(esc(f"Besides the dividend, it spent {money(back, rep)} buying back its own shares in its {s.statements.columns[-1].year} year."), width="content")

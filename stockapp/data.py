@@ -228,16 +228,18 @@ def _norm(s) -> str:
     return str(s).replace(" ", "").lower()
 
 
+def _row(src: pd.DataFrame, key: str) -> pd.Series:
+    """One row by our short name. Missing numbers if Yahoo doesn't have it."""
+    lookup = {_norm(i): i for i in src.index}
+    hit = next((lookup[_norm(n)] for n in ROWS[key] if _norm(n) in lookup), None)
+    return src.loc[hit] if hit is not None else pd.Series(np.nan, index=src.columns)
+
+
 def tidy_statements(inc, bal, cfs) -> pd.DataFrame | None:
     """Merge the three annual statements: rows = short names, columns = fiscal years, old to new."""
     if any(x is None or x.empty for x in (inc, bal, cfs)):
         return None
-    out = {}
-    for key, names in ROWS.items():
-        src = inc if key in _IS else bal if key in _BS else cfs
-        lookup = {_norm(i): i for i in src.index}
-        hit = next((lookup[_norm(n)] for n in names if _norm(n) in lookup), None)
-        out[key] = src.loc[hit] if hit is not None else pd.Series(np.nan, index=src.columns)
+    out = {key: _row(inc if key in _IS else bal if key in _BS else cfs, key) for key in ROWS}
     df = pd.DataFrame(out).T.astype(float)
     df.columns = pd.DatetimeIndex(df.columns)
     df = df.sort_index(axis=1)
@@ -251,6 +253,18 @@ def get_statements(ticker: str) -> pd.DataFrame | None:
         return tidy_statements(t.income_stmt, t.balance_sheet, t.cashflow)
     except Exception:  # noqa: BLE001
         return None
+
+
+def tidy_balance(quarters: pd.DataFrame) -> pd.Series:
+    """The newest quarter's balance sheet by our short names, named by its date."""
+    df = pd.DataFrame({key: _row(quarters, key) for key in _BS}).astype(float)
+    df.index = pd.DatetimeIndex(df.index)
+    return df[df["equity"].notna()].sort_index().iloc[-1]
+
+
+def get_balance(ticker: str) -> pd.Series:
+    """Raises if Yahoo returns nothing, so the page can fall back on the annual report."""
+    return tidy_balance(yf.Ticker(ticker).quarterly_balance_sheet)
 
 
 # ------------------------------------------------------------------ earnings and analysts

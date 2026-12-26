@@ -51,7 +51,7 @@ We keep it because it's the standard way to price risk and it costs nothing.
 The first version 4 formula, GARCH(1,1), was in an earlier race on the same data (code in commit `6c6feaa`). The mix scored about 5%
 better on the older years and tied it on the newer ones. It replaced GARCH because it's as accurate and far easier to explain.
 
-**The result on years it had never seen**
+**The result on years it had never seen.** Ranges and results are total returns, with dividends counted in both. The app takes the dividend yield out before it shows a share price.
 
 | Range | Forecasts | Held the real price (goal 80%) | 95% interval | Textbook | Better by | Typical width, ours / textbook |
 |---|---|---|---|---|---|---|
@@ -186,9 +186,10 @@ Bold marks the smallest gap in each row, not our choice. **The starting weights 
 - **Peers that don't match well don't change the weights.** They make every mix less certain, so the page adds a warning. An earlier draft moved to 50/50 when no peer was close. That was wrong for fast growers.
 - **A fast past isn't enough.** If analysts expect 10% or less next year, the company starts at 40%, like other slower growers. UnitedHealth grew 11% a year and is expected to grow 2%. Old estimates aren't free, so this part is a judgement we couldn't test.
 - **A high margin alone doesn't change the weights.** For slow growers with margins over 20%, 20% to 60% was within two points (.257 to .273).
+- **Far from the price with no close peer means "not reliable".** The limit is the distance 3 in 4 values stayed within. It's a judgement: with no close peer there's nothing to back such a value up. In December 2026 that applied to NVIDIA, Costco and Berkshire.
 - **After a recent loss, every mix missed by about half again as much.** So the app keeps the weights and says plainly that the value isn't reliable.
 
-**How the peers are averaged.** A plain middle value ignored how alike they were. In 21 of the app's 45 three-peer lists, the least alike peer set the number. Now each one counts once per check it passes.
+**How the peers are averaged.** A plain middle value ignored how alike they were. In 21 of the app's 45 three-peer lists, the least alike peer set the number. Now each one counts once per check it passes. A company that passes none doesn't count, and with fewer than two that do, there's no peer value.
 
 | With the app's weights | 2011-2018 | 2019-2025 | All years |
 |---|---|---|---|
@@ -230,7 +231,8 @@ though it also owns railways and factories, so treat its value with extra care.
 | It starts from this year's expected sales. Before, next year's growth was applied to the last annual report, so this year's own growth was never counted | Analysts expected NVIDIA's sales to grow 96% this year and 72% next year. Only the 72% was used, and a year too early | |
 | Growth over 40% counts as 40% (before: 60%), and margins under half the latest are left out | See the tables above | |
 | Long-term investments are counted, such as Apple's $80 billion of bonds and Coca-Cola's $20 billion of stakes in its bottlers | Operating profit leaves out what they earn, so they were counted nowhere. Left out for health insurers and GE, which hold them to pay insurance claims | |
-| All of them | | **0.76** |
+| Debt, cash and long-term investments come from the newest quarter (before: the last annual report) | They have to match today's share count. Companies borrow to buy back shares or other businesses, and the old way missed the debt. Amazon's DCF went from about $76 to $67 and Abbott's from $87 to $76 | |
+| All of them | | **0.74** |
 
 The discount rate still follows today's bond yield and market premium. Apple's DCF moved from about $146 to $176 with a price of $346, so it's still far below. NVIDIA's went above its price, and 11 of the 45 are now above.
 A gap below has become normal. These are the middle values for US companies worth over $100 billion in the same test:

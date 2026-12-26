@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import loaders
 from stockapp import risk
 from stockapp.model import RANGES, ModelConfig, expected_vol, raw_beta, textbook_range
 
@@ -196,3 +197,31 @@ def test_a_formula_that_rules_out_a_loss_gets_a_warning(monkeypatch):
     assert "chance of losing money" in loaders.rosy(None, 252) and "not the company" in loaders.rosy(None, 252)
     ends[False] = ends[True]
     assert loaders.rosy(None, 252) == ""
+
+
+# ---- a share price leaves out the dividends it pays
+
+def test_real_prices_undo_the_dividend_adjustment():
+    from stockapp.dividends import share_prices
+    days = pd.bdate_range("2025-01-01", periods=300)
+    real = pd.Series(100 + np.sin(np.arange(300) / 9) * 8, days)
+    paid = pd.Series([1.0, 1.5, 2.0], days[[50, 120, 250]])
+    f = pd.Series(1.0, days)
+    for d, x in paid.items():
+        i = days.get_loc(d)
+        f.iloc[:i] *= 1 - x / real.iloc[i - 1]
+    pd.testing.assert_series_equal(share_prices(real * f, paid), real)
+    assert share_prices(real, None) is real
+
+
+def test_the_forecast_price_leaves_out_dividends_and_the_loss_risk_does_not(monkeypatch):
+    s = loaders.load("DEMO01", True)
+    got = {}
+    for y in (0.0, .05):
+        monkeypatch.setattr(loaders, "dividend_yield", lambda s, y=y: y)
+        got[y] = loaders.get_forecast(s, 252)
+    none, some = got[0.0], got[.05]
+    for q in ("q10", "q50", "q90", "q2", "q97"):
+        assert np.exp(some[q] - none[q]) == pytest.approx(1 / 1.05)
+    assert some["paths"][:, 0] == pytest.approx(s.price) and np.median(some["paths"][:, -1]) == pytest.approx(s.price * np.exp(some["q50"]), rel=1e-3)
+    assert loaders.chance_of_loss(some) == loaders.chance_of_loss(none) and some["dividends"] == pytest.approx(.05 * s.price)

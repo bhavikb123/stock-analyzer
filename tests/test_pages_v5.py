@@ -187,6 +187,6 @@ def test_summary_says_when_settings_are_the_users_own_and_can_reset_them(app):
         app.session_state[f"keep_{k}"] = app.session_state[f"saved_{k}"] = v
     app.run()
     w = words(app)
-    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "Balanced gives" in w and "standard formula" in w
+    assert not app.exception and "using your own settings" in w and "score and forecast" in w and "balanced" in w and "standard formula" in w
     next(b for b in app.button if b.label == "Reset to standard").click().run()
     assert not app.exception and "using your own settings" not in words(app)

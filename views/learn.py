@@ -5,7 +5,7 @@ from stockapp.glossary import GROUPS, TERMS
 from ui import esc, label
 
 label("Glossary", None, heading=True)
-st.caption(f"All {len(TERMS)} finance terms this app uses, in plain words. They're the same explanations as behind the info signs.")
+st.caption(f"{len(TERMS)} finance terms used in this app, in plain words. Most are the same explanations as behind the info signs.")
 q = st.text_input("Search", placeholder="Search for a term, like beta or margin", label_visibility="collapsed").lower().strip()
 found = 0
 

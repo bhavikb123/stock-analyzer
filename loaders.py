@@ -12,9 +12,9 @@ import streamlit as st
 
 from stockapp import backtest as bt
 from stockapp import dcf, fundamentals, peers as comps, risk, scorecard
-from stockapp.dividends import analyse
+from stockapp.dividends import analyse, share_prices
 from stockapp.market import CPI, erp_asof, rate_asof
-from stockapp.model import ModelConfig, adjusted_beta, capm, forecast, raw_beta
+from stockapp.model import RANGES, ModelConfig, adjusted_beta, capm, forecast, raw_beta
 from stockapp.tickers import NAMES, PEERS, TOP_50, WIKI, benchmark_for, is_canadian
 from stockapp.weights import round_100
 from ui import kept, ok
@@ -159,6 +159,11 @@ def live_dividends(tk):
     return _api().get_dividends(tk)
 
 
+@st.cache_data(ttl=6 * HOUR, show_spinner=False)
+def live_balance(tk):
+    return _api().get_balance(tk)
+
+
 @st.cache_data(ttl=7 * 24 * HOUR, show_spinner=False)
 def live_about(title):
     return _api().get_about(title)
@@ -278,6 +283,16 @@ def dividend_yield(s: Stock) -> float:
     return a["yield"] if a else 0.0
 
 
+def real_prices(s: Stock) -> pd.Series:
+    """What a share really cost each day. s.prices is lowered for the dividends paid since, which suits returns but not a price chart."""
+    return s.prices if s.sample else share_prices(s.prices, dividends(s))
+
+
+def balance(s: Stock) -> pd.Series | None:
+    """The newest quarter's balance sheet, or None if only the annual one is there."""
+    return None if s.sample else _quiet("balance", s.ticker, live_balance)
+
+
 def about(s: Stock) -> dict | None:
     """What the company does: {text, url, source}. Wikipedia for the companies checked by hand, otherwise Yahoo's profile."""
     w = _quiet("about", WIKI[s.ticker], live_about) if not s.sample and s.ticker in WIKI else None
@@ -332,7 +347,7 @@ def formula(s: Stock) -> ModelConfig:
     f = formula_weights()
     mean = (s.analyst.get("targets") or {}).get("mean")
     return ModelConfig(w_capm=f["capm"], w_past=f["past"], w_target=f["target"],
-                       target_return=float(mean / s.price - 1) if ok(mean) else None,
+                       target_return=float(mean / s.price - 1) + dividend_yield(s) if ok(mean) else None,      # a target is a share price, so add the dividends
                        v_recent=f["recent"], v_year=f["year"], v_typical=f["typical"])
 
 
@@ -353,8 +368,14 @@ def same_backtest(s: Stock) -> bool:
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False, max_entries=60)
-def _forecast(tk, day, h, cfg: ModelConfig, _s: Stock):
-    return forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True)
+def _forecast(tk, day, h, cfg: ModelConfig, pays: float, _s: Stock):
+    """The model works with total returns. A share price falls by each dividend, so take those out of everything called a price.
+
+    `endings` keeps the total return, because that's what an owner earns."""
+    f = forecast(_s.prices, _s.market, _s.asof, h, cfg, _s.rates, _s.earnings, _s.next_earnings, seed=42, keep_paths=True)
+    out = np.log1p(pays) / 252
+    return f | {q: f[q] - out * h for r in RANGES.values() for q in r} | {"q50": f["q50"] - out * h, "paths": f["paths"] * np.exp(-out * np.arange(h + 1)),
+                                                                        "dividends": pays * _s.price * h / 252}
 
 
 def crash_table(s: Stock) -> dict:
@@ -368,9 +389,9 @@ def crash_table(s: Stock) -> dict:
 
 
 def get_forecast(s: Stock, h: int, standard: bool = False) -> dict:
-    """The forecast with the user's formula. standard=True ignores their sliders. is_custom() says whether the two differ."""
+    """The forecast of the share price with the user's formula. standard=True ignores their sliders. is_custom() says whether the two differ."""
     cfg = replace(ModelConfig() if standard else formula(s), n_sims=5000)
-    return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, s)
+    return _forecast(f"{s.ticker}{s.sample}", str(s.asof), h, cfg, dividend_yield(s), s)
 
 
 def chance_of_loss(f: dict) -> float:
@@ -416,9 +437,12 @@ def load_peers(s: Stock, tks: list[str]) -> list[dict]:
     return out
 
 
+MOST_PEERS = 6
+
+
 def peer_list(s: Stock) -> list[str]:
     txt = kept(f"peers_{s.ticker}", ", ".join(s.peers[:3]))
-    return [t for t in dict.fromkeys(x.strip().upper() for x in txt.split(",")) if t and t != s.ticker][:6]
+    return [t for t in dict.fromkeys(x.strip().upper() for x in txt.split(",")) if t and t != s.ticker][:MOST_PEERS]
 
 
 def can_value(s: Stock) -> str | None:
@@ -436,7 +460,7 @@ def can_value(s: Stock) -> str | None:
 def dcf_setup(s: Stock):
     """(starting inputs, WACC parts, notes) from the company's own numbers."""
     return dcf.default_inputs(s.statements, s.company, s.cost_equity, s.rate, s.analyst.get("growth", float("nan")), s.fx, s.asof,
-                              ((s.analyst.get("estimates") or {}).get("revenue") or {}).get("0y"))
+                              ((s.analyst.get("estimates") or {}).get("revenue") or {}).get("0y"), balance(s))
 
 
 DCF_KEYS = {"g": ("growth", 100), "m": ("margin_target", 100), "w": ("wacc", 100), "tg": ("terminal_growth", 100),
@@ -450,13 +474,17 @@ def dcf_defaults(base) -> dict:
 def dcf_inputs(s: Stock, standard: bool = False):
     base = dcf_setup(s)[0]
     d = dcf_defaults(base)
-    return replace(base, **{f: (d[k] if standard else kept(f"dcf_{k}_{s.ticker}", d[k])) / m for k, (f, m) in DCF_KEYS.items()})
+    mine = {} if standard else {k: x for k in DCF_KEYS if (x := kept(f"dcf_{k}_{s.ticker}", d[k])) != d[k]}      # the sliders round, our own start doesn't
+    return replace(base, **{DCF_KEYS[k][0]: x / DCF_KEYS[k][1] for k, x in mine.items()})
 
 
 def bank_defaults(s: Stock) -> dict:
-    eq, pref = s.statements.loc["equity"], s.statements.loc["preferred"].iloc[-1]
-    pay, year = s.company["payout"], s.statements.columns[-1]
-    return {"book": float(eq.iloc[-1] - (pref if ok(float(pref)) else 0)) / s.company["shares"] * s.fx,
+    b, pay = s.statements.iloc[:, -1], s.company["payout"]
+    newest = balance(s)
+    if newest is not None and newest.name > b.name:
+        b = newest.reindex(b.index).fillna(b).rename(newest.name)       # fillna keeps the values, not the date
+    year, pref = b.name, b["preferred"]
+    return {"book": float(b["equity"] - (pref if ok(float(pref)) else 0)) / s.company["shares"] * s.fx, "date": year,
             "age": max((s.asof - year).days / 365.25, 0.0) if isinstance(year, pd.Timestamp) else 0.0,
             "roe": round(float(np.clip(fundamentals.roe(s.statements), 0, 0.35)) * 100, 1),
             "pay": float(round(np.clip(pay, 0, 1) * 20) * 5) if ok(pay) else 35.0,
@@ -466,7 +494,7 @@ def bank_defaults(s: Stock) -> dict:
 def bank_value(s: Stock) -> dict:
     d = bank_defaults(s)
     roe, pay, ke = (kept(f"bank_{k}_{s.ticker}", d[k]) / 100 for k in ("roe", "pay", "ke"))
-    return dcf.excess_return_value(d["book"], roe, pay, ke, age=d["age"]) | {"book": d["book"], "roe": roe, "pay": pay, "ke": ke, "age": d["age"]}
+    return dcf.excess_return_value(d["book"], roe, pay, ke, age=d["age"]) | {"book": d["book"], "roe": roe, "pay": pay, "ke": ke, "age": d["age"], "date": d["date"]}
 
 
 def usd_rate(s: Stock) -> float:
@@ -534,7 +562,7 @@ def peer_prices(s: Stock, standard: bool = False) -> tuple[pd.DataFrame, dict[st
     if len(ps) < 2:
         return None
     df, ticks = comps.peer_table(s.company, ps), {p["ticker"]: comps.votes(s.company, p) for p in ps}
-    return df, ticks, comps.typical(df, ticks)
+    return df, ticks, comps.typical(df, ticks)          # all missing if fewer than two of them count
 
 
 def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
@@ -584,10 +612,15 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, li
     none, shaky, mild = [], [], []
     if not 1 / too_far < fair / s.price < too_far:
         none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, which is too far apart to trust.")
+    lonely = "Peer multiples" in share and not has_close_peer(s)
+    if not none and lonely and not 1 / far < fair / s.price < far:
+        none.append(f"It's {abs(fair / s.price - 1):.0%} {'above' if fair > s.price else 'below'} today's price, and no peer is close enough to back that up.")
     if "Cash flow model" in share and not s.is_bank and dcf_setup(s)[2]["young"]:
         none.append(f"{s.ticker} lost money until recently, so there's too little history to go on.")
     if s.company and peer_list(s) and mix(s).get("Peer multiples") and "Peer multiples" not in share:
+        got = peer_prices(s)
         shaky.append("Peers aren't counted, because an average needs at least two." if len(peer_list(s)) < 2 else
+                     "Peers aren't counted, because fewer than two of them are anything like it." if got and got[0]["Forward P/E"].iloc[1:].notna().sum() > 1 else
                      "Yahoo didn't send enough data to compare it with its peers, so they aren't counted.")
     if len(used) > 1 and max(used) / min(used) > APART:
         shaky.append("The methods disagree a lot.")
@@ -595,7 +628,7 @@ def fair_note(s: Stock, fair: float, share: dict, values: dict) -> tuple[str, li
         shaky.append(f"It's unusually far from the price. When we tested this on {'insurers' if is_insurer(s) else 'banks' if s.is_bank else 'other companies'}, 3 in 4 values were closer.")
     if "Cash flow model" in share and values["Cash flow model"] > s.price * .9 and low_rate(s):
         (shaky if fair > s.price * 1.1 else mild).append(f"The DCF uses a discount rate of only {dcf_inputs(s).wacc:.1%}, close to a government bond's {s.rate:.1%}, because the stock has barely followed the market. That pushes it up.")
-    if "Peer multiples" in share and not has_close_peer(s):
+    if lonely:
         mild.append(comps.why_not_close(s.company, load_peers(s, peer_list(s))))
     return "none" if none else "shaky" if shaky else "rough", [x for x in none + shaky + mild if x]
 
@@ -637,7 +670,7 @@ def own_settings(s: Stock) -> list[str]:
     """Which headline results use the user's own settings instead of ours."""
     base = {}
     if can_value(s) is None:
-        base = {f"bank_{k}_{s.ticker}": v for k, v in bank_defaults(s).items() if k != "book"} if s.is_bank else {f"dcf_{k}_{s.ticker}": v for k, v in dcf_defaults(dcf_setup(s)[0]).items()}
+        base = {f"bank_{k}_{s.ticker}": v for k, v in bank_defaults(s).items() if k in ("roe", "pay", "ke")} if s.is_bank else {f"dcf_{k}_{s.ticker}": v for k, v in dcf_defaults(dcf_setup(s)[0]).items()}
     base[f"peers_{s.ticker}"] = ", ".join(s.peers[:3])
     return [name for name, own in (("score", weights() != scorecard.STYLES["Balanced"] or own_scale()),
                                    ("fair value", mix(s) != start_mix(s) or any(kept(k, v) != v for k, v in base.items())),

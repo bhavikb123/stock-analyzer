@@ -58,10 +58,12 @@ with t_acc:
     st.markdown(f"**It did badly when everything fell together.** One-year forecasts made in {bad[0]} and {bad[1]}, around the financial crisis, were right only **{o1['by_year'][bad[0]] * 100:.0f} and "
                 f"{o1['by_year'][bad[1]] * 100:.0f} times in 100**. Nearly every miss was a price that fell below the range, so don't count on it in a crash.")
     st.markdown(f"**A simple textbook formula does nearly as well.** Over one year it was right {e1['textbook_caught']:.0%} of the time, which is closer to the goal than our {e1['caught']:.0%}. "
-                f"What ours adds is a range about {1 - e1['width'] / e1['textbook_width']:.0%} narrower on average, so it says a bit more. Over one month, the two did about the same.")
+                f"What ours adds is a range typically about {1 - e1['width'] / e1['textbook_width']:.0%} narrower, so it says a bit more. Over one month, the two did about the same.")
+    st.markdown(f"**The middle of the range has been too low.** The formula gave a gain a {e1['said_up']:.0%} chance on average, and prices rose {e1['rose']:.0%} of the time. {e1['from']} to {e1['to']} were mostly good years for stocks, "
+                "and we don't count on that to continue.")
     st.caption(f"This is {e1['tests']:,} one-year forecasts made from {e1['from']} to {e1['to']}, for companies in the S&P 500 at the time. On the older years we chose the formula from, {o1['from']} to {o1['to']}, it was right "
                f"{o1['caught']:.0%} of the time, bad years included. The textbook formula assumes the average and volatility of the last 3 years continue. Some companies that later disappeared are missing from free price data, "
-               f"so the real figures could be a little lower.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
+               f"so the real figures could be a little lower. Dividends are counted in both the ranges and the results.{' We only tested US companies, so for Canadian ones it is less certain.' if is_canadian(T) else ''} [See the full study]({loaders.STUDY}).")
 
     label(f"Every forecast for {T}, last 5 years", "lookahead", heading=True)
     hh_name = st.segmented_control("Looking ahead", ["1 month", "3 months"], key=keep("test_h", "1 month"), required=True)
@@ -82,7 +84,7 @@ with t_acc:
             q = d[d["inside"] == flag]
             fig.add_trace(go.Scatter(x=q["end"], y=np.expm1(q["actual"]), mode="markers", name=n, marker=dict(size=8, color=c, symbol=sy), hovertemplate="%{y:+.1%}"))
         show(style(fig, "", 340, "+.0%"), f"{r['n']} past forecasts for {T}, {r['coverage']:.0%} right.")
-        read_this("each bar is the range we would have given, and the mark is what the price really did."
+        read_this("each bar is the range we would have given, and the mark is what the stock really did, dividends included."
                   + (" This uses your own formula from the Forecast page." if loaders.is_custom() else ""))
 
         why = risk.explain_misses(df, s.prices, s.market, s.earnings, s.beta_raw)
@@ -118,7 +120,7 @@ with t_why:
         pc = round_100(part)
         sector = (s.company or {}).get("sector", "")
         st.markdown(esc(f"The one-year range is **{money(lo, s.cur)} to {money(hi, s.cur)}**. It's this wide because {'your formula expects' if loaders.is_custom() else 'we expect'} {T}'s price to swing about **{f1['vol']:.0%}** in the year ahead, and those swings have different causes:"))
-        rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its sector, {sector.lower()}", pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
+        rows = [("The whole market", pc["market"], BLUE)] + ([(f"Its sector, {sector.lower()}" + ("<br>(nothing beyond the market)" if pc["sector"] == 0 else ""), pc["sector"], AQUA)] if fund else []) + [(f"{T} itself", pc["own"], ORANGE)]
         fig = go.Figure(go.Bar(y=[r[0] for r in rows], x=[r[1] for r in rows], orientation="h", marker_color=[r[2] for r in rows], width=.55, text=[f"{r[1]}%" for r in rows],
                                textposition="outside", cliponaxis=False, hoverinfo="skip"))
         fig.update_xaxes(visible=False, range=[0, max(r[1] for r in rows) * 1.18])
@@ -136,7 +138,7 @@ with t_why:
             if max(mine_in) > 0:
                 held = [f"{w:.0%} of {n}" for w, n in ((mine_in[0], f"the {s.bench}"), (mine_in[1], fund[0] if fund else "")) if w]
                 st.markdown(f"{T} is itself {' and '.join(held)}, so we take it out of {'both' if len(held) > 1 else 'that'} first. Otherwise we'd be comparing it with itself. Beta on the other pages uses the whole index.")
-            st.markdown("The shares are of **variance**, which is volatility squared, because variances add up to 100% and volatilities don't.")
+            st.markdown("The percentages split up the **variance**, which is volatility × volatility. Volatilities themselves don't add up to 100%.")
         days, big = len(f1["earnings_steps"]), f1["earnings_mult"]
         if days and big > 1.05:
             label("Earnings days", None, heading=True)

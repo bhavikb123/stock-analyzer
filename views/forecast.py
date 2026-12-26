@@ -27,7 +27,8 @@ f = loaders.get_forecast(s, horizon)
 custom, W = loaders.is_custom(), loaders.formula_weights()
 lo, mid, hi = (price * np.exp(f[q]) for q in ("q10", "q50", "q90"))
 in_h = "a year" if horizon == 252 else h_name
-answer(f"In {in_h}, one share of {s.name} will most likely be worth <b>{money(lo, cur)} to {money(hi, cur)}</b>. It's {money(price, cur)} today.")
+answer(f"In {in_h}, one share of {s.name} will most likely be worth <b>{money(lo, cur)} to {money(hi, cur)}</b>. It's {money(price, cur)} today."
+       + (f" You'd also get about {money(f['dividends'], cur)} in dividends." if horizon == 252 and f["dividends"] else ""))
 st.caption(f"This comes from a Monte Carlo simulation: we play out {len(f['endings']):,} possible futures, and 8 in 10 ended in this range.{' This uses your own formula.' if custom else ''}")
 
 if loaders.rosy(s, horizon):
@@ -37,7 +38,7 @@ t_main, t_analysts, t_yours, t_risk = st.tabs(["Forecast", "Analyst expectations
 
 
 def past_line(fig, days):
-    hist = s.prices.iloc[-days:]
+    hist = loaders.real_prices(s).iloc[-days:]
     fig.add_trace(go.Scatter(x=hist.index, y=hist, name="Past price", line=dict(color=INK, width=2), hovertemplate="%{y:,.2f}"))
 
 
@@ -74,9 +75,10 @@ with t_main:
         st.markdown(f"**The range was right {ev['caught'] * 100:.0f} times out of 100.** The goal is 80, because this is an 80% range."
                     + (" So it has been a little wider than it needed to be." if ev["caught"] > .82 else ""))
         st.caption(f"We made {ev['tests']:,} forecasts on past dates from {ev['from']} to {ev['to']}, for companies in the S&P 500 at the time, "
-                   "and hid what happened next. This is called a backtest. The formula was chosen on earlier years, so it had never seen these. Some companies that later disappeared are missing, because free price history leaves them out."
-                   + f" The worst of these years was {worst}, at {new[worst] * 100:.0f} in 100. On the older years we chose the formula from, the worst was {worst_old}, in the financial crisis, at only {old[worst_old] * 100:.0f}."
+                   "and hid what happened next. This is called a backtest, and the formula had never seen these years."
+                   + f" The worst of them was {worst}, at {new[worst] * 100:.0f} in 100. In the financial crisis of {worst_old} it was right only {old[worst_old] * 100:.0f} times."
                    + (" We only tested US companies, so for Canadian ones like this it's less certain." if is_canadian(T) else ""))
+        st.page_link("views/track_record.py", label="See every test", icon=":material/arrow_forward:", icon_position="right")
     st.markdown(f"**Trust the range more than the median.** The median was typically {ev['middle_miss']:.0%} away from the real price, "
                 "because nobody can predict exact prices." + (" These results are for the standard formula, not yours." if custom else ""))
 
@@ -104,9 +106,7 @@ with t_main:
                    "Whichever level you pick, what matters is that it keeps its promise. "
                    + ("All three were right at least that often." if not short_old else
                       f"From {ev['from']} all three did, but on the older years, {older['from']} to {older['to']}, the {short_old[-1]}% range was right only {older['levels'][str(short_old[-1])] * 100:.0f} times in 100.")))
-    st.caption("Others pick their own level too. The [US Federal Reserve](https://www.federalreserve.gov/monetarypolicy/2026-07-mpr-part3-accessible.htm) uses about 70% for its economic projections, the "
-               "[Bank of England](https://www.bankofengland.co.uk/inflation-report/2018/november-2018/prospects-for-inflation) drew 90% fan charts, and a "
-               "[standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
+    st.caption("80% is a common choice: a [standard forecasting textbook](https://f0nzie.github.io/hyndman-bookdown-rsuite/sec-PI.html) usually shows 80% and 95%."
                + (" The success rates in this section are for the standard formula, not yours." if custom else ""))
 
     # ---- how it works, with this stock's numbers
@@ -116,7 +116,8 @@ with t_main:
         st.caption("The idea behind CAPM, the capital asset pricing model: riskier stocks should pay more.")
         equation(("Risk-free rate", pct(f["rate"]), "from a government bond"), "+", ("Beta", f"{f['beta']:.2f}", "moves with the market"), "×",
                  ("Equity risk premium", pct(f["erp"]), "extra return for owning stocks"), "=", ("Expected return", pct(f["capm_return"]), "a year, on average"))
-        st.caption("This is the average of all the futures. The median outcome is lower, because a few big winners pull an average up.")
+        st.caption("This is the average of all the futures. The median outcome is lower, because a few big winners pull an average up."
+                   + (f" It also counts dividends. {T} pays about {pct(loaders.dividend_yield(s))} a year, and a share price falls by each payment, so we take that out to get a share price." if f["dividends"] else ""))
         if W["capm"] != 100:
             st.markdown(f"You added other views, which makes it **{pct(f['expected_return'])} a year**.")
         with st.expander("Where beta comes from"):
@@ -262,7 +263,7 @@ with t_yours:
         split_100({"CAPM": "f_capm", "Past return": "f_past", "Analyst price target": "f_target"}, {"CAPM": 100, "Past return": 0, "Analyst price target": 0},
                   {"CAPM": "Riskier stocks should pay more. In our tests it did much better than the past return, and about as well as expecting the same return from every stock.",
                    "Past return": "Assumes the last 3 years continue. This did worst in our tests, so it starts at 0.",
-                   "Analyst price target": "Uses the average price target. It starts at 0 because old targets aren't free, so we can't test how good they are."})
+                   "Analyst price target": "Uses the average price target, plus the dividend. It starts at 0 because old targets aren't free, so we can't test how good they are."})
         if W["target"] and not has_t:
             st.caption(f"There's no price target for {T} right now, so the other two are used instead.")
     with c2:
@@ -315,7 +316,7 @@ with t_risk:
         fig = go.Figure(go.Scatter(x=d.index, y=d, fill="tozeroy", line=dict(color=BLUE, width=1.5), fillcolor="rgba(37,125,224,.15)",
                                    hovertemplate="%{y:.1%}<extra></extra>"))
         show(style(fig, "", 280, ".0%", legend=False), f"{T} was {pct(-d.iloc[-1], 0)} below its last high at the latest close, and {pct(dd, 0)} below it at worst.")
-        read_this("0% means the price is at a new high. The deepest dip is the maximum drawdown.")
+        read_this("0% means a new high. The deepest dip is the maximum drawdown." + (" Dividends are counted in." if f["dividends"] else ""))
     with b:
         label("If a past crash happened again", "stress")
         crashes = loaders.crash_table(s)

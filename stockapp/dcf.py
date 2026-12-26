@@ -177,7 +177,7 @@ def price_needs(i: DCFInputs, price: float) -> dict[str, dict[str, float | None]
 TYPICAL_GROWTH = 0.04     # median five-year sales growth of US companies with over $5B in sales
 ECONOMY_GROWTH = 0.04     # long-run growth of the US economy in dollars, inflation included
 MIN_GAP = 0.045
-TYPICAL_RATIO = 0.76      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
+TYPICAL_RATIO = 0.74      # value over price for the middle one of the 45 non-banks in tickers.TOP_50, Dec 24, 2026 (weights_study.py --today)
 NEAR_WEIGHT = 1 / 3       # how much of next year's growth tends to last
 NEAR_CAP = 0.40           # growth above this counted for nothing extra in the filings
 HIGH_MARGIN = 0.20
@@ -222,8 +222,11 @@ def usual_margin(margins: pd.Series) -> tuple[float, int]:
 
 
 def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: float, analyst_growth: float, fx: float,
-                   asof: pd.Timestamp | None = None, this_year: dict | None = None) -> tuple[DCFInputs, dict, dict]:
+                   asof: pd.Timestamp | None = None, this_year: dict | None = None, latest: pd.Series | None = None) -> tuple[DCFInputs, dict, dict]:
     """Starting assumptions from the company's own numbers. Returns (inputs, wacc parts, notes).
+
+    latest is the newest quarter's balance sheet. Debt and cash come from there, so they match today's share count:
+    a company that borrows to buy back shares has fewer shares and more debt.
 
     analyst_growth is for next financial year. this_year is what analysts expect for the one under way: {"avg": sales, "growth"}.
     """
@@ -239,6 +242,8 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     caught_up = isinstance(year_end, pd.Timestamp) and done is not None and done > year_end + pd.Timedelta(days=300) and sales > 0 and first > -1
     if caught_up:
         rev, year_end = sales / (1 + first), done
+    elif sales > 0 and abs(sales / rev - 1 - first) < .02:
+        first = sales / rev - 1         # Yahoo rounds the growth, so use the sales themselves
     revs = s.loc["revenue"].dropna()
     cagr = float((revs.iloc[-1] / revs.iloc[0]) ** (1 / (len(revs) - 1)) - 1) if len(revs) > 1 else 0.05
     # Fast growth fades. In SEC filings from 2011 to 2025, taking a third of next year's growth, counted up to 40%, and
@@ -249,22 +254,27 @@ def default_inputs(s: pd.DataFrame, company: dict, cost_equity: float, rate: flo
     growth = NEAR_WEIGHT * float(np.clip(near, -0.20, NEAR_CAP)) + (1 - NEAR_WEIGHT) * TYPICAL_GROWTH
     tax = float(np.clip(_f(y["tax"] / y["pretax"] if y["pretax"] else np.nan, 0.21), 0.12, 0.30))
     debt, cash, held = _f(y["debt"]), _f(y["cash_inv"]), spare_investments(company, y)
+    yearly_rate = abs(_f(y["interest"], float("nan"))) / debt if debt > 0 else float("nan")
     # Money tied up in running the business. Goodwill is left out: it's what was overpaid for past
     # purchases, and growing the business doesn't need it again.
     invested = _f(y["equity"]) + debt - cash - held - _f(y.get("goodwill"))
     s2c = float(np.clip(rev / invested, 1.0, 4.0)) if invested > 0 else 4.0
     mcap = _f(company["market_cap"]) / fx           # into the reporting currency
-    w = wacc(cost_equity, rate, mcap, debt, abs(_f(y["interest"], float("nan"))), tax)
+    b, b_date = y, s.columns[-1]
+    if latest is not None and latest.name > s.columns[-1]:
+        b, b_date = latest.reindex(y.index).fillna(y), latest.name
+        debt, cash, held = _f(b["debt"]), _f(b["cash_inv"]), spare_investments(company, b)
+    w = wacc(cost_equity, rate, mcap, debt, yearly_rate * debt, tax)
     # The economy grows about 4% a year before inflation is taken out, and nothing outgrows it forever.
     # The gap to the discount rate is at least the market's own (its premium), or low-risk companies explode.
     tg = float(np.clip(min(ECONOMY_GROWTH, rate, w["wacc"] - MIN_GAP), 0.0, ECONOMY_GROWTH))
     roic = max(w["wacc"] + 0.03, LASTING_RETURN["high" if target >= HIGH_MARGIN else "other"])
     age = (asof - year_end).days / 365.25 if asof is not None and isinstance(year_end, pd.Timestamp) else 0.0
     i = DCFInputs(rev, growth, margin, target, w["wacc"], tg, tax, s2c, roic, debt, cash,
-                  _f(y["minority"]) + _f(y["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held)
+                  _f(b["minority"]) + _f(b["preferred"]), company["shares"], fx, float(np.clip(age, 0, 1)), first if math.isfinite(first) else None, held)
     notes = {"near": near, "from_analysts": from_analysts, "cagr": cagr, "years": len(revs) - 1, "kept": kept, "caught_up": caught_up,
              "year": year_end + pd.DateOffset(years=1) if isinstance(year_end, pd.Timestamp) else None,
-             "young": just_profitable(margins)}
+             "balance": b_date if isinstance(b_date, pd.Timestamp) else None, "young": just_profitable(margins)}
     return i, w, notes
 
 

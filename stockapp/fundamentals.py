@@ -51,7 +51,7 @@ def cushion(s: pd.DataFrame) -> float:
     soft, pref = (0.0 if math.isnan(y[k]) else float(y[k]) for k in ("goodwill", "preferred"))
     return float((y["equity"] - pref - soft) / (y["assets"] - soft))
 
-
+NO_INTEREST = " Yahoo doesn't have its interest cost, so we couldn't check that part."
 FLOOR = 0.03        # international bank rules (Basel III) set this minimum for a similar measure, the leverage ratio
 
 
@@ -121,7 +121,7 @@ def statement_checks(s: pd.DataFrame, financial: bool = False, needed_return: fl
             f"Only ${cc:.2f} of operating cash per $1 of profit." + _usual_cash(r.loc["Cash conversion"]), "Profit includes judgement calls. Cash is harder to dress up, so the two should be close. $0.90 or more passes.")
         nd, ic = float(ry["Net debt / EBITDA"]), float(ry["Interest coverage"])
         covered = (f" Operating profit covers its interest {ic:.0f} times." if math.isfinite(ic) and ic >= 1 else " Operating profit doesn't cover its interest." if math.isfinite(ic) else
-                   " Yahoo doesn't have its interest cost, so we couldn't check that part." if y["debt"] > 0 else "")
+                   NO_INTEREST if y["debt"] > 0 else "")
         low = nd < 3 and y["ebitda"] > 0 and not ic < 4
         held = float(y.get("investments", float("nan"))) / float(y["debt"]) if y["debt"] > 0 else float("nan")
         text = ("It has more cash than debt." if nd < 0 else f"After using its cash, paying off its debt would take about {years_of(nd)} of profit, measured as EBITDA."

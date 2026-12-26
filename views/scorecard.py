@@ -43,7 +43,7 @@ head = f"{score:.0f} / 100 · {word}" if standard_mix else f"{score:.0f} your wa
 
 box = st.container()                    # the score stays in view on a phone for as long as this box is on screen
 with box.container(key="score_top"):
-    stat(st.container(), f"{s.name} against your weights", "scorecard", head, f"{RULE}. Uses your {match or 'custom'} weights{' and your own scale' if own else ''}. Not a view on whether to buy.", big=True)
+    stat(st.container(), f"{s.name} against your weights", "scorecard", head, f"{RULE}.{' It sits right on the line, so a small change could move it.' if abs(score - sc.HIGH) < 1 and not weak else ''} Uses your {match or 'custom'} weights{' and your own scale' if own else ''}. Not a view on whether to buy.", big=True)
 if weak:
     box.markdown(f":orange[:material/warning:] **Weak spot{'s' if len(weak) > 1 else ''}:** " + ", ".join(f"{f} scores {standard[f]:.0f}" for f in weak)
                  + f". Anything under {sc.WEAK} is a weak spot, and {'neither your weights nor your scale' if own else 'your weights'} can{'' if own else "'t"} hide it.")

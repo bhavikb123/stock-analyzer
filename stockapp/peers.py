@@ -3,8 +3,8 @@
 Every peer is checked on the same four things: business, size, growth and margin. McKinsey's advice is to pick
 peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
 Return on capital needs every peer's full accounts, so margin stands in for it. Banks are checked on return on equity.
-Each peer counts once for every check it passes, so the most alike ones decide the value. One that's over five times
-bigger or smaller counts once at most.
+Each peer counts once for every check it passes, so the most alike ones decide the value. One that passes none doesn't
+count, one that's over five times bigger or smaller counts once at most, and there's no answer with fewer than two.
 """
 from __future__ import annotations
 
@@ -37,17 +37,16 @@ def peer_table(company: dict, peers: list[dict]) -> pd.DataFrame:
     return df
 
 
+FEWEST = 2              # an average of one company is just that company
 MAX_MULTIPLE = 100      # a P/E above this says the profit is close to zero, and one of them would wreck an average
 
 
 def counts(df: pd.DataFrame, ticks: dict[str, int], lab: str = "Forward P/E") -> pd.Series:
-    """How much each peer counts for, as shares of 1: once for every check it passes. Equally if none passes any."""
+    """How much each peer counts for, as shares of 1: once for every check it passes. All zero if fewer than two count."""
     x = df[lab].iloc[1:]
     use = x.notna() & (x <= MAX_MULTIPLE if COLUMNS[lab][2] else True)
     w = pd.Series({t: ticks.get(t, 0) for t in x.index}, dtype=float).where(use, 0.0)
-    if not w.sum():
-        w = use.astype(float)
-    return w / w.sum() if w.sum() else w
+    return w / w.sum() if (w > 0).sum() >= FEWEST else w * 0
 
 
 def typical(df: pd.DataFrame, ticks: dict[str, int]) -> pd.Series:
