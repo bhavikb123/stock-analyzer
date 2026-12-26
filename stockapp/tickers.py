@@ -34,7 +34,7 @@ PEERS = {
     "LLY": ["NVO", "JNJ", "ABBV"], "JPM": ["MS", "C", "BAC"], "V": ["MA", "AXP"],
     "WMT": ["TGT", "COST", "BJ"], "XOM": ["CVX", "SHEL", "TTE"], "UNH": ["ELV", "CVS", "CI"],
     "MA": ["V", "AXP"], "ORCL": ["SAP", "MSFT", "CRM"], "COST": ["BJ", "WMT", "TGT"],
-    "HD": ["LOW", "TJX"], "PG": ["UL", "CL", "KMB"], "JNJ": ["AZN", "MRK", "ABBV"],
+    "HD": ["LOW", "FND"], "PG": ["UL", "CL", "KMB"], "JNJ": ["AZN", "MRK", "ABBV"],
     "NFLX": ["DIS", "SPOT"], "ABBV": ["AMGN", "MRK", "GILD"], "BAC": ["WFC", "C", "USB"],
     "KO": ["PEP", "MNST", "KDP"], "CRM": ["SAP", "INTU", "WDAY"], "CVX": ["SHEL", "XOM", "TTE"],
     "MRK": ["AMGN", "GILD", "ABBV"], "AMD": ["MRVL", "NVDA", "INTC"], "PEP": ["MDLZ", "KO", "KDP"],
@@ -43,7 +43,7 @@ PEERS = {
     "WFC": ["BAC", "C", "USB"], "ABT": ["MDT", "DHR", "SYK"], "IBM": ["ACN", "CTSH"],
     "PM": ["BTI", "MO"], "GE": ["RTX", "HWM"], "QCOM": ["AMD", "ADI", "TXN"],
     "TXN": ["ADI", "QCOM", "NXPI"], "INTU": ["ADBE", "ADP", "CRM"], "CAT": ["DE", "CMI", "PCAR"],
-    "DIS": ["NFLX", "CMCSA", "SPOT"], "VZ": ["T", "TMUS"], "AMGN": ["MRK", "GILD", "BMY"],
+    "DIS": ["NFLX", "CMCSA"], "VZ": ["T", "TMUS"], "AMGN": ["MRK", "GILD", "BMY"],
     "NOW": ["WDAY", "CRM", "INTU"], "GS": ["MS", "JPM", "C"],
     # A few Canadian names, which you can type into the search box
     "RY.TO": ["TD.TO", "CM.TO", "BNS.TO"], "TD.TO": ["BNS.TO", "BMO.TO", "CM.TO"], "SHOP.TO": ["AMZN", "EBAY"],
@@ -60,7 +60,7 @@ RIVALS = {frozenset(k.split()): v for k, v in {
     "GOOGL AMZN": "cloud computing", "META AMZN": "online ads", "AMZN WMT": "shopping", "AMZN COST": "shopping",
     "AMZN SHOP.TO": "online shopping", "EBAY SHOP.TO": "online selling", "ORCL SAP": "business software", "ORCL CRM": "business software", "CSCO ANET": "network equipment",
     "JPM MS": "investment banking", "JPM GS": "investment banking", "GS C": "investment banking", "BAC USB": "everyday banking", "WFC USB": "everyday banking",
-    "BRK-B CB": "insurance", "BRK-B PGR": "insurance", "BRK-B TRV": "insurance", "DIS CMCSA": "films and theme parks",
+    "BRK-B CB": "insurance", "BRK-B PGR": "insurance", "BRK-B TRV": "insurance", "DIS CMCSA": "films and theme parks", "NFLX SPOT": "streaming",
     "CNQ.TO SU.TO": "oil sands", "MFC.TO SLF.TO": "life insurance", "PEP MDLZ": "snacks", "ABT DHR": "medical tests", "CAT CMI": "engines",
 }.items()}
 

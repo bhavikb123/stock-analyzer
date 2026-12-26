@@ -4,7 +4,7 @@ Every peer is checked on the same four things: business, size, growth and margin
 peers with similar growth and return on capital, even if that leaves very few (research/README.md has the sources).
 Return on capital needs every peer's full accounts, so margin stands in for it. Banks are checked on return on equity.
 Each peer counts once for every check it passes, so the most alike ones decide the value. One that passes none doesn't
-count, one that's over five times bigger or smaller counts once at most, and there's no answer with fewer than two.
+count, one that's over five times bigger or smaller, or over 30 points apart in margin, counts once at most, and there's no answer with fewer than two.
 """
 from __future__ import annotations
 
@@ -101,10 +101,10 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
             return out
         if len(up) + len(down) == 1:        # the other one is about the same
             out.append(f"So buyers pay {'more' if dear else 'less'}{', which fits its' if bool(up) == dear else ' even though it has'} {('faster' if up else 'slower') if (up or down)[0] == 'growth' else 'higher' if up else 'lower'} {(up or down)[0]}."
-                       + ("" if bool(up) == dear else " Something else has to explain it, such as " + ("steadier profit or lower risk." if dear else "doubts that it will last.")))
+                       + ("" if bool(up) == dear else " Something else has to explain it, such as " + ("faster growth later on, steadier profit or lower risk." if dear else "doubts that it will last.")))
             return out
         out.append({(True, 2): f"So buyers pay more, and get faster growth and a higher {it} for it.",
-                    (True, 0): f"So buyers pay more even though growth is slower and {it} is lower. Something else has to explain it, such as steadier profit or lower risk.",
+                    (True, 0): f"So buyers pay more even though growth is slower and {it} is lower. Something else has to explain it, such as faster growth later on, steadier profit or lower risk.",
                     (False, 2): f"So buyers pay less even though growth and {it} are better. That can mean they don't expect it to last.",
                     (False, 0): f"So buyers pay less, which fits its slower growth and lower {it}."}
                    .get((bool(dear), better), f"It's better on one and worse on the other, so growth and {it} alone don't settle which should cost more."))
@@ -113,6 +113,7 @@ def reading(df: pd.DataFrame, med: pd.Series, bank: bool = False) -> list[str]:
 
 # What makes two companies alike. The same limits for every company.
 SIZE_LIMIT, POINTS_LIMIT, CLOSE = 2, 0.05, 3
+MARGIN_FAR = 0.30   # the same for margin, in points: Visa keeps 66% of its sales and American Express 19%
 TOO_FAR = 5         # beyond this many times the size, passing the other three isn't enough: Ford isn't Tesla
 ALIKE = {
     "Business": "The same industry on Yahoo Finance, or a direct rival on our own short list, such as Apple and Google in phones. They share customers, costs and risks.",
@@ -147,21 +148,27 @@ def ticks(company: dict, peer: dict) -> int:
     return sum(map(bool, alike(company, peer).values()))
 
 
+def far_apart(company: dict, peer: dict) -> bool:
+    """Too different in size or margin for the other checks to make up for it. American Express isn't Visa: it lends its own money."""
+    f = "roe" if is_financial(company) else "op_margin"
+    return times_size(company, peer) > TOO_FAR or abs(company.get(f, float("nan")) - peer.get(f, float("nan"))) > MARGIN_FAR
+
+
 def votes(company: dict, peer: dict) -> int:
-    """How many times a peer's P/E counts: once a tick, but only once if it's a very different size."""
+    """How many times a peer's P/E counts: once a tick, but only once if it's very different in size or margin."""
     n = ticks(company, peer)
-    return min(n, 1) if times_size(company, peer) > TOO_FAR else n
+    return min(n, 1) if far_apart(company, peer) else n
 
 
 def is_close(company: dict, peer: dict) -> bool:
-    return ticks(company, peer) >= CLOSE and not times_size(company, peer) > TOO_FAR
+    return ticks(company, peer) >= CLOSE and alike(company, peer)["Business"] and not far_apart(company, peer)
 
 
 def why_not_close(company: dict, peers: list[dict]) -> str:
     """What keeps the most alike peer from being a close match. Empty if a number is missing, because then we can't tell."""
     p = max(peers, key=lambda q: (votes(company, q), ticks(company, q), -np.nan_to_num(times_size(company, q), nan=1e9)))
     size = times_size(company, p)
-    if ticks(company, p) >= CLOSE:
+    if ticks(company, p) >= CLOSE and size > TOO_FAR:
         bigger = p.get("cap_common", p["market_cap"]) > company["market_cap"]
         return f"Even its closest peer, {p['ticker']}, is about {size:.0f} times {'bigger' if bigger else 'smaller'}."
     if None in alike(company, p).values():
@@ -170,7 +177,7 @@ def why_not_close(company: dict, peers: list[dict]) -> str:
     off = [names[k] for k, v in alike(company, p).items() if not v]
     more = [q["ticker"] for q in peers if ticks(company, q) > ticks(company, p)]       # alike on more, but over five times bigger or smaller
     return f"Even its closest peer, {p['ticker']}, differs in {', '.join(off[:-1])}{' and ' if len(off) > 1 else ''}{off[-1]}." + \
-           (f" {' and '.join(more)} match{'es' if len(more) == 1 else ''} on more, but {'is' if len(more) == 1 else 'are'} a very different size." if more else "")
+           (f" {' and '.join(more)} match{'es' if len(more) == 1 else ''} on more, but {'is' if len(more) == 1 else 'are'} very different in size or margin." if more else "")
 
 
 # Where the weights start, in %. Tested on SEC filings and set next to how professionals do it (research/README.md).

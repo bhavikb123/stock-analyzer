@@ -427,11 +427,11 @@ with t_peers:
         used = [t for t in use.index if use[t] > 0]
         n = {t: votes[t] for t in used}
         if ok(pe) and not alone:
-            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{', and only once if it is a very different size' if any(votes[t] < ticks[t] for t in used) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}**."
+            st.markdown(f"**The more alike a peer is, the more it counts:** once for each tick{', and not at all without one' if any(not votes[t] for t in votes) else ''}{', and only once if it is very different in size or {fourth.lower()}' if any(votes[t] < ticks[t] for t in used) else ''}. ({' + '.join(f'{n[t]} × {times(df.at[t, "Forward P/E"])}' for t in used)}) ÷ {sum(n.values())} = **{times(pe)}**."
                         + (f" {' and '.join(far)}, which says its profit is close to zero, so we leave it out." if far else ""))
         pts = f"{comps.POINTS_LIMIT * 100:.0f} points"
         st.caption(f"**A tick means:** the same industry or a direct rival (the table says in what), between half and twice the size, growth within {pts}, and {fourth.lower()} within {pts}. "
-                   f"**A close match** has {comps.CLOSE} ticks and isn't more than {comps.TOO_FAR} times bigger or smaller. A peer beyond that size counts once at most.")
+                   f"**A close match** has {comps.CLOSE} ticks and isn't more than {comps.TOO_FAR} times bigger or smaller, or {comps.MARGIN_FAR * 100:.0f} points apart in {fourth.lower()}. A peer beyond that counts once at most.")
         st.caption(", ".join(f"{p['ticker']} is {esc(p['name']).removesuffix('.').removesuffix(', Inc')}" for p in ps_) + f". Growth is the latest quarter's sales against a year earlier, so buying another company can lift it. {fourth} covers the last 12 months.")
         if not near and comps.why_not_close(c, ps_):
             st.markdown(f"**No company here is really like {T}.** {comps.why_not_close(c, ps_)} So read this value loosely. You can swap the peers above.")

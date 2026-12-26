@@ -188,10 +188,11 @@ def closest_pe(x: pd.DataFrame, r, distance, margin: str = "margin3") -> dict:
     if o is None:
         return dict.fromkeys(("peer", "median", "plain", "harmonic", "close"), np.nan)
     n = checks(o, r, margin)
-    n_used = n.where(np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR), n.clip(upper=1))      # a very different size counts once at most
+    near = (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR)) & ((o[margin] - getattr(r, margin)).abs() <= comps.MARGIN_FAR)
+    n_used = n.where(near, n.clip(upper=1))      # a very different size or margin counts once at most
     w = n_used if n_used.sum() else n_used + 1
     return {"peer": np.average(o.pe, weights=w), "median": o.pe.median(), "plain": o.pe.mean(), "harmonic": 1 / np.average(1 / o.pe, weights=w),
-            "close": float(((n >= comps.CLOSE) & (np.log(o.mcap / r.mcap).abs() <= np.log(comps.TOO_FAR))).sum())}
+            "close": float(((n >= comps.CLOSE) & near).sum())}
 
 
 def add_peers(d: pd.DataFrame, groups: list, distance, margin: str = "margin3") -> pd.DataFrame:
@@ -273,7 +274,7 @@ def bank_test(p: pd.DataFrame, name: str, codes: tuple[int, int]) -> None:
 RIVALS = """AAPL:MSFT GOOGL AMZN META DELL HPQ|MSFT:GOOGL AMZN ORCL AAPL META CRM|NVDA:AMD AVGO TSM QCOM INTC MRVL|GOOGL:META MSFT AMZN AAPL
 AMZN:WMT COST MSFT GOOGL MELI|META:GOOGL MSFT AMZN NFLX SPOT AAPL|BRK-B:PGR CB TRV ALL AIG|AVGO:NVDA AMD QCOM TXN MRVL TSM|TSLA:GM F TM RACE BYDDY
 LLY:NVO ABBV MRK JNJ AZN AMGN|JPM:BAC WFC C GS MS|V:MA AXP PYPL|MA:V AXP PYPL|WMT:COST TGT KR BJ AMZN|COST:WMT TGT BJ KR
-XOM:CVX SHEL TTE BP COP|CVX:XOM SHEL TTE BP COP|UNH:ELV CI CVS HUM|ORCL:MSFT SAP CRM NOW IBM|HD:LOW TJX COST|PG:CL KMB UL CHD EL
+XOM:CVX SHEL TTE BP COP|CVX:XOM SHEL TTE BP COP|UNH:ELV CI CVS HUM|ORCL:MSFT SAP CRM NOW IBM|HD:LOW FND TJX COST|PG:CL KMB UL CHD EL
 JNJ:ABBV MRK ABT PFE AMGN NVO AZN MDT|NFLX:DIS SPOT WBD CMCSA|ABBV:AMGN MRK BMY JNJ GILD PFE|BAC:JPM WFC C USB PNC|KO:PEP KDP MNST
 CRM:ADBE NOW ORCL SAP WDAY INTU|MRK:PFE BMY ABBV AMGN GILD JNJ AZN|AMD:NVDA INTC QCOM AVGO MRVL|PEP:KO KDP MDLZ KHC GIS|TMO:DHR A IQV WAT
 ADBE:CRM INTU NOW ADSK WDAY|CSCO:ANET HPE MSI|LIN:APD ECL SHW DD|ACN:IBM CTSH INFY|MCD:YUM SBUX CMG|WFC:JPM BAC C USB PNC|ABT:MDT SYK BSX JNJ DHR

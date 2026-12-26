@@ -176,7 +176,8 @@ There's no official formula. We read what professionals do, then tested mixes ou
 | [Henry Fund, University of Iowa, on Apple, Nov 2025](https://henryfund.tippie.uiowa.edu/sites/henryfund.tippie.uiowa.edu/files/2025-11/f25_AAPL.pdf) | 50% DCF, 30% dividends, 20% peers. Its DCF gave $206 when the price was about $270 |
 
 Our test valued 562 US companies (3,461 company-years, priced in March 2011 to 2025) with the app's DCF and with the P/E of the three most alike companies in their industry.
-As in the app, each peer counts once for every check it passes. The table shows the middle gap to the share price. Lower is closer.
+As in the app, each peer counts once for every check it passes, and once at most if it's over 5 times bigger or smaller or over 30 points apart in margin.
+That last limit is a judgement too: it hardly changed this test, but without it American Express, with a 19% margin, was 40% of Visa's peer value, with 66%. The table shows the middle gap to the share price. Lower is closer.
 
 | Weight on the DCF | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 80% | 100% |
 |---|---|---|---|---|---|---|---|---|---|
@@ -184,11 +185,11 @@ As in the app, each peer counts once for every check it passes. The table shows 
 | - no close peer (754) | .340 | .326 | .316 | .313 | **.301** | .311 | .316 | .338 | .364 |
 | - one or two close peers (1,236) | .316 | .302 | .292 | .291 | .288 | **.287** | .290 | .300 | .334 |
 | - three close peers (377) | .292 | **.278** | .281 | .297 | .295 | .310 | .319 | .341 | .380 |
-| Growing over 10% a year (1,094) | **.383** | .384 | .393 | .397 | .398 | .405 | .414 | .447 | .515 |
-| - no close peer (523) | **.418** | .424 | .450 | .453 | .464 | .472 | .473 | .511 | .586 |
+| Growing over 10% a year (1,094) | **.384** | .384 | .394 | .397 | .398 | .405 | .414 | .447 | .515 |
+| - no close peer (523) | **.418** | .425 | .450 | .453 | .464 | .472 | .473 | .511 | .586 |
 | - one or two close peers (478) | .399 | .381 | **.374** | .376 | .380 | .379 | .387 | .393 | .458 |
 | - three close peers (93) | **.201** | .203 | .206 | .222 | .233 | .251 | .291 | .358 | .417 |
-| A loss in the last 4 years (319) | .435 | **.424** | .456 | .445 | .450 | .448 | .449 | .504 | .558 |
+| A loss in the last 4 years (319) | .435 | **.424** | .456 | .445 | .450 | .448 | .449 | .501 | .558 |
 
 Bold marks the smallest gap in each row, not our choice. **The starting weights are judgements inside the range the test allows:**
 
@@ -267,18 +268,20 @@ Buybacks aren't added, because they split the same value over fewer shares after
 For each company we list its direct rivals and count how many of the four checks below each one passes (`--peers`). Share prices and P/E ratios play no part. The list holds the two or three that pass the most.
 A rival with one tick is only there when it's in the same business and few others pass two, such as Keurig Dr Pepper for Coca-Cola or AMD for NVIDIA. It counts for less.
 
-On Dec 24, 2026, 172 of the 186 peers passed at least two checks. Oracle, Netflix, AMD and GE have only one that does.
+On Dec 24, 2026, 172 of the 185 peers passed at least two checks. Oracle, AMD and GE have only one that does.
 
 - **Apple:** Google (phones, 3 of 4) and Microsoft (computers, 2 of 4). Meta passed one check and sells ads, so it's out. Amazon passed two, but not on business.
 - **Microsoft, Google and Amazon:** each other, the three big cloud companies. Apple joins for Microsoft and Google, Costco for Amazon.
 - **Tesla:** GM, Toyota and BYD, the biggest maker of electric cars. All are over 5 times smaller, so nothing matches.
 - **Coca-Cola:** Pepsi, Monster and Keurig Dr Pepper, the other big US drinks companies.
 - **JPMorgan:** Morgan Stanley, Citigroup and Bank of America. It earns 18% a year on its owners' money, like Morgan Stanley. Bank of America earns 11%, so it counts for less, although its business is closer. A bank's P/E follows what it earns, so we kept the same rule as for everyone else.
+- **Disney and Netflix:** each other. Disney adds Comcast (films and theme parks), and Netflix adds Spotify (streaming). Spotify isn't used for Disney, because the two hardly compete.
+- **Home Depot:** Lowe's and Floor & Decor. TJX passed two checks, but sells mostly clothes.
 - **Canadian banks:** each other. They're so alike that nearly every pair passes all four.
 - **Shopify:** Amazon and eBay, where small shops can sell instead. MercadoLibre passed no check.
 
 A tick on the page needs the same industry on Yahoo Finance (or a place on our short list of direct rivals from other industries, `RIVALS` in `stockapp/tickers.py`), a size between half and twice,
-growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match, unless one company is more than 5 times the size of the other.
+growth within 5 points, or margin within 5 points (return on equity for banks). Three ticks make a close match if one of them is the business, unless one company is more than 5 times the size of the other or their margins are over 30 points apart.
 On Dec 24, 2026, 20 of the 66 companies had no close match, among them Microsoft, NVIDIA, Amazon, Tesla and Coca-Cola. The page then says what keeps the closest one from matching.
 
 Every forward P/E covers the next 12 months. Yahoo's own is for the next financial year, which ends in September 2028 for Apple and in December 2027 for Google, so comparing those would mix periods.

@@ -52,7 +52,7 @@ def pays():
          f"{per(start)} in {a['grew_from']}, {per(end)} in {a['grew_to']}" if a["span"] else "needs two full years in a row", big=True)
     real, cut = dv.after_inflation(a, cpi), dv.before_the_cut(a, cpi, s.asof)
     stat(r[2], "Growth after inflation", "real", f"{pct(real['real'], sign=True)} a year" if real else "n/a",
-         f"since {a['grew_from']}, but it's still far below {cut['year']}" if real and cut and cut["below"] > .25 else f"since {a['grew_from']}, but still below {cut['year']}" if real and cut else f"prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
+         f"since {a['grew_from']}, but it's still far below {cut['year']}" if real and cut and cut["below"] > .25 else f"since {a['grew_from']}, but still below {cut['year']}" if real and cut else f"consumer prices rose {pct(real['prices'])} a year" if real else "needs two full years and price data", big=True)
     stat(r[3], "Raised in a row", "div_growth", f"{a['streak']}{'+' if a['streak_from_start'] and a['streak'] else ''} year{'s' * (a['streak'] != 1)}",
          f"at least, as the data starts in {a['since']}" if a["streak_from_start"] and a["streak"] else "calendar years with a higher dividend" if a["streak"] else "no raise in the latest year",
          big=True)

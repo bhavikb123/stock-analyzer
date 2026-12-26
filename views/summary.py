@@ -130,10 +130,13 @@ with a:
         show(style(fig, f"Beat the estimate in {int((recent['surprise_pct'] > 0).sum())} of the last {len(recent)} reports", 270, legend=False))
         if now["eps_estimate"] > 0:
             eps = lambda x: money(x, eps_cur) if money(now["eps_reported"], eps_cur) != money(now["eps_estimate"], eps_cur) else money(x, eps_cur).split("$")[0] + f"${x:.3f}"  # noqa: E731
-            equation((f"Real EPS, {now['report_date']:%b %Y}", eps(now["eps_reported"])), "÷", ("Average estimate", eps(now["eps_estimate"])), "− 1 =",
+            equation((f"Actual EPS, {now['report_date']:%b %Y}", eps(now["eps_reported"])), "÷", ("Average estimate", eps(now["eps_estimate"])), "− 1 =",
                      ("Surprise", f"{now['surprise_pct']:+.0f}%"))
             if eps_cur != s.cur:
                 st.caption(f"EPS is in {eps_cur}, the currency of its accounts.")
+        last4 = past["eps_reported"].dropna().sort_index().iloc[-4:]
+        if c and eps_cur == s.cur and len(last4) == 4 and ok(c["eps"]) and abs(last4.sum() - c["eps"]) > .05 * abs(c["eps"]):
+            st.caption(esc(f"This is **adjusted EPS**. Analysts usually leave out costs or gains they see as unusual, and often stock pay. Its last 4 reports add up to {money(last4.sum(), eps_cur)}, but its accounts show {money(c['eps'], eps_cur)}."))
         moves = past.dropna(subset=["move"])
         with st.expander("Why does this matter?"):
             st.markdown("The share price already includes the estimate. So what moves it is the **surprise**, and what the company says about the months ahead, called **guidance**.")

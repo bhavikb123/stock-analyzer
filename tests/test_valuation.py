@@ -82,6 +82,13 @@ def test_a_close_match_needs_three_ticks_and_a_size_that_is_not_far_off():
     assert not peers.is_close(me, company(market_cap=400e9, rev_growth=float("nan")))
 
 
+def test_a_very_different_margin_or_business_is_never_a_close_match():
+    visa, amex = company(op_margin=.66), company(op_margin=.19)
+    assert peers.ticks(visa, amex) == 3 and peers.votes(visa, amex) == 1 and not peers.is_close(visa, amex)
+    disney, spotify = company(ticker="DIS"), company(ticker="SPOT", industry="Internet")
+    assert peers.ticks(disney, spotify) == 3 and not peers.is_close(disney, spotify)
+
+
 def test_direct_rivals_from_another_industry_count_as_the_same_business():
     apple, google = company(ticker="AAPL", industry="Consumer Electronics"), company(ticker="GOOGL", industry="Internet")
     assert peers.alike(apple, google)["Business"] and peers.alike(google, apple)["Business"] and peers.rivalry(apple, google) == "phones"

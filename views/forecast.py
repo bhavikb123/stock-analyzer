@@ -90,7 +90,7 @@ with t_main:
     ends = {n: tuple(price * np.exp(f[k]) for k in RANGES[n]) for n in RANGES}
     fig = go.Figure()
     for (n, (a_, b_)), c in zip(ends.items(), ("#9dc8f7", BLUE, "#9dc8f7")):
-        nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b>" + ("" if custom else f"<br>was right {ev['levels'][str(n)] * 100:.0f} times in 100")
+        nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b>" + ("" if custom else f"<br>right {ev['levels'][str(n)] * 100:.0f} times in 100, all companies")
         fig.add_trace(go.Bar(y=[nm], x=[b_ - a_], base=[a_], orientation="h", marker_color=c, width=.5, text=[f"{n}%"], textposition="inside", insidetextanchor="middle", textangle=0,
                              textfont=dict(color="white" if n == 80 else INK, size=13), showlegend=False, hoverinfo="skip"))
     fig.add_vline(x=price, line=dict(color=INK, width=1.5, dash="dash"), annotation_text=f"Price {money(price, cur)}", annotation_position="top", layer="below")
