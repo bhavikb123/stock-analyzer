@@ -1,7 +1,7 @@
 """Open the app like a visitor would, and wake it if Streamlit has put it to sleep.
 
 Streamlit's free hosting puts an app to sleep after 12 hours without visitors. A plain web request doesn't count
-as a visit, so this uses a real browser. .github/workflows/keep-awake.yml runs it every few hours.
+as a visit, so this uses a real browser. .github/workflows/keep-awake.yml runs it on a schedule.
 
     pip install playwright && python .github/keep_awake.py https://your-app.streamlit.app
 """

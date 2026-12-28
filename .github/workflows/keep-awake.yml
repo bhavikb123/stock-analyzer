@@ -1,11 +1,12 @@
-# Visits the public app every 3 hours, because Streamlit puts free apps to sleep after 12 hours without visitors.
+# Visits the public app, because Streamlit puts free apps to sleep after 12 hours without visitors. It asks for every hour because GitHub
+# skips many scheduled runs: on its first day, asking for every 3 hours gave one run in 14 hours.
 # GitHub only runs scheduled jobs from the main branch, so this file has to stay on main.
 # GitHub pauses the schedule after 60 days without a change to the repository. To restart it: Actions > Keep app awake > Enable workflow.
 name: Keep app awake
 
 on:
   schedule:
-    - cron: "23 */3 * * *"      # not on the hour, when GitHub is busiest and skips jobs
+    - cron: "23 * * * *"        # not on the hour, when GitHub is busiest and skips jobs
   workflow_dispatch:            # adds a "Run workflow" button
   push:                         # and once whenever the job itself changes, to check it still works
     branches: [main]
