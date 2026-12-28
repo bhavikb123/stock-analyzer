@@ -127,7 +127,7 @@ quote.html(f"<div class='px'>{money(s.price, s.cur)}<small class='{way}'>{pct(da
            f"<div class='sub'>Close of {s.asof:%b %d, %Y} · {s.cur}</div>")
 if s.missing:
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.warning(f"Yahoo Finance didn't send {' or '.join(s.missing)} just now, so some numbers below are incomplete. This usually clears in a minute.")
+        st.warning(loaders.what_is_missing(s))
         st.button("Try again", icon=":material/refresh:", on_click=loaders.forget_partial)
 if sample:
     st.caption(":material/science: Sample company. The name and every number are invented.")

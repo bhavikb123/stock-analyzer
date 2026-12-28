@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from stockapp import analysts
+from stockapp import analysts, backup
 
 HISTORY = "10y"
 
@@ -194,6 +194,19 @@ def sound_ratios(company: dict, s: pd.DataFrame | None, fx: float = 1.0) -> dict
 
 
 def get_company(ticker: str) -> dict | None:
+    """Yahoo's company summary, or the same facts from its accounts if it refuses. The second kind has "backup" set."""
+    c = _summary(ticker)
+    if c is None:
+        try:
+            c = backup.get_company(ticker, get_fx)
+        except Exception:  # noqa: BLE001
+            pass
+    elif not c.get("industry") and ticker in backup.PROFILES:           # Yahoo sometimes leaves these out, and a bank needs its own model
+        c |= {k: backup.PROFILES[ticker][k] for k in ("sector", "industry")}
+    return c
+
+
+def _summary(ticker: str) -> dict | None:
     try:
         info = yf.Ticker(ticker).info
         if not info or len(info) <= 5:

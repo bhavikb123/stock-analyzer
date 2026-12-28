@@ -468,6 +468,8 @@ with t_peers:
             if not bank:
                 st.caption("Only P/E counts here, because EV/EBITDA has no usable answer.")
             equation((f"{T}'s forward EPS", money(c["eps_fwd"], cur), "expected over the next 12 months"), "×", ("Peers' forward P/E", times(pe), "average, the most alike count more" if use[use > 0].nunique() > 1 else "their average"), "=", ("Implied value", money(c["eps_fwd"] * pe, cur), "a share"))
+        elif ok(vals["Peer multiples"]) and ok(typ["P/E"]) and ok(c["eps"]):
+            equation((f"{T}'s EPS", money(c["eps"], cur), "last 12 months, because forecasts are missing"), "×", ("Peers' P/E", times(typ["P/E"]), "average"), "=", ("Implied value", money(c["eps"] * typ["P/E"], cur), "a share"))
         label("How alike are they?", "peers", heading=True)
         marks = {p["ticker"]: comps.alike(c, p) for p in ps_}
         near = {p["ticker"] for p in ps_ if comps.is_close(c, p)}
@@ -539,7 +541,8 @@ with t_own:
         if ok(past["value"]):
             equation((f"{T}'s usual P/E", times(past["usual"]), "the middle of the last 5 years"), "×", ("EPS", money(past["eps"], cur), "last 4 reported quarters"), "=", ("Implied value", money(past["value"], cur), "a share"))
         else:
-            st.info(f"This method doesn't count for {T} right now. It made {money(past['eps'], cur)} a share over the last 4 quarters, and analysts expect {money(c['eps_fwd'], cur)} over the next 12 months. So last year wasn't a normal one.")
+            why = f", and analysts expect {money(c['eps_fwd'], cur)} over the next 12 months" if ok(c["eps_fwd"]) else ", with a loss in at least one of them"
+            st.info(f"This method doesn't count for {T} right now. It made {money(past['eps'], cur)} a share over the last 4 quarters{why}. So last year wasn't a normal one.")
         fig = go.Figure(go.Scatter(x=past["pe"].index, y=past["pe"].values, line=dict(color=BLUE, width=2), hovertemplate="%{x|%b %Y}: %{y:.1f}x<extra></extra>", showlegend=False))
         fig.add_hline(y=past["usual"], line=dict(color=ORANGE, width=2, dash="dash"), annotation_text=f"Usual {times(past['usual'])}", annotation_position="top left", annotation_font_color="#a85205")
         fig.update_yaxes(ticksuffix="x", rangemode="tozero")

@@ -142,5 +142,6 @@ stockapp/peers.py         comparable companies (peers.json: who they are, why, a
 stockapp/risk.py          VaR, drawdown, Sharpe, alpha and beta, and what caused each miss
 stockapp/market.py        yearly figures: equity risk premium, inflation, fund managers
 stockapp/data.py          Yahoo, Bank of Canada and FRED (inflation), currency handling, data checks
+stockapp/backup.py        company facts from the accounts, for when Yahoo refuses its summary (profiles.json: what each company does)
 stockapp/glossary.py      the text behind every info circle
 ```

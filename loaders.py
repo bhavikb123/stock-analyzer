@@ -63,7 +63,7 @@ def missing_parts(tk: str, facts: dict) -> list[str]:
     big = tk in NAMES
     return [name for name, gone in (
         ("company ratios", big and not ok(c.get("op_margin"))), ("financial reports", big and facts.get("statements") is None),
-        ("analyst estimates", big and not (a.get("targets") and a.get("estimates")))) if gone]
+        ("analyst estimates", big and not (a.get("targets") and a.get("estimates")) or bool(c.get("backup")))) if gone]
 
 
 @st.cache_data(ttl=6 * HOUR, show_spinner=False)
@@ -74,9 +74,9 @@ def _full_facts(tk) -> dict:
     return out
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def live_facts(tk) -> dict:
-    """A complete answer is kept for hours. A partial one is shown for a minute, then asked for again."""
+    """A complete answer is kept for hours. A partial one is kept for ten minutes, because asking more often makes Yahoo refuse for longer."""
     try:
         return _full_facts(tk)
     except Partial as e:
@@ -92,7 +92,7 @@ def _one_currency(c: dict) -> dict:
 def _best_targets(tk: str, c: dict) -> dict:
     """How many analysts set the average target. A company with two listings gets the one more analysts cover, in this listing's
     currency: 3 of them have a target for Shopify in Toronto, and about 50 for the same company in New York."""
-    here, other = c.get("n_targets", float("nan")), CROSS_LISTED.get(tk)
+    here, other = c.get("n_targets", float("nan")), None if c.get("backup") else CROSS_LISTED.get(tk)
     o = maybe(_api().get_company, other) if other else None
     if o and o["targets"].get("mean") and ok(o["n_targets"]) and not here >= o["n_targets"]:
         fx = maybe(live_fx, o["currency"], c["currency"], default=float("nan"))
@@ -128,12 +128,12 @@ def _full_companies(tks: tuple) -> dict:
     with ThreadPoolExecutor(4) as ex:
         got = dict(zip(tks, ex.map(_api().get_company, tks)))
     got = {k: _one_currency(v) for k, v in got.items() if v and (ok(v["op_margin"]) or k not in NAMES)}
-    if len(got) < len(tks):
+    if len(got) < len(tks) or any(c.get("backup") for c in got.values()):
         raise Partial(got)
     return got
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False)
 def live_companies(tks: tuple) -> dict:
     try:
         return _full_companies(tks)
@@ -162,6 +162,14 @@ def live_factors(canadian: bool = False):
     """Daily size, value and momentum returns from Ken French's library, which adds a month at a time."""
     from stockapp import factors
     return factors.download(canadian)
+
+
+def what_is_missing(s: Stock) -> str:
+    """One or two sentences about the data Yahoo didn't send. Empty if it's all there."""
+    if s.company and s.company.get("backup"):
+        return ("Yahoo Finance is limiting requests, so these numbers are worked out from its prices and company accounts. "
+                "What analysts expect is missing, so the fair value and score can differ from the usual ones.")
+    return f"Yahoo Finance didn't send {' or '.join(s.missing)} just now, so some numbers below are incomplete. This usually clears in a few minutes." if s.missing else ""
 
 
 def forget_partial():
@@ -648,9 +656,16 @@ def own_history(s: Stock) -> dict | None:
     if (s.company or {}).get("report_currency", s.cur) != s.cur:
         return None
     own = comps.own_history(s.earnings, real_prices(s))
-    if own and comps.odd_year(own["eps"], (s.company or {}).get("eps_fwd", float("nan"))):
+    if own and (comps.odd_year(own["eps"], (s.company or {}).get("eps_fwd", float("nan"))) or recent_loss(s)):
         own["value"] = float("nan")
     return own
+
+
+def recent_loss(s: Stock) -> bool:
+    """Without analysts' forecasts, a loss in one of the last four quarters is the sign that the year's profit wasn't a normal one."""
+    if not (s.company or {}).get("backup") or s.earnings is None or "eps_reported" not in s.earnings:
+        return False
+    return bool((s.earnings["eps_reported"].dropna().sort_index().iloc[-4:] < 0).any())
 
 
 def fits(s: Stock) -> dict[str, tuple[bool | None, str]]:
@@ -703,7 +718,7 @@ def fair_values(s: Stock, standard: bool = False) -> dict[str, float]:
             pass
     peers = peer_prices(s, standard)    # Yahoo gives profit per share in the currency the stock trades in
     if peers:
-        out["Peer multiples"] = comps.peer_value(s.company, peers[2])
+        out["Peer multiples"] = comps.peer_value(s.company | ({"eps": float("nan")} if recent_loss(s) else {}), peers[2])
     own = own_history(s)
     if own:
         out["Own history"] = own["value"]
