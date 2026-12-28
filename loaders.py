@@ -372,7 +372,7 @@ NO_FACTS = ("Yahoo Finance didn't return company data just now. It often limits 
 
 FORMULA = {"factor": 80, "capm": 0, "past": 0, "target": 20, "recent": 50, "year": 20, "typical": 30}       # in %
 DIRECTION, VOLATILITY = ("factor", "capm", "past", "target"), ("recent", "year", "typical")
-STUDY = "https://github.com/bhavikb123/stock-analyzer/blob/version-6/research/README.md"      # how it was chosen and tested
+STUDY = "https://github.com/bhavikb123/stock-analyzer/blob/live/research/README.md"      # how it was chosen and tested
 
 
 def formula_weights() -> dict[str, int]:

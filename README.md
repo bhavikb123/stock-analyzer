@@ -24,12 +24,16 @@ streamlit run app.py
 
 If Yahoo is limiting requests, wait a few minutes or switch to **Sample companies** in Settings.
 
+## Updating the public site
+
+The public site runs the `live` branch. Build each new version on its own branch, then merge it into `live`: the site updates itself and the address stays the same.
+
 ## Put it online with Google Cloud Run
 
 Open [Google Cloud Shell](https://shell.cloud.google.com), then paste:
 
 ```bash
-cd ~; git clone -b version-6 https://github.com/bhavikb123/stock-analyzer; cd stock-analyzer && git pull && bash deploy/google-cloud.sh
+cd ~; git clone -b live https://github.com/bhavikb123/stock-analyzer; cd stock-analyzer && git pull && bash deploy/google-cloud.sh
 ```
 
 It needs a Google Cloud billing account. Run it again to publish an update. The free monthly allowance covers about 50 hours of the app being open.
