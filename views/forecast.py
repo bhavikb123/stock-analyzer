@@ -11,8 +11,8 @@ from stockapp.data import RATINGS, consensus
 from stockapp.market import IMPLIED_ERP
 from stockapp.model import RANGES
 from stockapp.tickers import CROSS_LISTED, is_canadian
-from ui import (BLUE, INK, MUTED, ORANGE, answer, equation, esc, exact, hundred, keep, label, money, ok, pct, read_this, show, split_100,
-                stat, style)
+from ui import (BLUE, DOWN, INK, MUTED, ORANGE, PALE, RATING_COLORS, UP, answer, equation, esc, exact, hundred, keep, label, money, ok, pct, read_this, show, split_100,
+                stat, style, table)
 
 s = loaders.current()
 price, cur, T = s.price, s.cur, s.ticker
@@ -62,7 +62,7 @@ with t_main:
     q = {k: np.percentile(P, k, axis=0) for k in (10, 50, 90)}
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=future, y=q[90], line_width=0, showlegend=False, hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=future, y=q[10], fill="tonexty", line_width=0, fillcolor="rgba(37,125,224,.18)", name="80% range", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=future, y=q[10], fill="tonexty", line_width=0, fillcolor="rgba(35,96,196,.18)", name="80% range", hoverinfo="skip"))
     past_line(fig, max(126, horizon))
     fig.add_trace(go.Scatter(x=future, y=q[50], name="Median", line=dict(color=BLUE, width=2, dash="dash"), hovertemplate="%{y:,.2f}"))
     if custom:
@@ -98,7 +98,7 @@ with t_main:
                 "And to be right 100% of the time, it would have to run from $0 to almost any price.")
     ends = {n: tuple(price * np.exp(f[k]) for k in RANGES[n]) for n in RANGES}
     fig = go.Figure()
-    for (n, (a_, b_)), c in zip(ends.items(), ("#9dc8f7", BLUE, "#9dc8f7")):
+    for (n, (a_, b_)), c in zip(ends.items(), (PALE, BLUE, PALE)):
         nm = f"<b>{money(a_, cur)} to {money(b_, cur)}</b>" + ("" if custom else f"<br>right {ev['levels'][str(n)] * 100:.0f} times in 100, all companies")
         fig.add_trace(go.Bar(y=[nm], x=[b_ - a_], base=[a_], orientation="h", marker_color=c, width=.5, text=[f"{n}%"], textposition="inside", insidetextanchor="middle", textangle=0,
                              textfont=dict(color="white" if n == 80 else INK, size=13), showlegend=False, hoverinfo="skip"))
@@ -161,7 +161,7 @@ with t_main:
                 st.caption(f"{T} itself {'trailed' if year < 0 else 'beat'} the index over the last year. The momentum number looks back 2 years and stops two months ago, so it catches up slowly.")
             with st.expander("Where these numbers come from"):
                 F = loaders.factor_study()
-                st.table(pd.DataFrame({"Paid a year since 1963": [pct(add["premiums"][k] * 2) for k in names], "We count half": [pct(add["premiums"][k]) for k in names],
+                table(pd.DataFrame({"Paid a year since 1963": [pct(add["premiums"][k] * 2) for k in names], "We count half": [pct(add["premiums"][k]) for k in names],
                                        f"× {T}'s loading": [f"{add['loadings'][k]:+.2f}" for k in names], "= Adds": [pct(add["parts"][k], sign=True) for k in names]}, index=list(names.values())))
                 st.markdown(f"**A loading works like a beta.** +1 means the stock moves fully with that group, and below 0 means it moves the other way. We measure it on {T}'s weekly returns over 2 years, and pull it a third of the way to 0, because part of it is noise.")
                 st.markdown("**Why only half?** These extra returns have shrunk since researchers published them. [One study of 97 such patterns](https://doi.org/10.1111/jofi.12365) found they paid 58% less afterwards.")
@@ -220,7 +220,7 @@ with t_main:
         with st.expander("Where each number comes from"):
             bond = ("Sample value" if s.sample else "A standard value, because the live yield didn't load" if s.rates is None else
                     "Canada's government bond yield, from the Bank of Canada" if is_canadian(T) else "The 10-year US Treasury yield, from Yahoo Finance")
-            st.table(pd.DataFrame([
+            table(pd.DataFrame([
                 ("Risk-free rate", bond),
                 ("Equity risk premium", f"Aswath Damodaran, NYU Stern, {IMPLIED_ERP.loc[:s.asof].index[-1]:%B %Y}" + (". It's for the US market, and we use it for Canada too" if is_canadian(T) else "")),
                 ("Beta", f"Weekly returns against the {s.bench} over 2 years"),
@@ -245,7 +245,7 @@ with t_analysts:
                         f"**{abs(m / price - 1):.0%} {'above' if m >= price else 'below'}** today's price."))
         fig, end = go.Figure(), s.asof + pd.Timedelta(days=365)
         past_line(fig, 252)
-        for key, name, color in (("high", "Highest", BLUE), ("mean", "Average", INK), ("low", "Lowest", ORANGE)):
+        for key, name, color in (("high", "Highest", UP), ("mean", "Average", INK), ("low", "Lowest", DOWN)):
             if key in tg:
                 fig.add_trace(go.Scatter(x=[s.asof, end], y=[price, tg[key]], mode="lines", line=dict(color=color, width=2, dash="dash"), name=name, hoverinfo="skip", showlegend=False))
                 fig.add_annotation(x=end, y=tg[key], text=f"{name}<br>{money(tg[key], cur)}<br>{pct(tg[key] / price - 1 + 0.0, 0, True).replace('-0%', '0%')}", showarrow=False, xanchor="left", xshift=6,
@@ -279,10 +279,10 @@ with t_analysts:
                 return pd.DataFrame({"Firm": t["firm"], "Price target": [esc(money(v, cur)) for v in t["target"]], "Set on": [f"{d:%b %d, %Y}" for d in t["date"]],
                                      "Usually off by": [f"{m * scale:.1%}" if n else "no record" for m, n in zip(t["miss"], t["past"])], "Past targets": [f"{n:,}" if n else "under 20" for n in t["past"]],
                                      "Counts for": [f"{x:.1%}" for x in t["share"]]})
-            st.table(firm_table(firms.head(6)), hide_index=True)
+            table(firm_table(firms.head(6)), hide_index=True)
             if len(firms) > 6:
                 with st.expander(f"See all {len(firms)} firms"):
-                    st.table(firm_table(firms.iloc[6:]), hide_index=True)
+                    table(firm_table(firms.iloc[6:]), hide_index=True)
             with st.expander("How the weights work"):
                 st.markdown("Three things multiply together:\n"
                             "- **How new it is.** A target loses half its weight every 90 days, and it's dropped after a year.\n"
@@ -300,7 +300,7 @@ with t_analysts:
         n, word = sum(ratings.values()), consensus(ratings)
         label("Analyst ratings", "ratings", heading=True)
         st.markdown(f"The consensus, or average rating, from {n} analysts is **{word.lower()}**.")
-        colors = dict(zip(RATINGS, ("#1a56b0", "#7fb2ee", "#c9d1d9", "#f8b48f", "#e0601f")))
+        colors = dict(zip(RATINGS, RATING_COLORS))
         rows = sorted(hist or [{"months_ago": 0, **ratings}], key=lambda x: -x["months_ago"])
         names = [f"{s.asof - pd.DateOffset(months=x['months_ago']):%b %Y}" for x in rows]
         fig = go.Figure()
@@ -327,12 +327,12 @@ with t_analysts:
                     rows[f"{name}, {when}"] = {"Average estimate": esc(money(e["avg"], rc)), "Growth": pct(e.get("growth"), 0, True),
                                                       "Lowest to highest": esc(f"{money(e.get('low'), rc)} to {money(e.get('high'), rc)}")}
         if rows:
-            st.table(pd.DataFrame(rows).T)
+            table(pd.DataFrame(rows).T)
             st.caption("Revenue is total sales. EPS, or earnings per share, is profit divided by the number of shares. Some companies' financial years don't end in December. A wide gap between lowest and highest means analysts disagree.")
     if A.get("changes"):
         with st.expander("Latest rating changes"):
             two = T in CROSS_LISTED              # these firms' targets can be in either currency
-            st.table(pd.DataFrame([{"Date": f"{x['date']:%b %d, %Y}", "Firm": x["firm"], "Rating": x["rating"]} | ({} if two else {
+            table(pd.DataFrame([{"Date": f"{x['date']:%b %d, %Y}", "Firm": x["firm"], "Rating": x["rating"]} | ({} if two else {
                                     "Price target": esc((f"{money(x['was'], cur)} → " if x["was"] and x["was"] != x["target"] else "") + (money(x["target"], cur) if x["target"] else "n/a"))})
                                    for x in A["changes"]]), hide_index=True)
             if two:
@@ -407,7 +407,7 @@ with t_risk:
     with a:
         d = risk.drawdown_series(five)
         label("How far below its last high", "drawdown")
-        fig = go.Figure(go.Scatter(x=d.index, y=d, fill="tozeroy", line=dict(color=BLUE, width=1.5), fillcolor="rgba(37,125,224,.15)",
+        fig = go.Figure(go.Scatter(x=d.index, y=d, fill="tozeroy", line=dict(color=BLUE, width=1.5), fillcolor="rgba(35,96,196,.15)",
                                    hovertemplate="%{y:.1%}<extra></extra>"))
         show(style(fig, "", 280, ".0%", legend=False), f"{T} was {pct(-d.iloc[-1], 0)} below its last high at the latest close, and {pct(dd, 0)} below it at worst.")
         read_this("0% means a new high. The deepest dip is the maximum drawdown." + (" Dividends are counted in." if f["dividends"] else ""))
@@ -419,7 +419,7 @@ with t_risk:
         cols = {("S&P/TSX" if is_canadian(T) else "S&P 500"): [pct(v, 0) for v, _ in crashes.values()], f"{T}, our estimate": [pct(v, 0) for v in guess.values()]}
         if not s.sample:
             cols[f"{T}, what it did"] = ["not listed yet" if x is None else pct(x, 0, True) if ok(x) else "didn't load" for _, x in crashes.values()]
-        st.table(pd.DataFrame(cols, index=list(crashes)))
+        table(pd.DataFrame(cols, index=list(crashes)))
         far = min(real, key=lambda k: real[k] - guess[k], default=None)
         st.caption(f"Our estimate is the {'S&P/TSX' if is_canadian(T) else 'S&P 500'}'s fall × {T}'s beta of {s.beta:.2f}. " + (
             f"**It can be far too low.** In the {far.split(',')[0].replace('Rate', 'rate')} {T} really fell {-real[far]:.0%}. "

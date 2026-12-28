@@ -6,7 +6,7 @@ import streamlit as st
 import loaders
 from stockapp import fundamentals, risk, scorecard
 from stockapp.data import quality_checks
-from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, ok, pct, read_this, show, stat, style, times
+from ui import AQUA, BLUE, ORANGE, answer, equation, esc, label, ok, pct, read_this, show, stat, style, table, times
 
 stock = loaders.current()
 if stock.statements is None:
@@ -107,7 +107,7 @@ st.caption(f"\"Typical\" is the middle {like}" + (f" of {scorecard.GOOD['groups'
 with st.expander("How these changed over the last few years"):
     past = {"Revenue growth": pct, "Net margin": pct} if fin else {"Revenue growth": pct, "Operating margin": pct, "Net margin": pct, "ROIC": pct, "FCF margin": pct, "Interest coverage": times}
     tab = pd.DataFrame({y: [f(float(v)) for f, v in zip(past.values(), r.loc[list(past)].iloc[:, n])] for n, y in enumerate(yrs)}, index=pd.Index([x.replace("FCF", "Free cash flow") for x in past], name="Ratio"))
-    st.table(tab.loc[:, (tab != "n/a").any()])
+    table(tab.loc[:, (tab != "n/a").any()])
 
 # ================================================================== the stock's own risk
 mine, index = loaders.volatility(stock)

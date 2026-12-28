@@ -2,96 +2,125 @@
 from __future__ import annotations
 
 import math
+import re
 import time
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from stockapp.glossary import TERMS
 from stockapp.weights import rebalance
 
-import os
-LOOK = os.environ.get("LOOK", "a")
-FONT = {"a": "Libre Franklin", "b": "Instrument Sans", "c": "Familjen Grotesk"}[LOOK]
-BLUE, ORANGE, AQUA, TINT = {"a": ("#00608f", "#a8412c", "#8a7a3b", "#c9dfea"), "b": ("#17694a", "#b9761a", "#4d7f9e", "#cfe3d6"), "c": ("#2f2b7a", "#c2502a", "#3d8a7d", "#d7d6ee")}[LOOK]
-INK, MUTED, GRID, GREY = "#17191a", "#565c5f", "#e3e5e4", "#a9afb1"
+# Chart colours, always used in this order. UP and DOWN are only for good or bad news, and always come with a sign or a word.
+BLUE, ORANGE, AQUA = "#2360c4", "#e07b1a", "#1c998c"
+UP, DOWN = "#0a7d55", "#cc2f3a"
+INK, MUTED, GRID, GREY = "#141a24", "#5a6473", "#e6e9ee", "#aab3bf"
+PALE = "#a9c4ef"                    # the lighter blue next to BLUE
+RATING_COLORS = ("#0a7d55", "#6bbd98", "#b9c1cc", "#ee9a94", "#cc2f3a")          # strong buy to strong sell
+FONT = "IBM Plex Sans"
 
 CSS = """<style>
-:root {--ink: INK_; --muted: MUTED_; --line: #d5d8d7; --accent: ACCENT_; --tint: TINT_;}
-.block-container {padding-top: 4.4rem; padding-bottom: 3rem; max-width: 1120px;}
-/* the menu lines up with the page and marks the open page with a line, not a pill */
-[data-testid="stToolbar"] {padding-left: max(1rem, calc((100vw - 1120px) / 2 + 5rem - 8px)) !important;}
-[data-testid="stTopNavLink"] {background: none !important; border-radius: 0 !important; padding: 6px 0 !important; margin: 0 20px 0 0 !important; border-bottom: 2px solid transparent;}
-[data-testid="stTopNavLink"][aria-current="page"] {border-bottom-color: var(--ink);}
-/* the info circle: quiet until pointed at */
+:root {--ink: #141a24; --muted: #5a6473; --line: #dde2e9; --blue: #2360c4; --navy: #0f1f38; --up: #0a7d55; --down: #cc2f3a;}
+.block-container {padding-top: 0; padding-bottom: 3rem; max-width: 1240px;}
+[data-testid="stHeader"] {background: transparent; pointer-events: none;}
+[data-testid="stHeader"] * {pointer-events: auto;}
+/* the bar at the top: site name, company search, settings */
+.st-key-bar {background: var(--navy); box-shadow: 0 0 0 100vmax var(--navy); clip-path: inset(0 -100vmax); padding: .65rem 0; gap: 1rem 1.4rem !important; margin-bottom: .5rem;}
+.brand {color: white; font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; white-space: nowrap;}
+.hint {color: #b3bfd0; font-size: .82rem;}
+.st-key-bar [data-testid="stPopoverButton"] {background: transparent; color: white; border-color: #47587a;}
+.st-key-bar [data-testid="stPopoverButton"]:hover {border-color: white;}
+/* the company and its price */
+.st-key-quote {min-height: 5.4rem;}
+.co {font-size: 1.6rem; font-weight: 600; line-height: 1.25; letter-spacing: -.01em;}
+.sub {font-size: .85rem; color: var(--muted);}
+.px {font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; font-variant-numeric: tabular-nums;}
+.px small {font-size: 1.05rem; font-weight: 600; letter-spacing: 0; margin-left: .45rem;}
+.up {color: var(--up);} .down {color: var(--down);}
+/* page tabs under the price. On a phone they wrap, so every page stays in sight */
+.st-key-tabs {border-bottom: 1px solid var(--line); padding-bottom: 3px; gap: 1.6rem !important; margin-bottom: .4rem;}
+.st-key-tabs > * {flex-shrink: 0 !important;}
+.st-key-tabs a {padding: .45rem 0 .5rem !important; border-radius: 0 !important; background: none !important; border-bottom: 3px solid transparent !important;}
+.st-key-tabs a p {color: var(--muted); font-weight: 500;}
+.st-key-tabs a:hover p {color: var(--ink);}
+.st-key-tabs a:has(strong) {border-bottom-color: var(--blue) !important;}
+.st-key-tabs a strong {color: var(--ink); font-weight: 600;}
+/* the info circle: small and quiet until pointed at */
 [class*="st-key-info"] {flex-shrink: 0 !important; padding-right: 4px;}
-[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #7b8285; border: 0;}
-[class*="st-key-info"] button:hover, [class*="st-key-info"] button:focus-visible {color: var(--accent);}
-[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: .92rem;}
+[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #7c8695; border: 0;}
+[class*="st-key-info"] button:is(:hover, :focus-visible) {color: var(--blue);}
+[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: .95rem;}
 [class*="st-key-info"] button > div > div:last-child:not(:first-child) {display: none;}
-[class*="st-key-head"] {margin-top: 1rem;}
+[class*="st-key-head"] {margin-top: .9rem;}
+/* a long name wraps, so its info circle is never pushed off a narrow column */
 [class*="st-key-head"], [class*="st-key-name"] {max-width: 100%;}
 [class*="st-key-head"] > :not(:last-child), [class*="st-key-name"] > :not(:last-child) {flex: 0 1 auto !important; min-width: 0 !important; width: auto !important;}
-.val {font-size: 1.3rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums;}
-.big {font-size: 1.7rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums;}
-.note {font-size: .85rem; color: var(--muted); line-height: 1.4; margin-bottom: .5rem;}
-.co {font-size: 2.3rem; font-weight: 700; line-height: 1.08; letter-spacing: -.015em;}
-.px {font-size: 2.3rem; font-weight: 700; line-height: 1.08; letter-spacing: -.015em; font-variant-numeric: tabular-nums; text-align: right;}
-.sub {font-size: .88rem; color: var(--muted); margin-top: .3rem;}
-.r {text-align: right;}
-.answer {font-size: 1.35rem; line-height: 1.4; margin: .2rem 0 .1rem;}
-.answer b {font-weight: 650;}
-/* the four answers: one line each, like a statement */
-.st-key-answers {border-top: 2px solid var(--ink); gap: 0 !important; margin-top: .6rem;}
-[class*="st-key-row_"] {border-bottom: 1px solid var(--line); padding: .7rem 0 .65rem;}
-[class*="st-key-row_"] .big {white-space: nowrap;}
+[class*="st-key-stat"] [class*="st-key-name"] p {color: var(--muted); font-size: .9rem;}
+.val {font-size: 1.2rem; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums;}
+.big {font-size: 1.6rem; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; font-variant-numeric: tabular-nums;}
+.note {font-size: .82rem; color: var(--muted); line-height: 1.4; margin-bottom: .5rem;}
+.answer {font-size: 1.25rem; line-height: 1.45; margin: .2rem 0 .1rem;}
+.answer b {font-weight: 600;}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {color: var(--muted); opacity: 1;}
+[data-testid="stCaptionContainer"] a {color: var(--blue);}
+[data-testid="stMain"] hr {margin: 1.2rem 0 .6rem;}
+/* links to other pages look like links */
+[data-testid="stPageLink"] a {padding: 0; background: none !important;}
+[data-testid="stElementContainer"]:not(.st-key-tabs *) > [data-testid="stPageLink"] a p {color: var(--blue); font-weight: 500;}
+[data-testid="stElementContainer"]:not(.st-key-tabs *) > [data-testid="stPageLink"] a:hover p {text-decoration: underline;}
+/* the four answers next to the chart */
+.st-key-answers {border: 1px solid var(--line); border-radius: 6px; padding: .2rem 1.15rem; gap: 0 !important;}
+[class*="st-key-row_"] {padding: .75rem 0 .7rem; gap: .15rem !important;}
+[class*="st-key-row_"]:not(.st-key-row_0) {border-top: 1px solid var(--line);}
+.st-key-answers > :not(:first-child) > [class*="st-key-row_"] {border-top: 1px solid var(--line);}
+[class*="st-key-row_"] .big {font-size: 1.35rem; white-space: nowrap;}
 [class*="st-key-row_"] .note {margin: 0;}
-[class*="st-key-row_"] [data-testid="stPageLink"] {display: flex; justify-content: flex-end;}
-[data-testid="stPageLink"] a {padding: 0 !important; background: none !important;}
-[data-testid="stMain"] [data-testid="stPageLink"] a p {text-decoration: underline; text-decoration-color: #9aa0a2; text-underline-offset: 3px; text-decoration-thickness: 1px;}
-[data-testid="stPageLink"] a:hover p {text-decoration-color: currentColor;}
-/* today's price, fair value and the one-year range on one line */
-.ruler {position: relative; height: 104px; margin: 1.1rem 0 .4rem; font-size: .85rem; line-height: 1.3; font-variant-numeric: tabular-nums;}
-.ruler .axis {position: absolute; left: 0; right: 0; top: 55px; height: 1px; background: #9aa0a2;}
-.ruler .span {position: absolute; top: 48px; height: 15px; background: var(--tint);}
-.ruler .m {position: absolute; top: 40px; width: 3px; height: 31px; margin-left: -1px; background: var(--ink);}
-.ruler .m.fair {background: none; width: 13px; height: 13px; top: 49px; margin-left: -6px; border-radius: 50%; border: 3px solid var(--accent); background: white;}
-.ruler .t {position: absolute; white-space: nowrap;}
-[data-testid="stMain"] hr {margin: 1rem 0 .4rem;}
-.ruler .t.mid {text-align: center;} .ruler .t.right {text-align: right;}
-.ruler .t b {font-weight: 650;}
-.ruler .up {top: 0;}
-.ruler .dn {top: 70px; color: var(--muted);}
-/* small numbers in rows with a thin line above */
-.st-key-twoup_key > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {border-top: 1px solid var(--line); padding-top: .55rem;}
+.meter {position: relative; height: 8px; border-radius: 4px; background: #e6e9ee; margin: .3rem 0 .35rem;}
+.meter i {position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--blue);}
+.meter i.span {background: #a9c4ef;}
+.meter u {position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1px; background: var(--ink); border-radius: 1px;}
+/* key numbers: rows with a thin line between them */
+.st-key-twoup_key {gap: 0 !important;}
+.st-key-twoup_key > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {border-top: 1px solid var(--line); padding: .7rem 0 .35rem;}
+/* a quality's name on the left, its numbers on the right */
+[class*="st-key-twoup_part"] {border-top: 1px solid var(--line); padding: .8rem 0 .2rem;}
+.st-key-twoup_part_Value {border-top: 0;}
+.part {font-weight: 600;} .part span {display: block; font-weight: 400; font-size: .88rem; color: var(--muted);}
+/* tables: lines between rows only, and numbers line up on the right */
+[data-testid="stTable"] table {border: 0 !important; font-variant-numeric: tabular-nums;}
+[data-testid="stTable"] :is(th, td) {border-left: 0 !important; border-right: 0 !important; padding: .5rem .7rem !important;}
+[data-testid="stTable"] thead th {background: #f4f6f9; color: var(--muted) !important; font-weight: 600; font-size: .84rem; border-top: 1px solid var(--line) !important;}
+[data-testid="stTable"] tbody th {color: var(--ink) !important; font-weight: 500;}
+[data-testid="stTable"] tbody tr:hover {background: #f8f9fb;}
+RIGHT_
+/* fold-outs */
+[data-testid="stExpander"] details {border-color: var(--line);}
+[data-testid="stExpander"] summary p {font-weight: 500;}
 /* a formula, written out: name above, number, meaning below */
-.eq {display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 11px; margin: .3rem 0 .6rem;}
-.eq > .pair {display: flex; align-items: flex-start; gap: 11px;}
+.eq {display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; margin: .3rem 0 .6rem; background: #f4f6f9; border-radius: 6px; padding: .75rem 1rem; width: fit-content; max-width: 100%;}
+.eq > .pair {display: flex; align-items: flex-start; gap: 12px;}
 .eq span {display: block; font-size: .82rem; color: var(--muted); line-height: 1.35;}
-.eq b {display: inline-block; font-size: 1.2rem; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;}
-.eq .out b {border-bottom: 3px double var(--ink);}
-.eq em {display: block; font-style: normal; font-size: .78rem; color: var(--muted); line-height: 1.35; max-width: 170px; margin-top: 2px;}
-.eq i {font-style: normal; font-size: 1.2rem; color: var(--muted); margin-top: 1.12rem; line-height: 1.4;}
-/* fold-outs: a line, not a box */
-[data-testid="stExpander"] details {border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0;}
-[data-testid="stExpander"] summary {padding-left: 0; background: none !important;}
-[data-testid="stExpanderDetails"] {padding-left: 0; padding-right: 0;}
-[data-testid="stCaptionContainer"] {color: var(--muted); opacity: 1;}
+.eq b {display: block; font-size: 1.12rem; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;}
+.eq .out b {color: var(--blue);}
+.eq em {display: block; font-style: normal; font-size: .78rem; color: var(--muted); line-height: 1.35; max-width: 170px;}
+.eq i {font-style: normal; font-size: 1.12rem; color: var(--muted); margin-top: 1.1rem; line-height: 1.4;}
 .hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
-.hundred i {aspect-ratio: 1; background: var(--accent);}
-.hundred i.miss {background: SECOND_;}
-SKIN_
-/* a row of links to every page, only on a phone, where the menu at the top folds away */
-.st-key-phone_nav {display: none;}
+.hundred i {aspect-ratio: 1; border-radius: 2px; background: #2360c4;}
+.hundred i.miss {background: #e07b1a;}
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
 @media (max-width: 640px) {
+  /* name and settings on one line, the search below them */
+  .st-key-bar {gap: .5rem .8rem !important;}
+  .st-key-bar > :nth-child(2) {order: 5; width: 100% !important; max-width: none !important; flex: 1 0 100% !important;}
+  .st-key-bar > :nth-child(3) {display: none;}
+  .st-key-bar > :nth-child(4) {margin-left: auto;}
+  .st-key-tabs {gap: 0 1.15rem !important;}
+  [class*="st-key-twoup_part"] [data-testid="stColumn"]:first-child {min-width: 100% !important;}
+  .px {font-size: 1.7rem;}
+  [data-testid="stTable"] thead th {font-size: .72rem;}
   /* on a phone the score stays in view while the sliders below it move */
-  [data-testid="stLayoutWrapper"]:has(> .st-key-score_top) {position: sticky; top: 3.6rem; z-index: 90; background: white; border-bottom: 1px solid #dbe1e8;}
-}
-@media (max-width: 767px) {
-  .st-key-phone_nav {display: flex; column-gap: 4px !important; row-gap: 2px !important; border-bottom: 1px solid #dbe1e8; padding-bottom: 6px;}
-  [data-testid="stExpandSidebarButton"] {display: none;}
-  .st-key-phone_nav a {padding: 4px 8px; border-radius: 6px;}
+  [data-testid="stLayoutWrapper"]:has(> .st-key-score_top) {position: sticky; top: 0; z-index: 90; background: white; border-bottom: 1px solid var(--line);}
 }
 @media (max-width: 640px) {
   /* small numbers sit two in a row on a phone, not one */
@@ -105,32 +134,9 @@ SKIN_
   [data-testid="stTable"] :is(th, td) {padding: .3rem .25rem !important; font-size: .74rem !important;}
 }
 </style>"""
-SKIN = {
- "a": """.co, .px {font-weight: 800; letter-spacing: -.025em;}
-[data-testid="stHeader"] {border-top: 6px solid var(--ink);}
-[class*="st-key-head"] {border-top: 2px solid var(--ink); padding-top: .5rem; width: 100% !important;}
-[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] [class*="st-key-head"] ~ *) {}
-[class*="st-key-head"] h3 {font-weight: 750 !important;}""",
- "b": """[data-testid="stHeader"] {background: #11382b;}
-[data-testid="stTopNavLink"] p, [data-testid="stTopNavLink"] span {color: #cfdcd4 !important;}
-[data-testid="stTopNavLink"][aria-current="page"] {border-bottom-color: #f0c75e;}
-[data-testid="stTopNavLink"][aria-current="page"] p {color: white !important;}
-.block-container {padding-top: 3rem;}
-.st-key-mast {background: #11382b; box-shadow: 0 0 0 100vmax #11382b; clip-path: inset(-30px -100vmax 0); padding: 1.6rem 0 1.5rem; margin-bottom: .6rem;}
-.st-key-mast .co, .st-key-mast .px {color: white;} .st-key-mast .sub {color: #b9cbc1;}
-.st-key-mast [data-testid="stSelectbox"] [data-baseweb="select"] > div, .st-key-mast [data-testid="stSelectbox"] [role="group"], .st-key-mast [data-testid="stSelectbox"] input {background-color: #1d4939 !important; color: white !important; border-color: #3c6554 !important;}
-.st-key-mast [data-testid="stSelectbox"] svg, .st-key-mast [data-testid="stSelectbox"] span, .st-key-mast [data-testid="stSelectbox"] button {background: transparent !important; border: 0 !important; color: #dbe6e0 !important;}
-.st-key-mast label, .st-key-mast label p, .st-key-mast [data-testid="stTooltipIcon"] * {stroke: #dbe6e0; color: #dbe6e0 !important;}
-.st-key-mast [data-testid="stPopoverButton"] {background: transparent; color: #dbe6e0; border-color: #3c6554;}
-.st-key-answers {border-top: 0; margin-top: 0;}""",
- "c": """.big, .answer b {display: inline; background: linear-gradient(transparent 52%, #ffe27a 52%, #ffe27a 94%, transparent 94%); padding: 0 .15em; margin-left: -.15em; box-decoration-break: clone; -webkit-box-decoration-break: clone;}
-.st-key-answers {border-top: 1px solid var(--line);}
-.eq .out b {border: 0; background: linear-gradient(transparent 52%, #ffe27a 52%, #ffe27a 94%, transparent 94%); padding: 0 .15em;}
-[data-testid="stTopNavLink"][aria-current="page"] {border-bottom: 0; background: linear-gradient(transparent 58%, #ffe27a 58%, #ffe27a 84%, transparent 84%) !important;}
-[class*="st-key-head"] h3 {font-size: 1.5rem !important;}""",
-}[LOOK]
-for _k, _v in (("SKIN_", SKIN), ("INK_", INK), ("MUTED_", MUTED), ("ACCENT_", BLUE), ("TINT_", TINT), ("SECOND_", ORANGE)):
-    CSS = CSS.replace(_k, _v)
+# Columns 2 to 9 can hold numbers. table() names them in its key, like tab4_n2_n3.
+CSS = CSS.replace("RIGHT_", ", ".join(f'[class*="st-key-tab"][class*="_n{k}"] :is(th, td):nth-child({k})' for k in range(2, 10)) + " {text-align: right !important;}\n"
+                  + ", ".join(f'[class*="st-key-tab"][class*="_n{k}"]:not([class*="_n{k + 1}"]) :is(th, td):nth-child({k + 1})' for k in range(2, 10)) + " {padding-left: 2.4rem !important;}")
 
 
 def ok(x) -> bool:
@@ -198,29 +204,19 @@ def label(text: str, term: str | None = None, live: str | None = None, heading: 
 def stat(col, text: str, term: str | None, value: str, note: str = "", live: str | None = None, big: bool = False):
     """A number with its name, its info circle and an optional small note."""
     with col:
-        with st.container(gap="xxsmall"):
+        with st.container(gap="xxsmall", key=f"stat{_next_id()}"):
             label(text, term, live)
             st.html(f"<div class='{'big' if big else 'val'}'>{value}</div><div class='note'>{note}</div>")
 
 
-def ruler(price: float, fair: float, low: float, high: float, cur: str):
-    """Today's price, our fair value and the likely one-year range, drawn to scale on one line."""
-    marks = [x for x in (price, fair, low, high) if ok(x)]
-    pad = (max(marks) - min(marks)) * .06
-    lo, hi = min(marks) - pad, max(marks) + pad
-    at = lambda x: (x - lo) / (hi - lo) * 100  # noqa: E731
-
-    def text(x, name, cls, side):
-        shift = {"left": "translateX(0)", "mid": "translateX(-50%)", "right": "translateX(-100%)"}[side]
-        return f"<div class='t {cls} {side}' style='left:{at(x):.2f}%;transform:{shift}'>{name}<br><b>{money(x, cur)}</b></div>"
-    near = ok(fair) and abs(at(price) - at(fair)) < 22           # two labels this close would overlap, so they face away from each other
-    side = lambda x, other: ("right" if x < other else "left") if near else "left" if at(x) < 8 else "right" if at(x) > 92 else "mid"  # noqa: E731
-    st.html(f"<div class='ruler' role='img' aria-label='Price today {money(price, cur)}, likely range in 1 year {money(low, cur)} to {money(high, cur)}"
-            + (f", fair value {money(fair, cur)}" if ok(fair) else "") + "'><div class='axis'></div>"
-            f"<div class='span' style='left:{at(low):.2f}%;width:{at(high) - at(low):.2f}%'></div>"
-            f"<div class='m' style='left:{at(price):.2f}%'></div>" + text(price, "Today", "up", side(price, fair))
-            + (f"<div class='m fair' style='left:{at(fair):.2f}%'></div>" + text(fair, "Fair value", "up", side(fair, price)) if ok(fair) else "")
-            + text(low, "Low end in 1 year", "dn", "left") + text(high, "High end in 1 year", "dn", "right") + "</div>")
+def table(data: pd.DataFrame, **options):
+    """st.table with number columns lined up on the right and text on the left."""
+    first = 1 if options.get("hide_index") else 2
+    one = r"[^A-Za-z]*\d[^A-Za-z]*([TBMx]|bn)?"
+    number = re.compile(rf"^{one}( to {one})?$|^(n/a|None|-|)$")
+    right = [k for k, c in enumerate(data.columns, first) if k > 1 and all(number.match(str(v).replace("\\", "").replace("**", "").replace("C$", "$")) for v in data[c])]
+    with st.container(key=f"tab{_next_id()}" + "".join(f"_n{k}" for k in right)):
+        st.table(data, **options)
 
 
 def answer(html: str):
@@ -320,19 +316,19 @@ def kept(key: str, default):
 def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None = None,
           xfmt: str | None = None, legend: bool = True, ygrid: bool = True) -> go.Figure:
     fig.update_layout(
-        title=dict(text=title, font=dict(size=15, color=INK), x=0, xanchor="left"), height=height,
+        title=dict(text=f"<b>{title}</b>" if title else "", font=dict(size=14, color=INK), x=0, xanchor="left"), height=height,
         margin=dict(l=8, r=16, t=64 if legend and title else 44 if title else 24, b=8),
         plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12, family=f"{FONT}, sans-serif"),
-        hovermode="x unified", showlegend=legend,
+        hovermode="x unified", showlegend=legend, hoverlabel=dict(bgcolor="white", bordercolor=GRID, font_color=INK),
         legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None))
     fig.update_xaxes(gridcolor=GRID, showgrid=False, zeroline=False, tickformat=xfmt, automargin=True)
-    fig.update_yaxes(gridcolor=GRID, showgrid=ygrid, zeroline=False, tickformat=yfmt, automargin=True)
+    fig.update_yaxes(gridcolor=GRID, showgrid=ygrid, zeroline=False, tickformat=yfmt, automargin=True, ticklabelstandoff=5)
     return fig
 
 
 def show(fig: go.Figure, alt: str | None = None):
     """Draw a chart. `alt` is what a screen reader says. Without one, the chart's title is used."""
-    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False}, alt=alt or fig.layout.title.text or None)
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False}, alt=alt or re.sub('<.*?>', ' ', fig.layout.title.text or '').strip() or None)
 
 
 def read_this(text: str):

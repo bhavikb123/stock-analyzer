@@ -9,39 +9,58 @@ from stockapp import drivers, scorecard
 from stockapp.data import RATINGS, consensus
 from stockapp.fundamentals import after_reports
 from stockapp.market import BEATS, RATINGS_MIX
-from ui import BLUE, ORANGE, equation, esc, info, label, money, ok, pct, read_this, ruler, show, stat, style, times
+from ui import BLUE, DOWN, RATING_COLORS, UP, equation, esc, info, label, money, ok, pct, read_this, show, stat, style, table, times
 
 s = loaders.current()
 c = s.company
 eps_cur = (c or {}).get("report_currency") or s.cur       # Yahoo gives EPS in the currency of the accounts
 
-# ---- what it does
-what = loaders.about(s)
-if what:
-    st.markdown(esc(what["text"]) + (f" [Wikipedia]({what['url']})" if what["url"] else ""))
-    if what["source"] and not what["url"]:
-        st.caption(f"Source: {what['source']}")
-
-# ---- four headline answers
+# ---- your own settings
 own = loaders.own_settings(s)
 if own:
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="own_settings"):
         st.markdown(f":orange[:material/tune:] **You're using your own settings** for the {' and '.join([', '.join(own[:-1]), own[-1]] if own[1:] else own)}.", width="content")
         st.button("Reset to default", icon=":material/restart_alt:", on_click=loaders.reset_own)
+main, side = st.columns([1.75, 1], gap="large")
+side = side.container(key="answers")
+bench = s.bench if s.sample else f"the {s.bench}"
+
+# ---- against the index
+with main.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    with st.container(width="content"):
+        label(f"Against {bench}", "benchmark", heading=True)
+    span = st.segmented_control("Period", ["1 year", "2 years", "5 years"], default="5 years", required=True,
+                                label_visibility="collapsed")
+w = pd.concat([s.prices, s.market], axis=1, join="inner").dropna().iloc[-({"1 year": 252, "2 years": 504, "5 years": 1260}[span] + 1):]
+g = w / w.iloc[0] * 10_000
+fig = go.Figure()
+floor = g.min().min() - .06 * (g.max().max() - g.min().min())
+fig.add_trace(go.Scatter(x=g.index, y=[floor] * len(g), line_width=0, hoverinfo="skip"))
+fig.add_trace(go.Scatter(x=g.index, y=g.iloc[:, 0], name=s.ticker, line=dict(color=BLUE, width=2), fill="tonexty", fillcolor="rgba(35,96,196,.09)", hovertemplate="$%{y:,.0f}"))
+fig.add_trace(go.Scatter(x=g.index, y=g.iloc[:, 1], name=s.bench[0].upper() + s.bench[1:], line=dict(color="#7c8695", width=1.6), hovertemplate="$%{y:,.0f}"))
+x, y = g.iloc[-1]
+close = abs(x - y) < .08 * (g.max().max() - g.min().min())         # the names sit at the ends of the lines, pushed apart when they'd overlap
+for v, t, color, above in ((x, fig.data[1], BLUE, x >= y), (y, fig.data[2], "#5a6473", y > x)):
+    fig.add_annotation(x=g.index[-1], y=v, text=f"<b>{t.name}</b>", xanchor="left", xshift=5, yshift=(9 if above else -9) if close else 0, showarrow=False, font=dict(color=color, size=12))
+fig = style(fig, "Growth of $10,000, dividends included", 400, "$,.0f", legend=False)
+fig.update_yaxes(range=[floor, g.max().max() * 1.03])
+fig.update_xaxes(range=[g.index[0], g.index[-1]])
+with main:
+    show(fig.update_layout(margin_r=16 + 7 * max(len(s.ticker), len(s.bench))))
+    read_this(f"both start at $10,000. {s.ticker} ended at ${x:,.0f} and the index at ${y:,.0f}, a gap of ${abs(x - y):,.0f} "
+              f"{'in the stock' if x > y else 'in the index'}'s favour.")
+
+# ---- four headline answers, next to the chart
+def tile(k, title, term, value, note, page, link, picture=""):
+    with side.container(key=f"row_{k}"):
+        with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+            with st.container(width="content"):
+                label(title, term)
+            st.html(f"<div class='big'>{value}</div>", width="content")
+        st.html(f"{picture}<div class='note'>{note}</div>")
+        st.page_link(f"views/{page}.py", label=link)
 
 
-def tile(col, title, term, value, note, page, link):
-    with rows.container(key=f"row_{col}"):
-        n, v, t, go_ = st.columns([2.1, 2.7, 3.7, 1.7], vertical_alignment="center")
-        with n:
-            label(title, term)
-        v.html(f"<div class='big'>{value}</div>")
-        t.html(f"<div class='note'>{note}</div>")
-        go_.page_link(f"views/{page}.py", label=link)
-
-
-picture = st.container()
-rows = st.container(key="answers")
 sc, word, weak, _ = loaders.judge(s) if c else (float("nan"), "", [], 0)
 note = "company data didn't load"
 if ok(sc):
@@ -50,7 +69,8 @@ if ok(sc):
     line = abs(sc - scorecard.HIGH) < 1 and not weak
     note = f"{word}{', right on the line,' if line else ''} with {'your own settings' if 'score' in own else 'the default Balanced weights'}" + (f", held back by {', '.join(weak).lower()}." if held else "." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")) \
         + (" Much of this score comes from your settings and not the company." if "score" in own and sc - plain >= 10 else "")
-tile(0, "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} default" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
+tile(0, "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} default" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters",
+     f"<div class='meter'><i style='left:0;width:{sc:.0f}%'></i></div>" if ok(sc) else "")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
 big, note = money(fair, s.cur), "not enough data"
@@ -70,15 +90,16 @@ if ok(fair):
         note += f" The default gives {money(plain, s.cur)}."
 tile(1, "Fair value, your settings" if "fair value" in own else "Fair value", "fair_value", big, note, "valuation", "See why")
 f, f0 = loaders.get_forecast(s, 252), loaders.get_forecast(s, 252, standard=True)
+ends = [np.expm1(f["q10"]), np.expm1(f["q90"])]                     # the range drawn to scale, with a mark for today's price
+edge = min(ends[0], 0) - .12, max(ends[1], 0) + .12
+at = [(x - edge[0]) / (edge[1] - edge[0]) * 100 for x in (*ends, 0)]
+span_ = f"<div class='meter'><i class='span' style='left:{at[0]:.1f}%;width:{at[1] - at[0]:.1f}%'></i><u style='left:{at[2]:.1f}%'></u></div>"
 tile(2, "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
-     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (", before dividends" if f["dividends"] > .01 * s.price else "") + (f". The default formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else "") + (f". {rosy}" if (rosy := loaders.rosy(s, 252)) else ""), "forecast", "See the forecast")
-with picture:
-    ruler(s.price, fair if big != "Not reliable" else float("nan"), s.price * np.exp(f["q10"]), s.price * np.exp(f["q90"]), s.cur)
+     f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (", before dividends" if f["dividends"] > .01 * s.price else "") + (f". The default formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else "") + (f". {rosy}" if (rosy := loaders.rosy(s, 252)) else ""), "forecast", "See the forecast", span_)
 ev = loaders.evidence()["252"]
 tile(3, "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", ("one-year ranges were right in our tests" if "forecast" not in own else "is for the default formula, not yours") + ". The goal is 80", "track_record", "Check the record")
 
 # ---- key numbers
-bench = s.bench if s.sample else f"the {s.bench}"
 label("Key numbers", None, heading=True)
 if c:
     key_numbers = st.container(key="twoup_key")
@@ -102,25 +123,13 @@ if c:
 else:
     st.info(loaders.NO_FACTS)
 
-# ---- against the index
-with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-    with st.container(width="content"):
-        label(f"Against {bench}", "benchmark", heading=True)
-    span = st.segmented_control("Period", ["1 year", "2 years", "5 years"], default="5 years", required=True,
-                                label_visibility="collapsed")
-w = pd.concat([s.prices, s.market], axis=1, join="inner").dropna().iloc[-({"1 year": 252, "2 years": 504, "5 years": 1260}[span] + 1):]
-g = w / w.iloc[0] * 10_000
-fig = go.Figure()
-for i, (n, col) in enumerate(((s.ticker, BLUE), (s.bench[0].upper() + s.bench[1:], "#8b9294"))):
-    fig.add_trace(go.Scatter(x=g.index, y=g.iloc[:, i], name=n, line=dict(color=col, width=2.2 if i == 0 else 1.6), hovertemplate="$%{y:,.0f}"))
-x, y = g.iloc[-1]
-apart = abs(x - y) > .07 * (g.max().max() - g.min().min())          # names at the ends of the lines, pushed apart when they'd overlap
-for v, n, col, up in ((x, s.ticker, BLUE, x >= y), (y, fig.data[1].name, "#5f6668", y > x)):
-    fig.add_annotation(x=g.index[-1], y=v, text=f"<b>{n}</b>", xanchor="left", xshift=6, yshift=0 if apart else 8 if up else -8, showarrow=False, font=dict(color=col, size=13))
-fig = style(fig, "Growth of $10,000, dividends included", 330, "$,.0f", legend=False)
-show(fig.update_layout(margin_r=74))
-read_this(f"both start at $10,000. {s.ticker} ended at ${x:,.0f} and the index at ${y:,.0f}, a gap of ${abs(x - y):,.0f} "
-          f"{'in the stock' if x > y else 'in the index'}'s favour.")
+# ---- what it does
+what = loaders.about(s)
+if what:
+    label(f"About {s.name}", None, heading=True)
+    st.markdown(esc(what["text"]) + (f" [Wikipedia]({what['url']})" if what["url"] else ""))
+    if what["source"] and not what["url"]:
+        st.caption(f"Source: {what['source']}")
 
 # ---- earnings and analysts
 st.divider()
@@ -134,7 +143,7 @@ with a:
         now, recent = past.iloc[-1], past.tail(8)
         st.markdown("Before each report, analysts estimate the profit per share (**EPS**). The chart shows how far the real number landed from their average.")
         q = [d.strftime("%b %Y") for d in recent["report_date"]]
-        fig = go.Figure(go.Bar(width=.62, x=[x.replace(" ", "<br>") for x in q], y=recent["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in recent["surprise_pct"]],
+        fig = go.Figure(go.Bar(width=.62, x=[x.replace(" ", "<br>") for x in q], y=recent["surprise_pct"], marker_color=[UP if v > 0 else DOWN for v in recent["surprise_pct"]],
                                text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in recent["surprise_pct"]], textposition="outside", cliponaxis=False,
                                hovertemplate="%{y:+.1f}% vs estimate<extra></extra>"))
         fig.update_yaxes(ticksuffix="%")
@@ -159,7 +168,7 @@ with a:
                             f"It usually moved about **{moves['move'].abs().median():.1%}** that day, against {usual:.1%} on a normal day.")
                 st.caption(f"{len(moves)} reports is a small sample, so treat this as history and not a pattern.")
             st.caption(f"Beating is normal: over the last {BEATS['years']} years, {BEATS['share']:.0%} of S&P 500 companies did ([FactSet, {BEATS['asof']}]({BEATS['url']})).")
-            st.table(pd.DataFrame([(d, f"{x['eps_estimate']:.2f}", f"{x['eps_reported']:.2f}", f"{x['surprise_pct']:+.1f}%", pct(x["move"], 1, True))
+            table(pd.DataFrame([(d, f"{x['eps_estimate']:.2f}", f"{x['eps_reported']:.2f}", f"{x['surprise_pct']:+.1f}%", pct(x["move"], 1, True))
                                    for d, (_, x) in zip(q[::-1], recent.iloc[::-1].iterrows())], columns=["Report", "Estimate", "Real", "Surprise", "Price"]).set_index("Report"))
             st.caption("Price is the move that day, or the next day if the report came out after the market closed.")
         if s.next_earnings is not None:
@@ -182,7 +191,7 @@ with a:
             equation(("Sales estimate", money(sales, s.cur), by), "×", ("Kept as profit", pct(nxt["avg"] * c["shares"] / sales), "what their EPS implies"), "÷", ("Shares", f"{c['shares'] / 1e9:.2f}B", "today's number"), "=" if abs(sales * round(nxt["avg"] * c["shares"] / sales, 3) / (round(c["shares"] / 1e9, 2) * 1e9) / nxt["avg"] - 1) < .002 else "≈",
                      ("EPS estimate", money(nxt["avg"], s.cur), by))
         with st.expander("What they look at, and why it matters"):
-            rows = lambda x: st.table(pd.DataFrame(x, columns=["Factor", "Why it matters"]).set_index("Factor"))  # noqa: E731
+            rows = lambda x: table(pd.DataFrame(x, columns=["Factor", "Why it matters"]).set_index("Factor"))  # noqa: E731
             st.markdown("**To estimate the profit.** " + ("Premiums and claims decide most of an insurer's profit, so they matter most." if insurer else
                         "Loans, the interest margin and credit losses decide most of a bank's profit, so they matter most." if s.is_bank else
                         "Profit is sales × margin, so those two drive most of an estimate."))
@@ -204,7 +213,7 @@ with b:
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {total} analysts", big=True)
             label("Analyst ratings", "ratings")
             names = [RATINGS[k] for k in RATINGS][::-1]
-            fig = go.Figure(go.Bar(width=.6, y=names, x=[rt.get(k, 0) for k in RATINGS][::-1], orientation="h", marker_color=BLUE, text=[f"{rt.get(k, 0)}" for k in RATINGS][::-1],
+            fig = go.Figure(go.Bar(width=.62, y=names, x=[rt.get(k, 0) for k in RATINGS][::-1], orientation="h", marker_color=list(RATING_COLORS)[::-1], text=[f"{rt.get(k, 0)}" for k in RATINGS][::-1],
                                    textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x} analysts<extra></extra>"))
             fig.update_xaxes(visible=False)
             show(style(fig, f"{total} analysts", 260, legend=False).update_yaxes(showgrid=False))

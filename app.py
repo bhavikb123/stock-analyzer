@@ -44,7 +44,7 @@ PAGES = [("summary", "Summary"), ("scorecard", "Scorecard"), ("financials", "Fin
 # The Method page became part of Forecast and Financials. Its old address stays, out of the menu, and leads to Forecast.
 old_method = st.Page(lambda: None, title="Method", url_path="method", visibility="hidden")
 pages = [st.Page(f"views/{f}.py", title=t, url_path=f.replace("_", "-"), default=f == "summary") for f, t in PAGES]
-page = st.navigation(pages + [old_method], position="top")
+page = st.navigation(pages + [old_method], position="hidden")
 if _updated:
     st.rerun()              # only now, or Streamlit forgets which page a link asked for
 if page is old_method:
@@ -64,17 +64,13 @@ def use_samples():
     st.session_state["keep_sample"] = True
 
 
-# On a phone Streamlit folds the menu into a small arrow, which is easy to miss. This row shows only there (see ui.CSS).
-with st.container(key="phone_nav", horizontal=True, gap="xxsmall"):
-    for p in pages:
-        st.page_link(p, label=f"**{p.title}**" if p is page else p.title, width="content")
+# ------------------------------------------------------------------ the bar: name, company search, settings
 
-# ------------------------------------------------------------------ stock picker
-
-mast = st.container(key="mast")
-left, _, right = mast.columns([4, 5, 1.6], vertical_alignment="bottom")
+bar = st.container(key="bar", horizontal=True, vertical_alignment="center")
+bar.html("<div class='brand'>Stock Analyzer</div>", width="content")
+left, hint, right = bar.container(width=340), bar.container(width="stretch"), bar.container(width="content")
 with right:
-    with st.popover("Settings", icon=":material/tune:", width="stretch"):
+    with st.popover("Settings", icon=":material/tune:"):
         st.toggle("Reading guides under charts", key=keep("guides", True))
         st.toggle("Sample companies", key=keep("sample", False),
                   help="Invented companies that work without internet. Useful when Yahoo Finance is limiting requests.")
@@ -86,16 +82,22 @@ with left:
     if sample:
         co = loaders.sample_data()["company"]
         ticker = st.selectbox("Company", list(co), key=keep("sample_ticker", next(iter(co))),
-                              format_func=lambda t: f"{co[t]['name']}  ({t})")
+                              format_func=lambda t: f"{co[t]['name']}  ({t})", label_visibility="collapsed")
     else:
         # A shared link (?ticker=KO) sets the first company. After that the box is in charge.
         key = keep("ticker", st.query_params.get("ticker", TOP_50[0]))
         chosen = st.session_state[key] = find_ticker(st.session_state[key])
         ticker = st.selectbox("Company", TOP_50 + [chosen] * (chosen not in TOP_50), key=key, accept_new_options=True,
                               format_func=lambda t: f"{NAMES[t]}  ({t})" if t in NAMES else t,
-                              help="Pick one, or type any ticker and press Enter. Toronto listings end in .TO, like RY.TO.")
+                              label_visibility="collapsed")
+        hint.html("<div class='hint'>Pick a company, or type any ticker. Toronto listings end in .TO, like RY.TO.</div>")
         ticker = find_ticker(ticker)
         st.query_params["ticker"] = ticker
+
+quote = st.empty() if page.title == "Learn" else st.container(key="quote", gap="xxsmall")
+with st.container(key="tabs", horizontal=True):
+    for p in pages:
+        st.page_link(p, label=f"**{p.title}**" if p is page else p.title, width="content")
 
 if page.title == "Learn":
     page.run()                              # the glossary doesn't need live data
@@ -119,11 +121,10 @@ st.session_state["_stock"] = s
 
 c = s.company or {}
 day = float(s.prices.iloc[-1] / s.prices.iloc[-2] - 1)
-a, b = mast.columns([3, 2], vertical_alignment="bottom")
-a.html(f"<div class='co'>{s.name}</div><div class='sub'>"
-       + "  ·  ".join(x for x in (s.ticker, c.get("exchange"), c.get("industry")) if x) + "</div>")
-b.html(f"<div class='px'>{money(s.price, s.cur)}</div><div class='sub r'>{pct(day, 2, True)} on the day  ·  "
-       f"close of {s.asof:%b %d, %Y}  ·  {s.cur}</div>")
+way = "up" if day >= 0 else "down"
+quote.html(f"<div class='co'>{s.name}</div><div class='sub'>" + " · ".join(x for x in (s.ticker, c.get("exchange"), c.get("industry")) if x) + "</div>")
+quote.html(f"<div class='px'>{money(s.price, s.cur)}<small class='{way}'>{pct(day, 2, True)} on the day</small></div>"
+           f"<div class='sub'>Close of {s.asof:%b %d, %Y} · {s.cur}</div>")
 if s.missing:
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.warning(f"Yahoo Finance didn't send {' or '.join(s.missing)} just now, so some numbers below are incomplete. This usually clears in a minute.")

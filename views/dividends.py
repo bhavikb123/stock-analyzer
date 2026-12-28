@@ -5,7 +5,7 @@ import streamlit as st
 import loaders
 from stockapp import dividends as dv
 from stockapp.market import CPI_SOURCE
-from ui import AQUA, BLUE, GREY, INK, ORANGE, answer, equation, esc, info, keep, label, money, ok, pct, read_this, show, stat, style
+from ui import AQUA, BLUE, GREY, INK, ORANGE, PALE, answer, equation, esc, info, keep, label, money, ok, pct, read_this, show, stat, style
 
 s = loaders.current()
 history = loaders.dividends(s)
@@ -90,7 +90,7 @@ def pays():
     special = a["special"].reindex(y.index, fill_value=0.0)
     today = y * cpi.iloc[-1] / cpi.reindex(y.index) if cpi is not None else y * float("nan")
     lined = bool(today.notna().sum() > 1)
-    fig = go.Figure(go.Bar(x=y.index, y=y, name="As paid", marker_color=[BLUE] * (len(y) - part) + ["#9cc4f2"] * part, hovertemplate="%{y:,.3f}"))
+    fig = go.Figure(go.Bar(x=y.index, y=y, name="As paid", marker_color=[BLUE] * (len(y) - part) + [PALE] * part, hovertemplate="%{y:,.3f}"))
     if special.any():
         fig.add_trace(go.Bar(x=y.index, y=special, name="One-time special", marker_color=ORANGE, hovertemplate="%{y:,.3f}"))
     if lined:

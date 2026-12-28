@@ -9,8 +9,8 @@ import ui
 from stockapp import baserates, dcf, peers as comps
 from stockapp.tickers import RESEARCH
 from stockapp.weights import round_100
-from ui import (BLUE, GREY, INK, MUTED, ORANGE, answer, equation, esc, exact, keep, label, money, ok, pct, read_this, show, split_100, stat, style,
-                times)
+from ui import (BLUE, GREY, INK, ORANGE, PALE, answer, equation, esc, exact, keep, label, money, ok, pct, read_this, show, split_100, stat, style,
+                table, times)
 
 s = loaders.current()
 if not s.company:
@@ -117,7 +117,7 @@ with t_all:
             st.caption(f"{' and '.join(gone)} {'has' if len(gone) == 1 else 'have'} no answer for {T}, so {'it counts' if len(gone) == 1 else 'they count'} for 0% and the rest share the weight.")
     with right:
         label("What each method says", None, heading=True)
-        st.table(pd.DataFrame({"Value per share": [esc(money(v, cur)) for v in vals.values()],
+        table(pd.DataFrame({"Value per share": [esc(money(v, cur)) for v in vals.values()],
                                "Against price": [pct(v / price - 1, 0, True) if ok(v) else "n/a" for v in vals.values()],
                                "Counts for": [f"{shown.get(k, 0)}%" for k in vals]}, index=[NAMES[k] for k in vals]))
         st.markdown(f"**Why {start['Cash flow model']}%, {start['Peer multiples']}% and {start['Own history']}%?** We start from what professionals do. In [513 analyst reports]({REPORTS}), "
@@ -126,7 +126,7 @@ with t_all:
     with st.expander("Why these weights, and when to change them"):
         suits = loaders.fits(s) | {k: (None, "") for k, v in vals.items() if not ok(v)}
         best = {"Cash flow model": "Its return on equity is steady" if bank else "Its future is easy to guess", "Peer multiples": "It has close rivals", "Own history": "The business is much like it was"}
-        st.table(pd.DataFrame({"Deserves more weight when": list(best.values()),
+        table(pd.DataFrame({"Deserves more weight when": list(best.values()),
                                f"Is that true for {T}?": [f"{ {True: 'Yes', False: 'Not really', None: 'Unclear'}[suits[k][0]]}: {suits[k][1]}" if ok(vals[k]) else "This method has no answer here" for k in best]},
                               index=[NAMES[k] for k in best]))
         st.markdown(
@@ -166,7 +166,7 @@ with t_all:
                     needs[f"Peer comparison: {lab.replace('F', 'f')}"] = [times(theirs[lab]), times(c[f])]
         if "Own history" in pulls:
             needs["Own P/E history: P/E"] = [times(past["usual"]), times(past["now"])]
-        st.table(pd.DataFrame(needs, index=["Your value uses" if mine else "The default uses", "Today's price needs"]).T)
+        table(pd.DataFrame(needs, index=["Your value uses" if mine else "The default uses", "Today's price needs"]).T)
         if not bank and ok(together.get("growth")) and "Cash flow model" in pulls:
             low, booming = vals["Cash flow model"] < price * .9, loaders.dcf_inputs(s).growth > .10
             st.markdown("The three DCF numbers have to happen together. " + (
@@ -191,13 +191,13 @@ with t_all:
     fig = go.Figure()
     for n, lo, hi, dot in rows:
         n = f"{n}<br><b>{money(lo, cur)} to {money(hi, cur)}</b>"      # in the label, where no line can cross it
-        fig.add_trace(go.Bar(y=[n], x=[hi - lo], base=[lo], orientation="h", marker_color="#9dc8f7", width=.4, showlegend=False, 
+        fig.add_trace(go.Bar(y=[n], x=[hi - lo], base=[lo], orientation="h", marker_color=PALE, width=.4, showlegend=False, 
                              hovertemplate=f"{money(lo, cur)} to {money(hi, cur)}<extra>{n}</extra>"))
         if ok(dot):
             fig.add_trace(go.Scatter(x=[dot], y=[n], mode="markers", marker=dict(size=12, color=BLUE), showlegend=False, hovertemplate=f"{money(dot, cur)}<extra>{n}</extra>"))
     price_line(fig)
     if ok(fair):
-        fig.add_vline(x=fair, line=dict(color=ORANGE, width=2), annotation_text=f"{name} {money(fair, cur)}", annotation_position="bottom", annotation_font_color="#b8480f")
+        fig.add_vline(x=fair, line=dict(color=ORANGE, width=2), annotation_text=f"{name} {money(fair, cur)}", annotation_position="bottom", annotation_font_color="#a85205")
     fig = style(fig, "", 130 + 50 * len(rows), legend=False, ygrid=False)
     fig.update_layout(hovermode="closest", margin=dict(t=34, b=34))
     fig.update_xaxes(range=[0, max([price, *(r[2] for r in rows)]) * 1.06], showticklabels=False)
@@ -385,7 +385,7 @@ with t_cash:
                             "Even with all three assumptions much worse, this model stays above today's price.")
             if any(ok(a) for a in (*alone.values(), *both.values())):
                 show_ = lambda a: pct(a) if ok(a) else "not enough"  # noqa: E731
-                st.table(pd.DataFrame({"Recent": [pct(notes["cagr"]), pct(base.margin_now), pct(w["wacc"])],
+                table(pd.DataFrame({"Recent": [pct(notes["cagr"]), pct(base.margin_now), pct(w["wacc"])],
                                        "Needed, all together": [show_(both[k]) for k in alone], "Needed, only this one": [show_(a) for a in alone.values()]},
                                       index=["Revenue growth, a year", "Operating margin", "Discount rate"]))
                 odds = f" In the past, {baserates.in_words(baserates.share_at_least(both['growth'], grp[1]))} companies this size grew {pct(both['growth'])} a year or more for five years (The Base Rate Book, Credit Suisse, 2016)." \
@@ -458,7 +458,7 @@ with t_peers:
         pe = float(typ["Forward P/E"])
         prices = comps.implied_prices(c, typ)
         if len(prices) > 1 or "EV/EBITDA" in prices:
-            st.table(pd.DataFrame({f"{T} now": [times(df.at[T, k]) for k in prices], "Its peers": [times(typ[k]) for k in prices],
+            table(pd.DataFrame({f"{T} now": [times(df.at[T, k]) for k in prices], "Its peers": [times(typ[k]) for k in prices],
                                    "Share price if it cost as much as they do": [esc(money(x, cur)) for x in prices.values()]}, index=list(prices)))
             if len(prices) > 1:
                 equation(("Implied value", money(vals["Peer multiples"], cur), "a share, the average of the two"))
@@ -481,7 +481,7 @@ with t_peers:
             biz = f"{shared[0].upper() + shared[1:]} ✓" if shared else "Same ✓" if m["Business"] else "Other"
             rows[p["ticker"]] = [biz, esc(money(p["cap_common"], cur)) + tick(m["Size"]), pct(round(p["growth_next"], 2) + 0.0, 0) + tick(m["Growth"]), pct(round(p[field], 2) + 0.0, 0) + tick(m["Margin"]),
                                  f"{ticks[p['ticker']]} of 4" + (", close" if p["ticker"] in near else "")]
-        st.table(pd.DataFrame(rows, index=["Business", "Size", "Growth ahead", fourth, "Alike"]).T)
+        table(pd.DataFrame(rows, index=["Business", "Size", "Growth ahead", fourth, "Alike"]).T)
         whys = [(p, comps.research(c, p)) for p in ps_]
         st.markdown("\n".join(f"- **{p['ticker']}**, {esc(p['name']).removesuffix('.').removesuffix(', Inc')}: " + (r["why"] if r and r["why"] else "you added this one." if p["ticker"] not in s.peers else "") for p, r in whys))
         used = [t for t in use.index if use[t] > 0]
@@ -541,7 +541,7 @@ with t_own:
         else:
             st.info(f"This method doesn't count for {T} right now. It made {money(past['eps'], cur)} a share over the last 4 quarters, and analysts expect {money(c['eps_fwd'], cur)} over the next 12 months. So last year wasn't a normal one.")
         fig = go.Figure(go.Scatter(x=past["pe"].index, y=past["pe"].values, line=dict(color=BLUE, width=2), hovertemplate="%{x|%b %Y}: %{y:.1f}x<extra></extra>", showlegend=False))
-        fig.add_hline(y=past["usual"], line=dict(color=ORANGE, width=2, dash="dash"), annotation_text=f"Usual {times(past['usual'])}", annotation_position="top left", annotation_font_color="#b8480f")
+        fig.add_hline(y=past["usual"], line=dict(color=ORANGE, width=2, dash="dash"), annotation_text=f"Usual {times(past['usual'])}", annotation_position="top left", annotation_font_color="#a85205")
         fig.update_yaxes(ticksuffix="x", rangemode="tozero")
         show(style(fig, "", 300, legend=False), f"{T}'s P/E over the last 5 years. The usual level is {times(past['usual'])} and today's is {times(past['now'])}.")
         gap = past["now"] / past["usual"] - 1

@@ -7,7 +7,7 @@ import loaders
 from stockapp import scorecard as sc
 from stockapp.tickers import TOP_50
 from stockapp.weights import round_100
-from ui import BLUE, GREY, INK, held_key, label, ok, pct, show, split_100, stat, style, times
+from ui import BLUE, GREY, INK, held_key, label, ok, pct, show, split_100, stat, style, table, times
 
 s = loaders.current()
 if not s.company:
@@ -97,7 +97,7 @@ with right:
                    if agree in (0, N) else f"**{split}**. The scores are close, so the styles nearly agree. It just sits near the line." if near else
                    f"**{split}**, so the answer depends on what you want from a stock.")
                 + (f" Your {score:.0f} is higher than any of them, so it comes from your mix more than from the company." if round(score) > round(hi) else ""))
-    st.table(pd.DataFrame({"Score": [f"{v:.0f}" for v in others.values()], f"{sc.HIGH} or more?": ["Yes" if round(v) >= sc.HIGH else "No" for v in others.values()]}, index=pd.Index(others, name="Style")))
+    table(pd.DataFrame({"Score": [f"{v:.0f}" for v in others.values()], f"{sc.HIGH} or more?": ["Yes" if round(v) >= sc.HIGH else "No" for v in others.values()]}, index=pd.Index(others, name="Style")))
     with st.expander("Why these default weights?"):
         st.markdown("The qualities that paid best for the risk they took count most. We checked US stocks from July 1963 to October 2026.")
         for f, w in sorted(sc.STYLES["Balanced"].items(), key=lambda x: -x[1]):
@@ -117,8 +117,9 @@ with t1:
         rows = seen[seen["factor"] == f]
         if rows.empty:
             continue
-        st.markdown(f"**{f}**  \n:gray[{sc.FACTORS[f]}]")
-        for x, col in zip(rows.itertuples(), st.container(key=f"twoup_{f.replace(' ', '_')}").columns(4)):
+        name, *cells = st.container(key=f"twoup_part_{f.replace(' ', '_')}").columns([1.25, 1, 1, 1])
+        name.html(f"<div class='part'>{f}<span>{sc.FACTORS[f]}</span></div>")
+        for x, col in zip(rows.itertuples(), cells):
             v = "Loss expected" if x.key == "pe_fwd" and x.value == float("inf") else "Negative" if x.value == float("inf") else "Now a loss" if x.value == float("-inf") else fmt[x.unit](x.value)
             stat(col, x.label, x.term, v, (f"scores {x.score:.0f}" + (". Below 0 means more cash than debt" if x.key == "net_debt" and x.value < 0 else "")) if ok(x.score) else "no data, left out")
     with st.expander("How this is calculated"):

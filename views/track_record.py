@@ -10,7 +10,7 @@ from stockapp import risk
 from stockapp.market import FUNDS
 from stockapp.tickers import is_canadian
 from stockapp.weights import round_100
-from ui import AQUA, BLUE, INK, ORANGE, answer, equation, esc, keep, label, money, pct, read_this, show, style
+from ui import AQUA, BLUE, GREY, INK, ORANGE, answer, equation, esc, keep, label, money, pct, read_this, show, style, table
 
 s = loaders.current()
 T, index = s.ticker, s.bench if s.sample else f"the {s.bench}"
@@ -38,7 +38,7 @@ with t_acc:
         return fig
     with a:
         fig = go.Figure()
-        for k, n, c in (("caught", "Default formula", BLUE), ("textbook_caught", "Textbook formula", "#b7c0ca")):
+        for k, n, c in (("caught", "Default formula", BLUE), ("textbook_caught", "Textbook formula", GREY)):
             v = [ev[h][k] for h in names]
             fig.add_trace(go.Bar(x=list(names.values()), y=v, name=n, marker_color=c, text=[f"{x * 100:.0f}" for x in v], textposition="inside", insidetextanchor="start", textangle=0,
                                  hovertemplate="%{y:.1%}<extra>" + n + "</extra>"))
@@ -49,7 +49,7 @@ with t_acc:
         o1 = e1["older"]
         bad = sorted(sorted(o1["by_year"], key=o1["by_year"].get)[:2])
         fig = go.Figure()
-        for y, n, c in ((o1["by_year"], "Older years", "#b7c0ca"), (e1["by_year"], "New years", BLUE)):
+        for y, n, c in ((o1["by_year"], "Older years", GREY), (e1["by_year"], "New years", BLUE)):
             fig.add_trace(go.Bar(x=[int(k) for k in y], y=list(y.values()), name=n, marker_color=[ORANGE if k in bad else c for k in y],
                                  hovertemplate="made in %{x}: %{y:.0%} right<extra></extra>"))
         fig.update_layout(barmode="overlay")
@@ -74,7 +74,7 @@ with t_acc:
         st.markdown(f"**{int(df['inside'].sum())} of {r['n']}** {each} forecasts for {T} were right, or {r['coverage']:.0%}. For all companies together it was {ev[str(hh)]['caught']:.0%}. "
                     f"With so few tests, its true rate could be anywhere from {luck[0]:.0%} to {luck[1]:.0%}.")
         d = df.sort_values("end")
-        fig = go.Figure(go.Bar(x=d["end"], y=np.expm1(d["q90"]) - np.expm1(d["q10"]), base=np.expm1(d["q10"]), marker_color="#cce3fd", name="80% range",
+        fig = go.Figure(go.Bar(x=d["end"], y=np.expm1(d["q90"]) - np.expm1(d["q10"]), base=np.expm1(d["q10"]), marker_color="#cfddf6", name="80% range",
                                hovertemplate="%{base:.1%} to %{customdata:.1%}", customdata=np.expm1(d["q90"])))
         for flag, n, c, sy in ((1, "Right", BLUE, "circle"), (0, "Missed", ORANGE, "x")):
             q = d[d["inside"] == flag]
@@ -104,7 +104,7 @@ with t_acc:
                 dp = 2 if near else 1
                 rows.append([f"{x.end:%b %Y}", f"{np.expm1(x.low) * 100:+.{dp}f} to {np.expm1(x.high) * 100:+.{dp}f}%", f"{np.expm1(x.actual) * 100:+.{dp}f}%",
                              *(f"**{v:+.1f}%**" if k == x.reason else f"{v:+.1f}%" if v else "0%" for k, v in share.items())])
-            st.table(pd.DataFrame(rows, columns=["Ended", "The range", "Real move", "Whole market", *(["Its industry"] if fund else []), f"{T} itself" if fund else f"{T} or its industry"]).set_index("Ended"))
+            table(pd.DataFrame(rows, columns=["Ended", "The range", "Real move", "Whole market", *(["Its industry"] if fund else []), f"{T} itself" if fund else f"{T} or its industry"]).set_index("Ended"))
             st.caption(f"The last {len(last)} misses, with the main cause in bold. The market's part is the index's move × {T}'s measured beta at the time. "
                        + (f"The industry's part comes from what {fund[0]}, a fund that covers {fund[2]}, did beyond the market. {T} itself is everything left, such as its own news." if fund else
                           "Everything left is the company or its industry. We can't split those two, because there's no fund for its industry to compare with.")
@@ -158,7 +158,7 @@ with t_why:
     st.markdown(f"**Yes, but the range says less.** We split the {ev['252']['tests']:,} one-year forecasts into three groups by expected volatility, and the range was right about as often in each. "
                 f"That's because wilder stocks get wider ranges, typically {R['wild']['width'] / R['calm']['width']:.1f} times as wide as for calm ones. "
                 f"At {f1['vol']:.0%}, {T} is in the **{mine}** group.")
-    fig = go.Figure(go.Bar(x=list(names.values()), y=[R[k]["80"] for k in names], marker_color=[BLUE if k == mine else "#b7c0ca" for k in names], width=.5, hoverinfo="skip"))
+    fig = go.Figure(go.Bar(x=list(names.values()), y=[R[k]["80"] for k in names], marker_color=[BLUE if k == mine else GREY for k in names], width=.5, hoverinfo="skip"))
     show(goal(style(fig, "One-year ranges, by volatility", 270, legend=False)), "Right " + ", ".join(f"{R[k]['80']:.0%} for {k} stocks" for k in names) + ".")
 
     X = R["very_wild"]
@@ -182,7 +182,7 @@ with t_idx:
     label(f"{T} or {index}?", "benchmark", heading=True)
     st.markdown(esc(f"**$10,000 put into {T} {span} ago would be ${end_p:,.0f} today.** In {index}, it would be ${end_m:,.0f}."))
     d = bt.versus_index(s.prices, s.market, s.rates).set_index("Period")
-    st.table(pd.DataFrame({T: d["Stock"].map(lambda v: pct(v, 0, True)), "Index": d["Index"].map(lambda v: pct(v, 0, True)),
+    table(pd.DataFrame({T: d["Stock"].map(lambda v: pct(v, 0, True)), "Index": d["Index"].map(lambda v: pct(v, 0, True)),
                            "Gap": [f"{round(a * 100) - round(b * 100):+d} pts" for a, b in zip(d["Stock"], d["Index"])],
                            f"{T} fall": d["Stock worst drop"].map(lambda v: pct(v, 0)), "Index fall": d["Index worst drop"].map(lambda v: pct(v, 0))}))
     st.caption("These are total returns, with dividends included. The gap is in percentage points. Fall means maximum drawdown, the biggest drop from a high point.")
@@ -242,7 +242,7 @@ with t_pick:
     with st.expander("How we chose this rule, and tested it"):
         st.markdown(f"**Step 1, choosing.** We tried {rule['versions_tried']} rules, using only 1996 to 2011. They came from seven well-known ideas, such as buying recent winners, calm stocks or stocks that just dipped. Buying recent winners earned the most after costs.")
         st.markdown("**Step 2, testing.** Any rule can look good on the years it was picked from. So we checked it on later years that played no part in the choice. That's called an out-of-sample test, and it's the only result that counts.")
-        st.table(pd.DataFrame({"1996 to 2011 (choosing)": [f"{old[k]['a_year']:.1%} a year" for k in ("rule", "index", "all")],
+        table(pd.DataFrame({"1996 to 2011 (choosing)": [f"{old[k]['a_year']:.1%} a year" for k in ("rule", "index", "all")],
                                f"2013 to {last:%Y} (testing)": [f"{new[k]['a_year']:.1%} a year" for k in ("rule", "index", "all")],
                                "Biggest fall, testing": [pct(new[k]["worst_drop"], 0) for k in ("rule", "index", "all")]},
                               index=["Our rule", "S&P 500", "Every company equally"]))
