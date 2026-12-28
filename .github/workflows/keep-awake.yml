@@ -1,0 +1,29 @@
+# Visits the public app every 3 hours, because Streamlit puts free apps to sleep after 12 hours without visitors.
+# GitHub only runs scheduled jobs from the main branch, so this file has to stay on main.
+# GitHub pauses the schedule after 60 days without a change to the repository. To restart it: Actions > Keep app awake > Enable workflow.
+name: Keep app awake
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"      # not on the hour, when GitHub is busiest and skips jobs
+  workflow_dispatch:            # adds a "Run workflow" button
+  push:                         # and once whenever the job itself changes, to check it still works
+    branches: [main]
+    paths: [".github/**"]
+
+permissions:
+  contents: read
+
+concurrency: keep-awake
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install playwright==1.66.1
+      - run: python .github/keep_awake.py https://bhavik-stock-analyzer.streamlit.app
