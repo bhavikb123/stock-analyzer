@@ -28,6 +28,9 @@ If Yahoo is limiting requests, wait a few minutes or switch to **Sample companie
 
 The public site runs the `live` branch. Build each new version on its own branch, then merge it into `live`: the site updates itself and the address stays the same.
 
+Streamlit puts a free app to sleep after 12 hours without visitors. A job on the `main` branch (`.github/workflows/keep-awake.yml`) opens the
+site every 3 hours to prevent that. GitHub pauses it after 60 days without a change to the repository: restart it under Actions > Keep app awake.
+
 ## Put it online with Google Cloud Run
 
 Open [Google Cloud Shell](https://shell.cloud.google.com), then paste:

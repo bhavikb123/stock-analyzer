@@ -102,6 +102,8 @@ if page.title == "Learn":
 
 try:
     with st.spinner(f"Loading {ticker}"):
+        if not sample:
+            loaders.start_downloads(ticker, page.title == "Summary")
         s = loaders.load(ticker, sample)
 except Exception as e:  # noqa: BLE001
     # Our own messages are written to be read. Library errors aren't, so they get a plain one.

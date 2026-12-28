@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
+from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
 
 from stockapp import backtest as bt
 from stockapp import analysts, dcf, fundamentals, peers as comps, risk, scorecard
@@ -198,6 +200,34 @@ def live_ranks(canadian):
 def _quiet(name, arg, _fn):
     """For extras a page can do without: remember a failure for ten minutes, so it doesn't slow every click."""
     return maybe(_fn, arg)
+
+
+_pool = ThreadPoolExecutor(6)         # few enough that Yahoo doesn't see a flood
+
+
+def start_downloads(tk: str, summary: bool = False) -> None:
+    """Ask for everything a page needs at the same time, because one after the other takes three times as long.
+
+    Nothing here waits. When the page asks for a download that's already on its way, st.cache_data makes it wait for that one
+    and doesn't download it twice. So the calls below must match the ones the pages make."""
+    if st.session_state.get("_started") == (tk, summary):
+        return
+    st.session_state["_started"] = (tk, summary)
+    _api()                              # import it here, before several threads need it
+    ca = is_canadian(tk)
+    jobs = [(live_prices, tk), (live_prices, benchmark_for(tk)[0]), (live_facts, tk), (live_rates, ca)]
+    if summary:
+        jobs += [(_quiet, "dividends", tk, live_dividends), (_quiet, "factors", ca, live_factors), (_quiet, "balance", tk, live_balance),
+                 (_quiet, "ranks", ca, live_ranks)]
+        jobs += [(_quiet, "about", WIKI[tk], live_about)] if tk in WIKI else []
+        jobs += [(live_companies, tuple(PEERS[tk][:MOST_PEERS]))] if PEERS.get(tk) else []
+    ctx = get_script_run_ctx()
+
+    def run(fn, *args):
+        add_script_run_ctx(threading.current_thread(), ctx)
+        maybe(fn, *args)                # if it fails, the page asks again itself and explains
+    for j in jobs:
+        _pool.submit(run, *j)
 
 
 # ------------------------------------------------------------------ the stock on screen
