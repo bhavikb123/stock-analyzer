@@ -167,8 +167,8 @@ def live_factors(canadian: bool = False):
 def what_is_missing(s: Stock) -> str:
     """One or two sentences about the data Yahoo didn't send. Empty if it's all there."""
     if s.company and s.company.get("backup"):
-        return ("Yahoo Finance is limiting requests, so these numbers are worked out from its prices and company accounts. "
-                "What analysts expect is missing, so the fair value and score can differ from the usual ones.")
+        return (f"**This isn't live company data, because Yahoo Finance isn't sending it right now.** These are backup figures, worked out from the company's accounts "
+                f"up to {s.company['backup']:%b %d, %Y}. Prices still update as usual. Analysts' forecasts are missing, so the score and fair value can differ from the usual ones.")
     return f"Yahoo Finance didn't send {' or '.join(s.missing)} just now, so some numbers below are incomplete. This usually clears in a few minutes." if s.missing else ""
 
 

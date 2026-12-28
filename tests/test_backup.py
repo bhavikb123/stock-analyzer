@@ -27,7 +27,7 @@ def test_the_basics_by_hand():
     assert c["ev"] == 1020 and c["ebitda"] == 120 and c["ev_ebitda"] == 8.5
     assert c["op_margin"] == pytest.approx(.3) and c["net_margin"] == .2 and c["rev_growth"] == pytest.approx(.25)
     assert c["roe"] == pytest.approx(80 / 190)
-    assert math.isnan(c["eps_fwd"]) and c["targets"] == {} and c["backup"]
+    assert math.isnan(c["eps_fwd"]) and c["targets"] == {} and c["backup"] == Q[0]
 
 
 def test_it_has_every_field_the_pages_expect():
@@ -79,3 +79,12 @@ def test_yahoos_own_summary_wins(monkeypatch):
 def test_a_summary_without_an_industry_gets_ours(monkeypatch):
     monkeypatch.setattr(data, "_summary", lambda tk: {"ticker": tk, "industry": "", "sector": ""})
     assert "Bank" in data.get_company("JPM")["industry"]
+
+
+def test_the_page_says_the_figures_are_not_live():
+    import loaders
+    s = type("S", (), {"company": facts(), "name": "Test", "missing": ["analyst estimates"]})()
+    note = loaders.what_is_missing(s)
+    assert "isn't live company data, because Yahoo Finance isn't sending it" in note and "Sep 30, 2026" in note and "Prices still update as usual" in note
+    s.company = {"ticker": "T"}
+    assert "live company data" not in loaders.what_is_missing(s)

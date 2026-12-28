@@ -2,7 +2,7 @@
 
 Yahoo limits how often one internet address can ask for that summary, and Streamlit's free sites share their addresses with many
 others. It doesn't limit prices or company accounts in the same way, so the same facts are worked out from those. What analysts
-expect can't be worked out, so it stays missing.
+expect can't be worked out, so it stays missing. The pages say when these figures are used, and how old they are.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def company(profile: dict, ticker: str, meta: dict, price: float, year: pd.DataF
         "roe": _over(profit, equity if math.isnan(before) else (equity + before) / 2),
         "div_yield": dividend / price, "payout": dividend / eps if eps > 0 else NAN,
         "ex_dividend": paid.index[-1] if len(paid) else pd.NaT, "last_year_end": pd.NaT, "targets": {}, "n_targets": NAN,
-        "high52": meta.get("fiftyTwoWeekHigh", NAN), "low52": meta.get("fiftyTwoWeekLow", NAN), "growth_next": NAN, "backup": True,
+        "high52": meta.get("fiftyTwoWeekHigh", NAN), "low52": meta.get("fiftyTwoWeekLow", NAN), "growth_next": NAN, "backup": balance.columns[0],       # the date of the accounts used
     }
 
 
