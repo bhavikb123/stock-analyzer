@@ -9,7 +9,7 @@ from stockapp import drivers, scorecard
 from stockapp.data import RATINGS, consensus
 from stockapp.fundamentals import after_reports
 from stockapp.market import BEATS, RATINGS_MIX
-from ui import BLUE, ORANGE, equation, esc, info, label, money, ok, pct, read_this, show, stat, style, times
+from ui import BLUE, ORANGE, equation, esc, info, label, money, ok, pct, read_this, ruler, show, stat, style, times
 
 s = loaders.current()
 c = s.company
@@ -28,15 +28,20 @@ if own:
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="own_settings"):
         st.markdown(f":orange[:material/tune:] **You're using your own settings** for the {' and '.join([', '.join(own[:-1]), own[-1]] if own[1:] else own)}.", width="content")
         st.button("Reset to default", icon=":material/restart_alt:", on_click=loaders.reset_own)
-cols = st.columns(4)
 
 
 def tile(col, title, term, value, note, page, link):
-    with col.container(border=True, height="stretch"):
-        stat(st.container(), title, term, value, note, big=True)
-        st.page_link(f"views/{page}.py", label=link, icon=":material/arrow_forward:", icon_position="right")
+    with rows.container(key=f"row_{col}"):
+        n, v, t, go_ = st.columns([2.1, 2.7, 3.7, 1.7], vertical_alignment="center")
+        with n:
+            label(title, term)
+        v.html(f"<div class='big'>{value}</div>")
+        t.html(f"<div class='note'>{note}</div>")
+        go_.page_link(f"views/{page}.py", label=link)
 
 
+picture = st.container()
+rows = st.container(key="answers")
 sc, word, weak, _ = loaders.judge(s) if c else (float("nan"), "", [], 0)
 note = "company data didn't load"
 if ok(sc):
@@ -45,7 +50,7 @@ if ok(sc):
     line = abs(sc - scorecard.HIGH) < 1 and not weak
     note = f"{word}{', right on the line,' if line else ''} with {'your own settings' if 'score' in own else 'the default Balanced weights'}" + (f", held back by {', '.join(weak).lower()}." if held else "." + (f" Weak spot{'s' * (len(weak) > 1)}: {', '.join(weak).lower()}." if weak else "")) \
         + (" Much of this score comes from your settings and not the company." if "score" in own and sc - plain >= 10 else "")
-tile(cols[0], "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} default" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
+tile(0, "Your score" if "score" in own else "Score", "scorecard", "n/a" if not ok(sc) else f"{sc:.0f} yours, {plain:.0f} default" if "score" in own else f"{sc:.0f} / 100", note, "scorecard", "Change what matters")
 with st.spinner("Valuing"):
     fair, share, values = loaders.blended(s)
 big, note = money(fair, s.cur), "not enough data"
@@ -63,12 +68,14 @@ if ok(fair):
         note += {"shaky": "Shaky", "rough": "A rough guide"}[level] + (", and not proof it's overpriced: our methods are careful." if gap < -.1 else ", and not a sign to buy." if gap > .1 else ", because the methods disagree." if level == "shaky" and any("disagree" in x for x in reasons) else ".")
     if "fair value" in own and ok(plain := loaders.blended(s, standard=True)[0]):
         note += f" The default gives {money(plain, s.cur)}."
-tile(cols[1], "Fair value, your settings" if "fair value" in own else "Fair value", "fair_value", big, note, "valuation", "See why")
+tile(1, "Fair value, your settings" if "fair value" in own else "Fair value", "fair_value", big, note, "valuation", "See why")
 f, f0 = loaders.get_forecast(s, 252), loaders.get_forecast(s, 252, standard=True)
-tile(cols[2], "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
+tile(2, "Likely range in 1 year", "pct_range", f"{pct(np.expm1(f['q10']), 0, True)} to {pct(np.expm1(f['q90']), 0, True)}",
      f"{money(s.price * np.exp(f['q10']), s.cur)} to {money(s.price * np.exp(f['q90']), s.cur)}, 80% of simulations" + (", before dividends" if f["dividends"] > .01 * s.price else "") + (f". The default formula gives {pct(np.expm1(f0['q10']), 0, True)} to {pct(np.expm1(f0['q90']), 0, True)}" if "forecast" in own else "") + (f". {rosy}" if (rosy := loaders.rosy(s, 252)) else ""), "forecast", "See the forecast")
+with picture:
+    ruler(s.price, fair if big != "Not reliable" else float("nan"), s.price * np.exp(f["q10"]), s.price * np.exp(f["q90"]), s.cur)
 ev = loaders.evidence()["252"]
-tile(cols[3], "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", ("one-year ranges were right in our tests" if "forecast" not in own else "is for the default formula, not yours") + ". The goal is 80", "track_record", "Check the record")
+tile(3, "Past accuracy", "accuracy", f"{ev['caught'] * 100:.0f} in 100", ("one-year ranges were right in our tests" if "forecast" not in own else "is for the default formula, not yours") + ". The goal is 80", "track_record", "Check the record")
 
 # ---- key numbers
 bench = s.bench if s.sample else f"the {s.bench}"
@@ -104,10 +111,14 @@ with st.container(horizontal=True, horizontal_alignment="distribute", vertical_a
 w = pd.concat([s.prices, s.market], axis=1, join="inner").dropna().iloc[-({"1 year": 252, "2 years": 504, "5 years": 1260}[span] + 1):]
 g = w / w.iloc[0] * 10_000
 fig = go.Figure()
-for i, (n, col) in enumerate(((s.ticker, BLUE), (s.bench[0].upper() + s.bench[1:], ORANGE))):
-    fig.add_trace(go.Scatter(x=g.index, y=g.iloc[:, i], name=n, line=dict(color=col, width=2), hovertemplate="$%{y:,.0f}"))
-show(style(fig, "Growth of $10,000, dividends included", 330, "$,.0f"))
+for i, (n, col) in enumerate(((s.ticker, BLUE), (s.bench[0].upper() + s.bench[1:], "#8b9294"))):
+    fig.add_trace(go.Scatter(x=g.index, y=g.iloc[:, i], name=n, line=dict(color=col, width=2.2 if i == 0 else 1.6), hovertemplate="$%{y:,.0f}"))
 x, y = g.iloc[-1]
+apart = abs(x - y) > .07 * (g.max().max() - g.min().min())          # names at the ends of the lines, pushed apart when they'd overlap
+for v, n, col, up in ((x, s.ticker, BLUE, x >= y), (y, fig.data[1].name, "#5f6668", y > x)):
+    fig.add_annotation(x=g.index[-1], y=v, text=f"<b>{n}</b>", xanchor="left", xshift=6, yshift=0 if apart else 8 if up else -8, showarrow=False, font=dict(color=col, size=13))
+fig = style(fig, "Growth of $10,000, dividends included", 330, "$,.0f", legend=False)
+show(fig.update_layout(margin_r=74))
 read_this(f"both start at $10,000. {s.ticker} ended at ${x:,.0f} and the index at ${y:,.0f}, a gap of ${abs(x - y):,.0f} "
           f"{'in the stock' if x > y else 'in the index'}'s favour.")
 
@@ -123,7 +134,7 @@ with a:
         now, recent = past.iloc[-1], past.tail(8)
         st.markdown("Before each report, analysts estimate the profit per share (**EPS**). The chart shows how far the real number landed from their average.")
         q = [d.strftime("%b %Y") for d in recent["report_date"]]
-        fig = go.Figure(go.Bar(x=q, y=recent["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in recent["surprise_pct"]],
+        fig = go.Figure(go.Bar(width=.62, x=[x.replace(" ", "<br>") for x in q], y=recent["surprise_pct"], marker_color=[BLUE if v > 0 else ORANGE for v in recent["surprise_pct"]],
                                text=[f"{v + 0.0:+.0f}%".replace("-0%", "0%").replace("+0%", "0%") for v in recent["surprise_pct"]], textposition="outside", cliponaxis=False,
                                hovertemplate="%{y:+.1f}% vs estimate<extra></extra>"))
         fig.update_yaxes(ticksuffix="%")
@@ -193,7 +204,7 @@ with b:
             stat(r[1], "Consensus rating", "ratings", consensus(rt), f"the average of {total} analysts", big=True)
             label("Analyst ratings", "ratings")
             names = [RATINGS[k] for k in RATINGS][::-1]
-            fig = go.Figure(go.Bar(y=names, x=[rt.get(k, 0) for k in RATINGS][::-1], orientation="h", marker_color=BLUE, text=[f"{rt.get(k, 0)}" for k in RATINGS][::-1],
+            fig = go.Figure(go.Bar(width=.6, y=names, x=[rt.get(k, 0) for k in RATINGS][::-1], orientation="h", marker_color=BLUE, text=[f"{rt.get(k, 0)}" for k in RATINGS][::-1],
                                    textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x} analysts<extra></extra>"))
             fig.update_xaxes(visible=False)
             show(style(fig, f"{total} analysts", 260, legend=False).update_yaxes(showgrid=False))

@@ -10,44 +10,79 @@ import streamlit as st
 from stockapp.glossary import TERMS
 from stockapp.weights import rebalance
 
-# Colour-blind-safe set, always used in this order
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-INK, MUTED, GRID, GREY = "#16202c", "#5b6774", "#e8ecf0", "#b7c0ca"
+import os
+LOOK = os.environ.get("LOOK", "a")
+FONT = {"a": "Libre Franklin", "b": "Instrument Sans", "c": "Familjen Grotesk"}[LOOK]
+BLUE, ORANGE, AQUA, TINT = {"a": ("#00608f", "#a8412c", "#8a7a3b", "#c9dfea"), "b": ("#17694a", "#b9761a", "#4d7f9e", "#cfe3d6"), "c": ("#2f2b7a", "#c2502a", "#3d8a7d", "#d7d6ee")}[LOOK]
+INK, MUTED, GRID, GREY = "#17191a", "#565c5f", "#e3e5e4", "#a9afb1"
 
 CSS = """<style>
-.block-container {padding-top: 4.2rem; padding-bottom: 3rem; max-width: 1180px;}
-/* the info circle: small, round, no arrow */
+:root {--ink: INK_; --muted: MUTED_; --line: #d5d8d7; --accent: ACCENT_; --tint: TINT_;}
+.block-container {padding-top: 4.4rem; padding-bottom: 3rem; max-width: 1120px;}
+/* the menu lines up with the page and marks the open page with a line, not a pill */
+[data-testid="stToolbar"] {padding-left: max(1rem, calc((100vw - 1120px) / 2 + 5rem - 8px)) !important;}
+[data-testid="stTopNavLink"] {background: none !important; border-radius: 0 !important; padding: 6px 0 !important; margin: 0 20px 0 0 !important; border-bottom: 2px solid transparent;}
+[data-testid="stTopNavLink"][aria-current="page"] {border-bottom-color: var(--ink);}
+/* the info circle: quiet until pointed at */
 [class*="st-key-info"] {flex-shrink: 0 !important; padding-right: 4px;}
-[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #1a56b0; border: 0;}
-[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: 1rem;}
+[class*="st-key-info"] button {min-height: 0; padding: 0 2px; color: #7b8285; border: 0;}
+[class*="st-key-info"] button:hover, [class*="st-key-info"] button:focus-visible {color: var(--accent);}
+[class*="st-key-info"] button [data-testid="stIconMaterial"] {font-size: .92rem;}
 [class*="st-key-info"] button > div > div:last-child:not(:first-child) {display: none;}
-[class*="st-key-head"] {margin-top: .6rem;}
-/* a long name wraps, so its info circle is never pushed off a narrow column */
+[class*="st-key-head"] {margin-top: 1rem;}
 [class*="st-key-head"], [class*="st-key-name"] {max-width: 100%;}
 [class*="st-key-head"] > :not(:last-child), [class*="st-key-name"] > :not(:last-child) {flex: 0 1 auto !important; min-width: 0 !important; width: auto !important;}
 .val {font-size: 1.3rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums;}
 .big {font-size: 1.7rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums;}
-.note {font-size: .82rem; color: #5b6774; line-height: 1.4; margin-bottom: .5rem;}
-.co {font-size: 1.65rem; font-weight: 650; line-height: 1.2;}
-.px {font-size: 1.65rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: right;}
-.sub {font-size: .85rem; color: #5b6774;}
+.note {font-size: .85rem; color: var(--muted); line-height: 1.4; margin-bottom: .5rem;}
+.co {font-size: 2.3rem; font-weight: 700; line-height: 1.08; letter-spacing: -.015em;}
+.px {font-size: 2.3rem; font-weight: 700; line-height: 1.08; letter-spacing: -.015em; font-variant-numeric: tabular-nums; text-align: right;}
+.sub {font-size: .88rem; color: var(--muted); margin-top: .3rem;}
 .r {text-align: right;}
 .answer {font-size: 1.35rem; line-height: 1.4; margin: .2rem 0 .1rem;}
 .answer b {font-weight: 650;}
+/* the four answers: one line each, like a statement */
+.st-key-answers {border-top: 2px solid var(--ink); gap: 0 !important; margin-top: .6rem;}
+[class*="st-key-row_"] {border-bottom: 1px solid var(--line); padding: .7rem 0 .65rem;}
+[class*="st-key-row_"] .big {white-space: nowrap;}
+[class*="st-key-row_"] .note {margin: 0;}
+[class*="st-key-row_"] [data-testid="stPageLink"] {display: flex; justify-content: flex-end;}
+[data-testid="stPageLink"] a {padding: 0 !important; background: none !important;}
+[data-testid="stMain"] [data-testid="stPageLink"] a p {text-decoration: underline; text-decoration-color: #9aa0a2; text-underline-offset: 3px; text-decoration-thickness: 1px;}
+[data-testid="stPageLink"] a:hover p {text-decoration-color: currentColor;}
+/* today's price, fair value and the one-year range on one line */
+.ruler {position: relative; height: 104px; margin: 1.1rem 0 .4rem; font-size: .85rem; line-height: 1.3; font-variant-numeric: tabular-nums;}
+.ruler .axis {position: absolute; left: 0; right: 0; top: 55px; height: 1px; background: #9aa0a2;}
+.ruler .span {position: absolute; top: 48px; height: 15px; background: var(--tint);}
+.ruler .m {position: absolute; top: 40px; width: 3px; height: 31px; margin-left: -1px; background: var(--ink);}
+.ruler .m.fair {background: none; width: 13px; height: 13px; top: 49px; margin-left: -6px; border-radius: 50%; border: 3px solid var(--accent); background: white;}
+.ruler .t {position: absolute; white-space: nowrap;}
+[data-testid="stMain"] hr {margin: 1rem 0 .4rem;}
+.ruler .t.mid {text-align: center;} .ruler .t.right {text-align: right;}
+.ruler .t b {font-weight: 650;}
+.ruler .up {top: 0;}
+.ruler .dn {top: 70px; color: var(--muted);}
+/* small numbers in rows with a thin line above */
+.st-key-twoup_key > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {border-top: 1px solid var(--line); padding-top: .55rem;}
+/* a formula, written out: name above, number, meaning below */
+.eq {display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 11px; margin: .3rem 0 .6rem;}
+.eq > .pair {display: flex; align-items: flex-start; gap: 11px;}
+.eq span {display: block; font-size: .82rem; color: var(--muted); line-height: 1.35;}
+.eq b {display: inline-block; font-size: 1.2rem; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;}
+.eq .out b {border-bottom: 3px double var(--ink);}
+.eq em {display: block; font-style: normal; font-size: .78rem; color: var(--muted); line-height: 1.35; max-width: 170px; margin-top: 2px;}
+.eq i {font-style: normal; font-size: 1.2rem; color: var(--muted); margin-top: 1.12rem; line-height: 1.4;}
+/* fold-outs: a line, not a box */
+[data-testid="stExpander"] details {border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0;}
+[data-testid="stExpander"] summary {padding-left: 0; background: none !important;}
+[data-testid="stExpanderDetails"] {padding-left: 0; padding-right: 0;}
+[data-testid="stCaptionContainer"] {color: var(--muted); opacity: 1;}
+.hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
+.hundred i {aspect-ratio: 1; background: var(--accent);}
+.hundred i.miss {background: SECOND_;}
+SKIN_
 /* a row of links to every page, only on a phone, where the menu at the top folds away */
 .st-key-phone_nav {display: none;}
-/* a formula as boxes: name on top, number below */
-.eq {display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: .3rem 0 .5rem;}
-.eq > div:not(.pair), .eq > .pair > div {border: 1px solid #dbe1e8; border-radius: 6px; padding: 8px 14px; min-width: 104px;}
-.eq > .pair {display: flex; align-items: stretch; gap: 8px;}
-.eq > .pair > div.out {background: #e8f0fa; border-color: #bcd3f2;}
-.eq span {display: block; font-size: .85rem; color: #16202c; line-height: 1.35;}
-.eq b {font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;}
-.eq em {display: block; font-style: normal; font-size: .78rem; color: #5b6774; line-height: 1.35; max-width: 170px;}
-.eq i {font-style: normal; font-size: 1.2rem; color: #5b6774; align-self: center;}
-.hundred {display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; max-width: 420px; margin: .3rem 0 .6rem;}
-.hundred i {aspect-ratio: 1; border-radius: 2px; background: #257de0;}
-.hundred i.miss {background: #f47230;}
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
 @media (max-width: 640px) {
   /* on a phone the score stays in view while the sliders below it move */
@@ -70,6 +105,32 @@ CSS = """<style>
   [data-testid="stTable"] :is(th, td) {padding: .3rem .25rem !important; font-size: .74rem !important;}
 }
 </style>"""
+SKIN = {
+ "a": """.co, .px {font-weight: 800; letter-spacing: -.025em;}
+[data-testid="stHeader"] {border-top: 6px solid var(--ink);}
+[class*="st-key-head"] {border-top: 2px solid var(--ink); padding-top: .5rem; width: 100% !important;}
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] [class*="st-key-head"] ~ *) {}
+[class*="st-key-head"] h3 {font-weight: 750 !important;}""",
+ "b": """[data-testid="stHeader"] {background: #11382b;}
+[data-testid="stTopNavLink"] p, [data-testid="stTopNavLink"] span {color: #cfdcd4 !important;}
+[data-testid="stTopNavLink"][aria-current="page"] {border-bottom-color: #f0c75e;}
+[data-testid="stTopNavLink"][aria-current="page"] p {color: white !important;}
+.block-container {padding-top: 3rem;}
+.st-key-mast {background: #11382b; box-shadow: 0 0 0 100vmax #11382b; clip-path: inset(-30px -100vmax 0); padding: 1.6rem 0 1.5rem; margin-bottom: .6rem;}
+.st-key-mast .co, .st-key-mast .px {color: white;} .st-key-mast .sub {color: #b9cbc1;}
+.st-key-mast [data-testid="stSelectbox"] [data-baseweb="select"] > div, .st-key-mast [data-testid="stSelectbox"] [role="group"], .st-key-mast [data-testid="stSelectbox"] input {background-color: #1d4939 !important; color: white !important; border-color: #3c6554 !important;}
+.st-key-mast [data-testid="stSelectbox"] svg, .st-key-mast [data-testid="stSelectbox"] span, .st-key-mast [data-testid="stSelectbox"] button {background: transparent !important; border: 0 !important; color: #dbe6e0 !important;}
+.st-key-mast label, .st-key-mast label p, .st-key-mast [data-testid="stTooltipIcon"] * {stroke: #dbe6e0; color: #dbe6e0 !important;}
+.st-key-mast [data-testid="stPopoverButton"] {background: transparent; color: #dbe6e0; border-color: #3c6554;}
+.st-key-answers {border-top: 0; margin-top: 0;}""",
+ "c": """.big, .answer b {display: inline; background: linear-gradient(transparent 52%, #ffe27a 52%, #ffe27a 94%, transparent 94%); padding: 0 .15em; margin-left: -.15em; box-decoration-break: clone; -webkit-box-decoration-break: clone;}
+.st-key-answers {border-top: 1px solid var(--line);}
+.eq .out b {border: 0; background: linear-gradient(transparent 52%, #ffe27a 52%, #ffe27a 94%, transparent 94%); padding: 0 .15em;}
+[data-testid="stTopNavLink"][aria-current="page"] {border-bottom: 0; background: linear-gradient(transparent 58%, #ffe27a 58%, #ffe27a 84%, transparent 84%) !important;}
+[class*="st-key-head"] h3 {font-size: 1.5rem !important;}""",
+}[LOOK]
+for _k, _v in (("SKIN_", SKIN), ("INK_", INK), ("MUTED_", MUTED), ("ACCENT_", BLUE), ("TINT_", TINT), ("SECOND_", ORANGE)):
+    CSS = CSS.replace(_k, _v)
 
 
 def ok(x) -> bool:
@@ -140,6 +201,26 @@ def stat(col, text: str, term: str | None, value: str, note: str = "", live: str
         with st.container(gap="xxsmall"):
             label(text, term, live)
             st.html(f"<div class='{'big' if big else 'val'}'>{value}</div><div class='note'>{note}</div>")
+
+
+def ruler(price: float, fair: float, low: float, high: float, cur: str):
+    """Today's price, our fair value and the likely one-year range, drawn to scale on one line."""
+    marks = [x for x in (price, fair, low, high) if ok(x)]
+    pad = (max(marks) - min(marks)) * .06
+    lo, hi = min(marks) - pad, max(marks) + pad
+    at = lambda x: (x - lo) / (hi - lo) * 100  # noqa: E731
+
+    def text(x, name, cls, side):
+        shift = {"left": "translateX(0)", "mid": "translateX(-50%)", "right": "translateX(-100%)"}[side]
+        return f"<div class='t {cls} {side}' style='left:{at(x):.2f}%;transform:{shift}'>{name}<br><b>{money(x, cur)}</b></div>"
+    near = ok(fair) and abs(at(price) - at(fair)) < 22           # two labels this close would overlap, so they face away from each other
+    side = lambda x, other: ("right" if x < other else "left") if near else "left" if at(x) < 8 else "right" if at(x) > 92 else "mid"  # noqa: E731
+    st.html(f"<div class='ruler' role='img' aria-label='Price today {money(price, cur)}, likely range in 1 year {money(low, cur)} to {money(high, cur)}"
+            + (f", fair value {money(fair, cur)}" if ok(fair) else "") + "'><div class='axis'></div>"
+            f"<div class='span' style='left:{at(low):.2f}%;width:{at(high) - at(low):.2f}%'></div>"
+            f"<div class='m' style='left:{at(price):.2f}%'></div>" + text(price, "Today", "up", side(price, fair))
+            + (f"<div class='m fair' style='left:{at(fair):.2f}%'></div>" + text(fair, "Fair value", "up", side(fair, price)) if ok(fair) else "")
+            + text(low, "Low end in 1 year", "dn", "left") + text(high, "High end in 1 year", "dn", "right") + "</div>")
 
 
 def answer(html: str):
@@ -241,7 +322,7 @@ def style(fig: go.Figure, title: str = "", height: int = 340, yfmt: str | None =
     fig.update_layout(
         title=dict(text=title, font=dict(size=15, color=INK), x=0, xanchor="left"), height=height,
         margin=dict(l=8, r=16, t=64 if legend and title else 44 if title else 24, b=8),
-        plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12, family="Inter, sans-serif"),
+        plot_bgcolor="white", paper_bgcolor="white", font=dict(color=MUTED, size=12, family=f"{FONT}, sans-serif"),
         hovermode="x unified", showlegend=legend,
         legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None))
     fig.update_xaxes(gridcolor=GRID, showgrid=False, zeroline=False, tickformat=xfmt, automargin=True)

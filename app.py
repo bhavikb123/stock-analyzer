@@ -71,7 +71,8 @@ with st.container(key="phone_nav", horizontal=True, gap="xxsmall"):
 
 # ------------------------------------------------------------------ stock picker
 
-left, right = st.columns([5, 1], vertical_alignment="bottom")
+mast = st.container(key="mast")
+left, _, right = mast.columns([4, 5, 1.6], vertical_alignment="bottom")
 with right:
     with st.popover("Settings", icon=":material/tune:", width="stretch"):
         st.toggle("Reading guides under charts", key=keep("guides", True))
@@ -118,7 +119,7 @@ st.session_state["_stock"] = s
 
 c = s.company or {}
 day = float(s.prices.iloc[-1] / s.prices.iloc[-2] - 1)
-a, b = st.columns([3, 2], vertical_alignment="bottom")
+a, b = mast.columns([3, 2], vertical_alignment="bottom")
 a.html(f"<div class='co'>{s.name}</div><div class='sub'>"
        + "  ·  ".join(x for x in (s.ticker, c.get("exchange"), c.get("industry")) if x) + "</div>")
 b.html(f"<div class='px'>{money(s.price, s.cur)}</div><div class='sub r'>{pct(day, 2, True)} on the day  ·  "
