@@ -25,6 +25,10 @@ CSS = """<style>
 .block-container {padding-top: 0; padding-bottom: 3rem; max-width: 1240px;}
 [data-testid="stHeader"] {background: transparent; pointer-events: none;}
 [data-testid="stHeader"] * {pointer-events: auto;}
+[data-testid="stHeader"] > *, [data-testid="stToolbar"], [data-testid="stToolbar"] > div {pointer-events: none;}
+/* Streamlit's own Fork and GitHub buttons: light on the dark bar, and gone where they would cover Settings */
+[data-testid="stBaseButton-header"], [data-testid="stBaseButton-header"] * {color: #b3bfd0 !important;}
+@media (max-width: 1350px) {[data-testid="stBaseButton-header"] {display: none !important;}}
 /* the bar at the top: site name, company search, settings */
 .st-key-bar {background: var(--navy); box-shadow: 0 0 0 100vmax var(--navy); clip-path: inset(0 -100vmax); padding: .65rem 0; gap: 1rem 1.4rem !important; margin-bottom: .5rem;}
 .brand {color: white; font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; white-space: nowrap;}
